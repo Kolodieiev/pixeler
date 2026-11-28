@@ -67,7 +67,8 @@ namespace pixeler
 
   bool I2S_In_Bus::isInited() const
   {
-    log_e("I2S вхід не ініціалізовано");
+    if (!_is_inited)
+      log_e("I2S вхід не ініціалізовано");
     return _is_inited;
   }
 
