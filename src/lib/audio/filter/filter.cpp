@@ -135,21 +135,18 @@ void SimpleAGC::process(int16_t* buffer, size_t size)
   else
     _gain *= (1.0f + _release);
 
-  if (_gain > 1.0f)
+  if (_gain >= 1.0f)
+  {
     _gain = 1.0f;
+    return;
+  }
+
   if (_gain < 0.0f)
     _gain = 0.0f;
 
+  const int32_t gain_q15 = static_cast<int32_t>(_gain * 32768.0f);
   for (size_t i = 0; i < size; ++i)
-  {
-    int32_t temp = static_cast<int32_t>(buffer[i]) * _gain;
-    if (temp > 32767)
-      buffer[i] = 32767;
-    else if (temp < -32768)
-      buffer[i] = -32768;
-    else
-      buffer[i] = static_cast<int16_t>(temp);
-  }
+    buffer[i] = static_cast<int16_t>((static_cast<int32_t>(buffer[i]) * gain_q15) >> 15);
 }
 
 void SimpleAGC::setTargetDB(float target_dB)
