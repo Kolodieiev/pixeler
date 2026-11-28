@@ -199,7 +199,8 @@ namespace pixeler
 
         for (uint32_t i = 0; i < bytes_read; i += SOC_ADC_DIGI_RESULT_BYTES)
         {
-          if (self->_frame_index >= self->_buff_size)
+          const uint32_t frame_index = self->_frame_index;
+          if (frame_index >= self->_buff_size)
             break;
 
           const adc_digi_output_data_t* p = reinterpret_cast<const adc_digi_output_data_t*>(&self->_dma_read_buffer[i]);
@@ -215,8 +216,8 @@ namespace pixeler
           else if (sample < INT16_MIN)
             sample = INT16_MIN;
 
-          self->_samps_buff[self->_frame_index] = static_cast<int16_t>(sample);
-          ++self->_frame_index;
+          self->_samps_buff[frame_index] = static_cast<int16_t>(sample);
+          self->_frame_index = frame_index + 1;
         }
       }
       else if (ret != ESP_ERR_TIMEOUT)
