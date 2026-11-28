@@ -21,14 +21,17 @@ class SimpleAGC
 {
 public:
   explicit SimpleAGC(float target_dB = -7.0f, float attack_rate = 0.2f, float release_rate = 0.1f)
-      : _target_level(target_dB), _attack(attack_rate), _release(release_rate), _gain(1.0f) {}
+      : _attack(attack_rate), _release(release_rate), _gain(1.0f)
+  {
+    setTargetDB(target_dB);
+  }
 
   void process(int16_t* buffer, size_t size);
   void setTargetDB(float target_dB = -7.0f);
 
 private:
-  float _target_level;  // Цільовий рівень в dB
-  float _attack;        // Швидкість зменшення гейну
-  float _release;       // Швидкість збільшення гейну
-  float _gain;          // Поточний коефіцієнт гейну
+  float _target_mean_sq{0.0f};
+  float _attack;
+  float _release;
+  float _gain;
 };

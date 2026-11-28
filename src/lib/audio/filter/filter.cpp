@@ -1,5 +1,9 @@
 #include "filter.h"
 
+static constexpr float MIN_AGC_DB{-15.0f};
+static constexpr float MAX_AGC_DB{0.0f};
+static constexpr float FULL_SCALE_SQ_F{32768.0f * 32768.0f};
+
 static constexpr float TWO_PI_F{6.2831853f};
 static constexpr float BUTTERWORTH_Q{0.70710678f};
 static constexpr float SAMPLE_MAX_F{32767.0f};
@@ -114,29 +118,28 @@ void HighPassFilter::filter(int16_t* buffer, size_t buffer_size)
 
 void SimpleAGC::process(int16_t* buffer, size_t size)
 {
-  // Обчислення RMS для поточного кадру
-  float rms = 0.0f;
+  if (size == 0u)
+    return;
+
+  float sum_sq = 0.0f;
   for (size_t i = 0; i < size; ++i)
-    rms += buffer[i] * buffer[i];
+  {
+    const float sample = static_cast<float>(buffer[i]);
+    sum_sq += sample * sample;
+  }
 
-  rms = sqrtf(rms / size);
+  const float mean_sq = sum_sq / static_cast<float>(size);
 
-  // Перетворення RMS в dB
-  float rms_dB = 20.0f * log10f(rms / 32768.0f);
-
-  // Плавне коригування гейну
-  if (rms_dB > _target_level)
+  if (mean_sq > _target_mean_sq)
     _gain *= (1.0f - _attack);
   else
     _gain *= (1.0f + _release);
 
-  // Обмеження гейну
   if (_gain > 1.0f)
     _gain = 1.0f;
   if (_gain < 0.0f)
     _gain = 0.0f;
 
-  // Застосування гейну до аудіо буфера
   for (size_t i = 0; i < size; ++i)
   {
     int32_t temp = static_cast<int32_t>(buffer[i]) * _gain;
@@ -149,8 +152,15 @@ void SimpleAGC::process(int16_t* buffer, size_t size)
   }
 }
 
-#define MIN_AGC_DB -15.0f
-#define MAX_AGC_DB 0.0f
+void SimpleAGC::setTargetDB(float target_dB)
+{
+  if (target_dB < MIN_AGC_DB)
+    target_dB = MIN_AGC_DB;
+  else if (target_dB > MAX_AGC_DB)
+    target_dB = MAX_AGC_DB;
+
+  _target_mean_sq = FULL_SCALE_SQ_F * powf(10.0f, target_dB * 0.1f);
+}
 
 void SimpleAGC::setTargetDB(float target_dB)
 {
@@ -159,5 +169,5 @@ void SimpleAGC::setTargetDB(float target_dB)
   else if (target_dB > MAX_AGC_DB)
     target_dB = MAX_AGC_DB;
 
-  _target_level = target_dB;
+  _target_mean_sq = FULL_SCALE_SQ_F * powf(10.0f, target_dB * 0.1f);
 }
