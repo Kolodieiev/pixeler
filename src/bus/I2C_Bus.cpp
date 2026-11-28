@@ -9,10 +9,18 @@ namespace pixeler
     if (_is_inited)
       return true;
 
+    if (_buffer_size == 0u)
+    {
+      _buffer_size = Wire.setBufferSize(I2C_BUFFER_LENGTH);
+      if (_buffer_size == 0u)
+      {
+        log_e("Помилка встановлення розміру буфера I2C");
+        return false;
+      }
+    }
+
     if (mode == I2C_MODE_MASTER)
     {
-      if (_buffer_size == 0u)
-        _buffer_size = Wire.setBufferSize(I2C_BUFFER_LENGTH);
       _is_inited = Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
     }
     else
@@ -54,7 +62,7 @@ namespace pixeler
 
     Wire.beginTransmission(addr);
 
-    bool success = !Wire.endTransmission();
+    const bool success = Wire.endTransmission() == 0;
 
     if (!success)
       log_e("Відсутнє з'єднання з I2C-пристроєм за адресою: 0x%X", addr);
@@ -123,6 +131,7 @@ namespace pixeler
   {
     if (!isInited())
       return false;
+
     return Wire.write(static_cast<const uint8_t*>(data_buff), data_size) == data_size;
   }
 
@@ -145,8 +154,8 @@ namespace pixeler
       return false;
 
     Wire.beginTransmission(addr);
-    Wire.write(reg >> 8);
-    Wire.write(reg & 0xFF);
+    Wire.write(static_cast<uint8_t>(reg >> 8));
+    Wire.write(static_cast<uint8_t>(reg & 0xFFu));
     if (Wire.endTransmission() != 0)
       return false;
 
@@ -228,33 +237,28 @@ namespace pixeler
 
     log_i("Розпочато сканування шини I2C");
 
-    uint8_t error;
-    int devices_num = 0;
+    int devices_num{0};
 
-    for (uint8_t address = 1; address < 127; ++address)
+    for (uint8_t address{1u}; address < 127u; ++address)
     {
       Wire.beginTransmission(address);
-      error = Wire.endTransmission();
+      const uint8_t error = Wire.endTransmission();
 
-      if (error == 0)
+      if (error == 0u)
       {
         log_i("Виявлено пристрій за адресою: 0x%02X", address);
         ++devices_num;
       }
-      else if (error == 4)
+      else if (error == 4u)
       {
         log_i("Невідома помилка за адресою: 0x%02X", address);
       }
     }
 
     if (devices_num == 0)
-    {
       log_i("I2C-пристроїв не виявлено");
-    }
     else
-    {
       log_i("Сканування завершено");
-    }
   }
 
   void I2C_Bus::setBufferSize(size_t buffer_size)
@@ -266,7 +270,7 @@ namespace pixeler
     }
 
     const size_t new_size = Wire.setBufferSize(buffer_size);
-    if (new_size != buffer_size)
+    if (new_size == 0u || new_size != buffer_size)
       log_e("Помилка встановлення розміру буфера I2C: %zu", buffer_size);
 
     if (new_size > 0u)
