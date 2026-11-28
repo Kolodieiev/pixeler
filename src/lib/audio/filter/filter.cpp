@@ -1,5 +1,6 @@
 #include "filter.h"
 
+static constexpr float MIN_AGC_GAIN{0.01f};
 static constexpr float MIN_AGC_DB{-15.0f};
 static constexpr float MAX_AGC_DB{0.0f};
 static constexpr float FULL_SCALE_SQ_F{32768.0f * 32768.0f};
