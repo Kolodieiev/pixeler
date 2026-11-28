@@ -31,7 +31,7 @@
 * For large data objects (e.g., images), use PSRAM when available, checking `psramInit()` before `ps_malloc()` and falling back to `malloc()` otherwise. Ask before proceeding if the target's PSRAM support or allocation strategy is uncertain.
 * Avoid `new (std::nothrow)` unless strictly required (triggers false VS Code IntelliSense errors on ESP32); use standard `new` when allocation failure is critical.
 * Use flash storage sensibly without excessive size-driven optimization.
-* Mark immutable non-pointer variables and parameters as `const`; do not apply top-level `const` to local pointers (e.g., use `T* ptr`, not `T* const ptr`).
+* Mark immutable local non-pointer variables as `const` and use low-level `const` (`const T*`, `const T&`) for read-only pointer/reference parameters; never apply top-level `const` to by-value parameters or local pointers.
 * Apply strictness qualifiers (`explicit`, `override`, `const`) to constructors and method declarations wherever applicable.
 * Extract only genuinely reusable logic into functions; avoid creating trivial helper functions.
 * Minimize nesting and omit braces for single-statement blocks; however, in an `if` / `else if` / `else` chain, use braces on all branches if any branch uses them (omit braces only when every branch is a single statement).
