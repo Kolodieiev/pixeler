@@ -34,17 +34,19 @@ void upsampleX2(const int16_t* in_buff, int16_t* out_buff, size_t in_size)
 
 void volume(int16_t* in_buff, size_t in_size, int16_t gain_db)
 {
-  float gain = powf(10.0f, gain_db * 0.05f);
-  constexpr float max_lvl = 32767.0f;
+  if (gain_db == 0 || in_size == 0u)
+    return;
+
+  const float gain = powf(10.0f, static_cast<float>(gain_db) * 0.05f);
 
   for (size_t i = 0; i < in_size; ++i)
   {
-    float x = static_cast<float>(in_buff[i]) * gain;
+    const float x = static_cast<float>(in_buff[i]) * gain;
 
-    if (x > max_lvl)
-      in_buff[i] = static_cast<int16_t>(max_lvl);
-    else if (x < -max_lvl)
-      in_buff[i] = static_cast<int16_t>(-max_lvl);
+    if (x > SAMPLE_MAX_F)
+      in_buff[i] = INT16_MAX;
+    else if (x < SAMPLE_MIN_F)
+      in_buff[i] = INT16_MIN;
     else
       in_buff[i] = static_cast<int16_t>(x);
   }
