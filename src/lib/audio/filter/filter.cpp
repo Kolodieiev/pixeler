@@ -27,8 +27,9 @@ void upsampleX2(const int16_t* in_buff, int16_t* out_buff, size_t in_size)
 
   while (in_buff < in_end)
   {
-    *out_buff++ = *in_buff;
-    *out_buff++ = *in_buff++;
+    const int16_t sample = *in_buff++;
+    *out_buff++ = sample;
+    *out_buff++ = sample;
   }
 }
 
