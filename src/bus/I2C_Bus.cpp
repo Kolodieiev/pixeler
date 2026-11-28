@@ -150,7 +150,10 @@ namespace pixeler
     if (!isInited())
       return false;
 
-    unsigned long start_time = millis();
+    if (data_size == 0u)
+      return true;
+
+    const unsigned long start_time = millis();
     while (!Wire.available())
     {
       if ((millis() - start_time) > I2C_AWAIT_TIME_MS)
@@ -158,9 +161,9 @@ namespace pixeler
     }
 
     uint8_t* temp_data = static_cast<uint8_t*>(out_data_buff);
-    uint16_t i = 0;
-    while (Wire.available())
-      temp_data[i++] = Wire.read();
+    size_t i{0u};
+    while (i < data_size && Wire.available())
+      temp_data[i++] = static_cast<uint8_t>(Wire.read());
 
     return i == data_size;
   }
