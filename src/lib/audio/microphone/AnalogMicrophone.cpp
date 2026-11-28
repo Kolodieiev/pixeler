@@ -37,7 +37,10 @@ namespace pixeler
     _buff_size = buff_size;
     _frame_index = 0;
 
+    const uint32_t min_dma_size = ADC_CONV_FRAME_SIZE * ADC_DMA_BUFFER_FACTOR;
     _dma_buffer_actual_size = _buff_size * SOC_ADC_DIGI_RESULT_BYTES * ADC_DMA_BUFFER_FACTOR;
+    if (_dma_buffer_actual_size < min_dma_size)
+      _dma_buffer_actual_size = min_dma_size;
 
     _dma_read_buffer = static_cast<uint8_t*>(heap_caps_malloc(_dma_buffer_actual_size, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
     if (!_dma_read_buffer)
@@ -53,7 +56,7 @@ namespace pixeler
         .conv_frame_size = ADC_CONV_FRAME_SIZE,
     };
 
-    if (adc_continuous_new_handle(&adc_config, &_adc_handle))
+    if (adc_continuous_new_handle(&adc_config, &_adc_handle) != ESP_OK)
     {
       log_e("Не вдалося створити хендл ADC continuous");
       deinit();
@@ -106,9 +109,9 @@ namespace pixeler
 
     //
 
-    xTaskCreate(readAnalogMicroTask, "AnalogMicroTask", 4096, this, 5, &_read_task_handle);
-    if (_read_task_handle == nullptr)
+    if (xTaskCreate(readAnalogMicroTask, "AnalogMicroTask", 4096, this, 5, &_read_task_handle) != pdPASS)
     {
+      _read_task_handle = nullptr;
       log_e("Не вдалося створити задачу зчитування мікрофона");
       deinit();
       return false;
