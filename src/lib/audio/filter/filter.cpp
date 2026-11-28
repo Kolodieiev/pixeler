@@ -1,5 +1,10 @@
 #include "filter.h"
 
+static constexpr float TWO_PI_F{6.2831853f};
+static constexpr float BUTTERWORTH_Q{0.70710678f};
+static constexpr float SAMPLE_MAX_F{32767.0f};
+static constexpr float SAMPLE_MIN_F{-32768.0f};
+
 void downsampleX2(const int16_t* in_buff, int16_t* out_buff, size_t in_size)
 {
   const int16_t* in_end = in_buff + (in_size & ~size_t{1u});
@@ -47,44 +52,64 @@ HighPassFilter::HighPassFilter()
 
 void HighPassFilter::init(float cutoff_freq, uint32_t sample_rate)
 {
-  float omega = 2.0f * M_PI * cutoff_freq / sample_rate;
-  float cos_omega = cosf(omega);
-  float sin_omega = sinf(omega);
-  float Q = 0.707f;  // Чистий другий порядок (Butterworth)
-  float alpha = sin_omega / (2.0f * Q);
+  if (sample_rate == 0u || cutoff_freq <= 0.0f || cutoff_freq >= static_cast<float>(sample_rate) * 0.5f)
+  {
+    log_e("Некоректні параметри HighPassFilter: cutoff=%.2f, sample_rate=%lu", cutoff_freq, static_cast<unsigned long>(sample_rate));
+    return;
+  }
 
-  float B0 = (1.0f + cos_omega) * 0.5f;
-  float B1 = -(1.0f + cos_omega);
-  float B2 = (1.0f + cos_omega) * 0.5f;
+  const float omega = TWO_PI_F * cutoff_freq / static_cast<float>(sample_rate);
+  const float cos_omega = cosf(omega);
+  const float sin_omega = sinf(omega);
+  const float alpha = sin_omega / (2.0f * BUTTERWORTH_Q);
 
-  float A0 = 1.0f + alpha;
-  float A1 = -2.0f * cos_omega;
-  float A2 = 1.0f - alpha;
+  const float inv_a0 = 1.0f / (1.0f + alpha);
+  const float b0 = (1.0f + cos_omega) * 0.5f;
 
-  this->a0 = B0 / A0;
-  this->a1 = B1 / A0;
-  this->a2 = B2 / A0;
-  this->b1 = A1 / A0;
-  this->b2 = A2 / A0;
+  a0 = b0 * inv_a0;
+  a1 = -(1.0f + cos_omega) * inv_a0;
+  a2 = a0;
+  b1 = (-2.0f * cos_omega) * inv_a0;
+  b2 = (1.0f - alpha) * inv_a0;
 
   x1 = x2 = y1 = y2 = 0.0f;
 }
 
 void HighPassFilter::filter(int16_t* buffer, size_t buffer_size)
 {
-  for (int i = 0; i < buffer_size; ++i)
+  float lx1 = x1;
+  float lx2 = x2;
+  float ly1 = y1;
+  float ly2 = y2;
+
+  const float la0 = a0;
+  const float la1 = a1;
+  const float la2 = a2;
+  const float lb1 = b1;
+  const float lb2 = b2;
+
+  for (size_t i = 0; i < buffer_size; ++i)
   {
-    float x0 = (float)buffer[i];
+    const float x0 = static_cast<float>(buffer[i]);
+    const float y0 = la0 * x0 + la1 * lx1 + la2 * lx2 - lb1 * ly1 - lb2 * ly2;
 
-    float y0 = a0 * x0 + a1 * x1 + a2 * x2 - b1 * y1 - b2 * y2;
+    if (y0 > SAMPLE_MAX_F)
+      buffer[i] = INT16_MAX;
+    else if (y0 < SAMPLE_MIN_F)
+      buffer[i] = INT16_MIN;
+    else
+      buffer[i] = static_cast<int16_t>(y0);
 
-    buffer[i] = (int16_t)y0;
-
-    x2 = x1;
-    x1 = x0;
-    y2 = y1;
-    y1 = y0;
+    lx2 = lx1;
+    lx1 = x0;
+    ly2 = ly1;
+    ly1 = y0;
   }
+
+  x1 = lx1;
+  x2 = lx2;
+  y1 = ly1;
+  y2 = ly2;
 }
 
 void SimpleAGC::process(int16_t* buffer, size_t size)
