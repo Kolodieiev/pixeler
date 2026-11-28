@@ -72,10 +72,10 @@ namespace pixeler
     uint32_t _sample_rate{0};
     uint32_t _dma_buffer_actual_size{0};
 
-    uint16_t _frame_index{0};
-    uint16_t _buff_size{0};
+    volatile uint32_t _frame_index{0};
+    uint32_t _buff_size{0};
 
-    uint8_t _gain{1};
+    volatile uint8_t _gain{1};
 
     bool _is_inited{false};
   };
