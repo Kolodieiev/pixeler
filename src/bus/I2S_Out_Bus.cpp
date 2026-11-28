@@ -131,7 +131,7 @@ namespace pixeler
       enable();
   }
 
-  size_t I2S_Out_Bus::write(const int16_t* buffer, const size_t buff_len, const bool only_left_chan)
+  size_t I2S_Out_Bus::write(const int16_t* buffer, size_t buff_len, bool only_left_chan)
   {
     if (!_is_inited)
     {
@@ -159,24 +159,30 @@ namespace pixeler
     {
       const size_t remaining = buff_len - offset;
       const size_t chunk_len = (remaining < MONO_CHUNK_SAMPLES) ? remaining : MONO_CHUNK_SAMPLES;
+      const int16_t* src = buffer + offset;
       int16_t* dst = stereo_chunk;
 
       for (size_t i{0u}; i < chunk_len; ++i)
       {
-        const int16_t sample = buffer[offset + i];
+        const int16_t sample = *src++;
         *dst++ = sample;
         *dst++ = sample;
       }
 
       size_t chunk_written{0u};
-      if (const esp_err_t err = i2s_channel_write(_i2s_tx_handle, stereo_chunk, chunk_len * 2u * sizeof(int16_t), &chunk_written, portMAX_DELAY); err != ESP_OK)
+      const size_t chunk_bytes = chunk_len * 2u * sizeof(int16_t);
+      const esp_err_t err = i2s_channel_write(_i2s_tx_handle, stereo_chunk, chunk_bytes, &chunk_written, portMAX_DELAY);
+      total_written += chunk_written;
+
+      if (err != ESP_OK)
       {
         log_e("Помилка відтворення даних: %i", err);
-        total_written += chunk_written;
         break;
       }
 
-      total_written += chunk_written;
+      if (chunk_written < chunk_bytes)
+        break;
+
       offset += chunk_len;
     }
 
