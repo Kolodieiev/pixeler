@@ -159,8 +159,12 @@ namespace pixeler
     BaseType_t ret_task_woken = pdFALSE;
     AnalogMicrophone* self = static_cast<AnalogMicrophone*>(user_data);
 
-    if (self && self->_read_task_handle != nullptr)
-      vTaskNotifyGiveFromISR(self->_read_task_handle, &ret_task_woken);
+    if (self)
+    {
+      TaskHandle_t task_handle = self->_read_task_handle;
+      if (task_handle)
+        vTaskNotifyGiveFromISR(task_handle, &ret_task_woken);
+    }
 
     return (ret_task_woken == pdTRUE);
   }
