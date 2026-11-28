@@ -8,6 +8,9 @@ static constexpr size_t MIN_MICRO_BUFF_LEN{40u};
 static constexpr size_t RAW_CHUNK_SAMPLES{128u};
 static constexpr int32_t SAMPLE_SHIFT{12};
 
+static constexpr uint32_t DMA_DESC_NUM{8u};
+static constexpr uint32_t DMA_FRAME_NUM{1020u};
+
 namespace pixeler
 {
   bool I2S_In_Bus::init(uint32_t sample_rate, bool has_interleaving)
@@ -26,8 +29,8 @@ namespace pixeler
     i2s_chan_config_t chan_cfg{};
     chan_cfg.id = I2S_NUM_1;
     chan_cfg.role = I2S_ROLE_MASTER;
-    chan_cfg.dma_desc_num = 8;
-    chan_cfg.dma_frame_num = 1024;
+    chan_cfg.dma_desc_num = DMA_DESC_NUM;
+    chan_cfg.dma_frame_num = DMA_FRAME_NUM;
     chan_cfg.auto_clear = true;
 
     esp_err_t err = i2s_new_channel(&chan_cfg, nullptr, &_i2s_rx_handle);
@@ -147,7 +150,7 @@ namespace pixeler
     enable();
   }
 
-  size_t I2S_In_Bus::read(int16_t* out_buffer, const size_t buff_len)
+  size_t I2S_In_Bus::read(int16_t* out_buffer, size_t buff_len)
   {
     if (!_is_inited)
     {
@@ -157,17 +160,16 @@ namespace pixeler
 
     if (buff_len < MIN_MICRO_BUFF_LEN)
     {
-      log_e("Мінімальний розмір буфера мікрофону повинен бути не менше %zu", MIN_MICRO_BUFF_LEN);
+      log_e("Мінімальний розмір буферу мікрофона повинен бути не менше %zu", MIN_MICRO_BUFF_LEN);
       esp_restart();
     }
 
-    const size_t target_samples = buff_len & ~size_t{1u};
     size_t total_samples_read{0u};
     int32_t raw_buffer[RAW_CHUNK_SAMPLES];
 
-    while (total_samples_read < target_samples)
+    while (total_samples_read < buff_len)
     {
-      const size_t samples_remaining = target_samples - total_samples_read;
+      const size_t samples_remaining = buff_len - total_samples_read;
       const size_t needed_words = _has_interleaving ? (samples_remaining * 2u) : samples_remaining;
       const size_t chunk_words = (needed_words < RAW_CHUNK_SAMPLES) ? needed_words : RAW_CHUNK_SAMPLES;
       const size_t bytes_to_read = chunk_words * sizeof(int32_t);
