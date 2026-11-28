@@ -10,7 +10,7 @@ static constexpr int32_t SAMPLE_SHIFT{12};
 
 namespace pixeler
 {
-  bool I2S_In_Bus::init(const uint32_t sample_rate, const bool has_interleaving)
+  bool I2S_In_Bus::init(uint32_t sample_rate, bool has_interleaving)
   {
     if (_is_inited)
       return true;
@@ -23,13 +23,14 @@ namespace pixeler
 
     _has_interleaving = has_interleaving;
 
-    _i2s_chan_cfg.id = I2S_NUM_1;
-    _i2s_chan_cfg.role = I2S_ROLE_MASTER;
-    _i2s_chan_cfg.dma_desc_num = 8;
-    _i2s_chan_cfg.dma_frame_num = 1024;
-    _i2s_chan_cfg.auto_clear = true;
+    i2s_chan_config_t chan_cfg{};
+    chan_cfg.id = I2S_NUM_1;
+    chan_cfg.role = I2S_ROLE_MASTER;
+    chan_cfg.dma_desc_num = 8;
+    chan_cfg.dma_frame_num = 1024;
+    chan_cfg.auto_clear = true;
 
-    esp_err_t err = i2s_new_channel(&_i2s_chan_cfg, nullptr, &_i2s_rx_handle);
+    esp_err_t err = i2s_new_channel(&chan_cfg, nullptr, &_i2s_rx_handle);
     if (err != ESP_OK)
     {
       _i2s_rx_handle = nullptr;
@@ -37,21 +38,24 @@ namespace pixeler
       return false;
     }
 
-    _i2s_rx_std_cfg.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO);
-    _i2s_rx_std_cfg.gpio_cfg.mclk = I2S_GPIO_UNUSED;
-    _i2s_rx_std_cfg.gpio_cfg.bclk = static_cast<gpio_num_t>(PIN_I2S_IN_SCK);
-    _i2s_rx_std_cfg.gpio_cfg.ws = static_cast<gpio_num_t>(PIN_I2S_IN_WS);
-    _i2s_rx_std_cfg.gpio_cfg.din = static_cast<gpio_num_t>(PIN_I2S_IN_SD);
-    _i2s_rx_std_cfg.gpio_cfg.dout = I2S_GPIO_UNUSED;
-    _i2s_rx_std_cfg.gpio_cfg.invert_flags.mclk_inv = false;
-    _i2s_rx_std_cfg.gpio_cfg.invert_flags.bclk_inv = false;
-    _i2s_rx_std_cfg.gpio_cfg.invert_flags.ws_inv = false;
+    _clk_cfg = {};
+    _clk_cfg.clk_src = I2S_CLK_SRC_DEFAULT;
+    _clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_128;
+    _clk_cfg.sample_rate_hz = sample_rate;
 
-    _i2s_rx_std_cfg.clk_cfg.clk_src = I2S_CLK_SRC_DEFAULT;
-    _i2s_rx_std_cfg.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_128;
-    _i2s_rx_std_cfg.clk_cfg.sample_rate_hz = sample_rate;
+    i2s_std_config_t rx_std_cfg{};
+    rx_std_cfg.clk_cfg = _clk_cfg;
+    rx_std_cfg.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO);
+    rx_std_cfg.gpio_cfg.mclk = I2S_GPIO_UNUSED;
+    rx_std_cfg.gpio_cfg.bclk = static_cast<gpio_num_t>(PIN_I2S_IN_SCK);
+    rx_std_cfg.gpio_cfg.ws = static_cast<gpio_num_t>(PIN_I2S_IN_WS);
+    rx_std_cfg.gpio_cfg.din = static_cast<gpio_num_t>(PIN_I2S_IN_SD);
+    rx_std_cfg.gpio_cfg.dout = I2S_GPIO_UNUSED;
+    rx_std_cfg.gpio_cfg.invert_flags.mclk_inv = false;
+    rx_std_cfg.gpio_cfg.invert_flags.bclk_inv = false;
+    rx_std_cfg.gpio_cfg.invert_flags.ws_inv = false;
 
-    err = i2s_channel_init_std_mode(_i2s_rx_handle, &_i2s_rx_std_cfg);
+    err = i2s_channel_init_std_mode(_i2s_rx_handle, &rx_std_cfg);
     if (err != ESP_OK)
     {
       i2s_del_channel(_i2s_rx_handle);
@@ -121,7 +125,7 @@ namespace pixeler
       log_e("Помилка деактивації каналу I2S_In_Bus: %i", err);
   }
 
-  void I2S_In_Bus::reconfigSampleRate(const uint32_t sample_rate)
+  void I2S_In_Bus::reconfigSampleRate(uint32_t sample_rate)
   {
     if (!_is_inited)
     {
@@ -136,8 +140,8 @@ namespace pixeler
     }
 
     disable();
-    _i2s_rx_std_cfg.clk_cfg.sample_rate_hz = sample_rate;
-    if (const esp_err_t err = i2s_channel_reconfig_std_clock(_i2s_rx_handle, &_i2s_rx_std_cfg.clk_cfg); err != ESP_OK)
+    _clk_cfg.sample_rate_hz = sample_rate;
+    if (const esp_err_t err = i2s_channel_reconfig_std_clock(_i2s_rx_handle, &_clk_cfg); err != ESP_OK)
       log_e("Помилка зміни частоти дискретизації I2S_In_Bus: %i", err);
 
     enable();
