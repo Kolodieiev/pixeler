@@ -123,25 +123,28 @@ namespace pixeler
 
   void AnalogMicrophone::deinit()
   {
-    if (!_is_inited)
+    if (!_is_inited && !_adc_handle && !_read_task_handle && !_dma_read_buffer)
       return;
+
+    if (_adc_handle && _is_inited)
+      adc_continuous_stop(_adc_handle);
 
     if (_read_task_handle)
     {
-      vTaskDelete(_read_task_handle);
+      TaskHandle_t task_to_delete = _read_task_handle;
       _read_task_handle = nullptr;
+      vTaskDelete(task_to_delete);
     }
 
     if (_adc_handle)
     {
-      adc_continuous_stop(_adc_handle);
       adc_continuous_deinit(_adc_handle);
       _adc_handle = nullptr;
     }
 
     if (_dma_read_buffer)
     {
-      free(_dma_read_buffer);
+      heap_caps_free(_dma_read_buffer);
       _dma_read_buffer = nullptr;
       _dma_buffer_actual_size = 0;
     }
