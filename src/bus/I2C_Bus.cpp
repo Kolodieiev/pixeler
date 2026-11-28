@@ -21,22 +21,24 @@ namespace pixeler
         esp_restart();
       }
 
-      _is_inited = Wire.begin(slave_addr, PIN_I2C_SDA, PIN_I2C_SCL, 0);
-
       Wire.onReceive(receive_callback);
       Wire.onRequest(request_callback);
+      _is_inited = Wire.begin(slave_addr, PIN_I2C_SDA, PIN_I2C_SCL, 0);
     }
 
     if (!_is_inited)
-      log_e("Помилка ініціалізіції I2C");
+      log_e("Помилка ініціалізації I2C");
 
     return _is_inited;
   }
 
   void I2C_Bus::end()
   {
-    Wire.end();
+    if (!_is_inited)
+      return;
+
     Wire.flush();
+    Wire.end();
     _is_inited = false;
   }
 
@@ -168,22 +170,17 @@ namespace pixeler
     return i == data_size;
   }
 
-  void I2C_Bus::beginTransmission(uint8_t addr) const
-  {
-    if (!isInited())
-      return;
-
-    Wire.beginTransmission(addr);
-  }
-
   bool I2C_Bus::endTransmission() const
   {
-    return !Wire.endTransmission();
+    if (!isInited())
+      return false;
+
+    return Wire.endTransmission() == 0;
   }
 
   bool I2C_Bus::isInited() const
   {
-    if (!_is_inited)
+    if (!_is_inited) [[unlikely]]
     {
       log_e("I2C не ініціалізовано");
       return false;
