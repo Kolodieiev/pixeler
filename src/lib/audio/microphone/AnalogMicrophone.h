@@ -8,8 +8,13 @@ namespace pixeler
   class AnalogMicrophone
   {
   public:
-    AnalogMicrophone() {}
+    AnalogMicrophone() = default;
     ~AnalogMicrophone();
+
+    AnalogMicrophone(const AnalogMicrophone&) = delete;
+    AnalogMicrophone& operator=(const AnalogMicrophone&) = delete;
+    AnalogMicrophone(AnalogMicrophone&&) = delete;
+    AnalogMicrophone& operator=(AnalogMicrophone&&) = delete;
 
     /**
      * @brief Ініціалізує аналоговий мікрофон.
