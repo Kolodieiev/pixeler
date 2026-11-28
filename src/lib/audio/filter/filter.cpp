@@ -134,7 +134,7 @@ void SimpleAGC::process(int16_t* buffer, size_t size)
 
   const float mean_sq = sum_sq / static_cast<float>(size);
 
-  if (mean_sq > _target_mean_sq)
+  if (mean_sq * _gain * _gain > _target_mean_sq)
     _gain *= (1.0f - _attack);
   else
     _gain *= (1.0f + _release);
@@ -145,22 +145,12 @@ void SimpleAGC::process(int16_t* buffer, size_t size)
     return;
   }
 
-  if (_gain < 0.0f)
-    _gain = 0.0f;
+  if (_gain < MIN_AGC_GAIN)
+    _gain = MIN_AGC_GAIN;
 
   const int32_t gain_q15 = static_cast<int32_t>(_gain * 32768.0f);
   for (size_t i = 0; i < size; ++i)
     buffer[i] = static_cast<int16_t>((static_cast<int32_t>(buffer[i]) * gain_q15) >> 15);
-}
-
-void SimpleAGC::setTargetDB(float target_dB)
-{
-  if (target_dB < MIN_AGC_DB)
-    target_dB = MIN_AGC_DB;
-  else if (target_dB > MAX_AGC_DB)
-    target_dB = MAX_AGC_DB;
-
-  _target_mean_sq = FULL_SCALE_SQ_F * powf(10.0f, target_dB * 0.1f);
 }
 
 void SimpleAGC::setTargetDB(float target_dB)
