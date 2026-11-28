@@ -67,12 +67,15 @@ namespace pixeler
     if (!isInited())
       return false;
 
-    Wire.beginTransmission(addr);
-    if (data_size > 0u && Wire.write(static_cast<const uint8_t*>(data_buff), data_size) != data_size)
+    if (data_size > _buffer_size)
     {
-      log_e("Переповнення буфера передачі I2C (%zu байтів)", data_size);
+      log_e("Переповнення буфера передачі I2C (%zu > %zu байтів)", data_size, _buffer_size);
       return false;
     }
+
+    Wire.beginTransmission(addr);
+    if (data_size > 0u)
+      Wire.write(static_cast<const uint8_t*>(data_buff), data_size);
 
     return Wire.endTransmission() == 0;
   }
@@ -82,16 +85,16 @@ namespace pixeler
     if (!isInited())
       return false;
 
-    Wire.beginTransmission(addr);
-    size_t written = Wire.write(reg);
-    if (data_size > 0u)
-      written += Wire.write(static_cast<const uint8_t*>(data_buff), data_size);
-
-    if (written != data_size + 1u)
+    if (_buffer_size < 1u || data_size > _buffer_size - 1u)
     {
-      log_e("Переповнення буфера передачі I2C (%zu байтів)", data_size + 1u);
+      log_e("Переповнення буфера передачі I2C (%zu > %zu байтів)", data_size + 1u, _buffer_size);
       return false;
     }
+
+    Wire.beginTransmission(addr);
+    Wire.write(reg);
+    if (data_size > 0u)
+      Wire.write(static_cast<const uint8_t*>(data_buff), data_size);
 
     return Wire.endTransmission() == 0;
   }
@@ -101,17 +104,17 @@ namespace pixeler
     if (!isInited())
       return false;
 
-    Wire.beginTransmission(addr);
-    size_t written = Wire.write(static_cast<uint8_t>(reg >> 8));
-    written += Wire.write(static_cast<uint8_t>(reg & 0xFFu));
-    if (data_size > 0u)
-      written += Wire.write(static_cast<const uint8_t*>(data_buff), data_size);
-
-    if (written != data_size + 2u)
+    if (_buffer_size < 2u || data_size > _buffer_size - 2u)
     {
-      log_e("Переповнення буфера передачі I2C (%zu байтів)", data_size + 2u);
+      log_e("Переповнення буфера передачі I2C (%zu > %zu байтів)", data_size + 2u, _buffer_size);
       return false;
     }
+
+    Wire.beginTransmission(addr);
+    Wire.write(static_cast<uint8_t>(reg >> 8));
+    Wire.write(static_cast<uint8_t>(reg & 0xFFu));
+    if (data_size > 0u)
+      Wire.write(static_cast<const uint8_t*>(data_buff), data_size);
 
     return Wire.endTransmission() == 0;
   }
@@ -155,20 +158,15 @@ namespace pixeler
     if (!isInited())
       return false;
 
+    if (data_size == 0u)
+      return true;
+
     if (Wire.requestFrom(addr, data_size) != data_size)
       return false;
 
-    unsigned long start_time = millis();
-
-    while (Wire.available() < data_size)
-    {
-      if ((millis() - start_time) > I2C_AWAIT_TIME_MS)
-        return false;
-    }
-
     uint8_t* temp_data = static_cast<uint8_t*>(out_data_buff);
-    for (uint8_t i = 0; i < data_size; ++i)
-      temp_data[i] = Wire.read();
+    for (uint8_t i{0u}; i < data_size; ++i)
+      temp_data[i] = static_cast<uint8_t>(Wire.read());
 
     return true;
   }
