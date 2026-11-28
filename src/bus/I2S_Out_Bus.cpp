@@ -5,6 +5,9 @@
 static constexpr size_t MONO_CHUNK_SAMPLES{128u};
 static constexpr size_t CLEAR_BUFF_SIZE{128u};
 
+static constexpr uint32_t DMA_DESC_NUM{8u};
+static constexpr uint32_t DMA_FRAME_NUM{1020u};
+
 namespace pixeler
 {
   bool I2S_Out_Bus::init(uint32_t sample_rate)
@@ -21,8 +24,8 @@ namespace pixeler
     i2s_chan_config_t chan_cfg{};
     chan_cfg.id = I2S_NUM_0;
     chan_cfg.role = I2S_ROLE_MASTER;
-    chan_cfg.dma_desc_num = 8;
-    chan_cfg.dma_frame_num = 1024;
+    chan_cfg.dma_desc_num = DMA_DESC_NUM;
+    chan_cfg.dma_frame_num = DMA_FRAME_NUM;
     chan_cfg.auto_clear = true;
 
     esp_err_t err = i2s_new_channel(&chan_cfg, &_i2s_tx_handle, nullptr);
