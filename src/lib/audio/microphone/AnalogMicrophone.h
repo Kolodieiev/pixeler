@@ -71,10 +71,6 @@ namespace pixeler
     int16_t* _samps_buff{nullptr};
     uint8_t* _dma_read_buffer{nullptr};
 
-    adc_unit_t _adc_unit;
-    adc_channel_t _adc_channel;
-
-    uint32_t _sample_rate{0};
     uint32_t _dma_buffer_actual_size{0};
 
     volatile uint32_t _frame_index{0};

@@ -32,9 +32,6 @@ namespace pixeler
     }
 #endif
 
-    _adc_unit = adc_unit;
-    _adc_channel = adc_chann;
-    _sample_rate = sample_rate;
     _samps_buff = out_samps_buff;
     _buff_size = buff_size;
     _frame_index = 0;
@@ -67,8 +64,8 @@ namespace pixeler
     adc_digi_pattern_config_t pattern_config[] = {
         {
             .atten = ADC_ATTEN_DB_12,
-            .channel = _adc_channel,
-            .unit = _adc_unit,
+            .channel = adc_chann,
+            .unit = adc_unit,
             .bit_width = SOC_ADC_DIGI_MAX_BITWIDTH,
         },
     };
@@ -76,8 +73,8 @@ namespace pixeler
     adc_continuous_config_t dig_cfg = {
         .pattern_num = sizeof(pattern_config) / sizeof(pattern_config[0]),
         .adc_pattern = pattern_config,
-        .sample_freq_hz = _sample_rate,
-        .conv_mode = (_adc_unit == ADC_UNIT_1) ? ADC_CONV_SINGLE_UNIT_1 : ADC_CONV_SINGLE_UNIT_2,
+        .sample_freq_hz = sample_rate,
+        .conv_mode = (adc_unit == ADC_UNIT_1) ? ADC_CONV_SINGLE_UNIT_1 : ADC_CONV_SINGLE_UNIT_2,
 #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2)
         .format = ADC_DIGI_OUTPUT_FORMAT_TYPE1,
 #else
