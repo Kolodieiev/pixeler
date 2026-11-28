@@ -143,8 +143,13 @@ namespace pixeler
     }
 
     disable();
-    _clk_cfg.sample_rate_hz = sample_rate;
-    if (const esp_err_t err = i2s_channel_reconfig_std_clock(_i2s_rx_handle, &_clk_cfg); err != ESP_OK)
+
+    i2s_std_clk_config_t new_clk_cfg = _clk_cfg;
+    new_clk_cfg.sample_rate_hz = sample_rate;
+
+    if (const esp_err_t err = i2s_channel_reconfig_std_clock(_i2s_rx_handle, &new_clk_cfg); err == ESP_OK)
+      _clk_cfg = new_clk_cfg;
+    else
       log_e("Помилка зміни частоти дискретизації I2S_In_Bus: %i", err);
 
     enable();
