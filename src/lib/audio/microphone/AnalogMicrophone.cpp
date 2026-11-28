@@ -4,7 +4,8 @@
 #include "manager/WiFiManager.h"
 #endif
 
-#define ADC_DMA_BUFFER_FACTOR 2
+static constexpr uint32_t ADC_DMA_BUFFER_FACTOR{2u};
+static constexpr uint32_t ADC_CONV_FRAME_SIZE{256u};
 
 namespace pixeler
 {
@@ -49,7 +50,7 @@ namespace pixeler
 
     adc_continuous_handle_cfg_t adc_config = {
         .max_store_buf_size = _dma_buffer_actual_size,
-        .conv_frame_size = 256,
+        .conv_frame_size = ADC_CONV_FRAME_SIZE,
     };
 
     if (adc_continuous_new_handle(&adc_config, &_adc_handle))
@@ -93,7 +94,7 @@ namespace pixeler
 
     adc_continuous_evt_cbs_t cbs = {
         .on_conv_done = convDoneCb,
-        .on_pool_ovf = NULL,
+        .on_pool_ovf = nullptr,
     };
 
     if (adc_continuous_register_event_callbacks(_adc_handle, &cbs, this) != ESP_OK)
