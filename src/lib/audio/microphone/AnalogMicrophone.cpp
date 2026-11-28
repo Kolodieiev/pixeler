@@ -74,7 +74,11 @@ namespace pixeler
         .adc_pattern = pattern_config,
         .sample_freq_hz = _sample_rate,
         .conv_mode = (_adc_unit == ADC_UNIT_1) ? ADC_CONV_SINGLE_UNIT_1 : ADC_CONV_SINGLE_UNIT_2,
+#if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2)
         .format = ADC_DIGI_OUTPUT_FORMAT_TYPE1,
+#else
+        .format = ADC_DIGI_OUTPUT_FORMAT_TYPE2,
+#endif
     };
 
     if (adc_continuous_config(_adc_handle, &dig_cfg) != ESP_OK)
@@ -200,10 +204,10 @@ namespace pixeler
 
           const adc_digi_output_data_t* p = reinterpret_cast<adc_digi_output_data_t*>(&self->_dma_read_buffer[i]);
 
-#if CONFIG_IDF_TARGET_ESP32
-          uint16_t adc_raw = p->type1.data;
+#if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2)
+          const uint16_t adc_raw = p->type1.data;
 #else
-          uint16_t adc_raw = p->type2.data;
+          const uint16_t adc_raw = p->type2.data;
 #endif
           self->_samps_buff[self->_frame_index] = (int16_t)(((int32_t)adc_raw - 2048) * self->_gain);
           ++self->_frame_index;
