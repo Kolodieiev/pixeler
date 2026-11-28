@@ -191,27 +191,35 @@ namespace pixeler
 
       ret = adc_continuous_read(self->_adc_handle, self->_dma_read_buffer, self->_dma_buffer_actual_size, &bytes_read, 0);
 
-      if (ret != ESP_OK)
+      if (ret == ESP_OK)
       {
-        log_e("Не вдалося зчитати дані АЦП: %s", esp_err_to_name(ret));
-      }
-      else
-      {
-        for (int i = 0; i < bytes_read; i += SOC_ADC_DIGI_RESULT_BYTES)
+        const int32_t gain = self->_gain;
+
+        for (uint32_t i = 0; i < bytes_read; i += SOC_ADC_DIGI_RESULT_BYTES)
         {
           if (self->_frame_index >= self->_buff_size)
             break;
 
-          const adc_digi_output_data_t* p = reinterpret_cast<adc_digi_output_data_t*>(&self->_dma_read_buffer[i]);
+          const adc_digi_output_data_t* p = reinterpret_cast<const adc_digi_output_data_t*>(&self->_dma_read_buffer[i]);
 
 #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2)
           const uint16_t adc_raw = p->type1.data;
 #else
           const uint16_t adc_raw = p->type2.data;
 #endif
-          self->_samps_buff[self->_frame_index] = (int16_t)(((int32_t)adc_raw - 2048) * self->_gain);
+          int32_t sample = (static_cast<int32_t>(adc_raw) - 2048) * gain;
+          if (sample > INT16_MAX)
+            sample = INT16_MAX;
+          else if (sample < INT16_MIN)
+            sample = INT16_MIN;
+
+          self->_samps_buff[self->_frame_index] = static_cast<int16_t>(sample);
           ++self->_frame_index;
         }
+      }
+      else if (ret != ESP_ERR_TIMEOUT)
+      {
+        log_e("Не вдалося зчитати дані АЦП: %s", esp_err_to_name(ret));
       }
     }
   }
