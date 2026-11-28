@@ -2,11 +2,11 @@
 
 void downsampleX2(const int16_t* in_buff, int16_t* out_buff, size_t in_size)
 {
-  const int16_t* in_end = in_buff + in_size;
+  const int16_t* in_end = in_buff + (in_size & ~size_t{1u});
 
   while (in_buff < in_end)
   {
-    *out_buff++ = (*in_buff + *(in_buff + 1)) >> 1;
+    *out_buff++ = static_cast<int16_t>((static_cast<int32_t>(in_buff[0]) + static_cast<int32_t>(in_buff[1])) >> 1);
     in_buff += 2;
   }
 }
