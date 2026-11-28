@@ -5,8 +5,8 @@
  */
 
 #pragma once
-#include "i2c_config.h"
 #include "defines.h"
+#include "i2c_config.h"
 
 namespace pixeler
 {
@@ -182,7 +182,8 @@ namespace pixeler
     I2C_Bus& operator=(I2C_Bus&&) = delete;
 
   private:
-    bool _is_inited = false;
+    size_t _buffer_size{0u};
+    bool _is_inited{false};
   };
 
   /**

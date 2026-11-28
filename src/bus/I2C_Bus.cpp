@@ -11,6 +11,8 @@ namespace pixeler
 
     if (mode == I2C_MODE_MASTER)
     {
+      if (_buffer_size == 0u)
+        _buffer_size = Wire.setBufferSize(I2C_BUFFER_LENGTH);
       _is_inited = Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
     }
     else
@@ -27,9 +29,12 @@ namespace pixeler
     }
 
     if (!_is_inited)
+    {
       log_e("Помилка ініціалізації I2C");
+      return false;
+    }
 
-    return _is_inited;
+    return true;
   }
 
   void I2C_Bus::end()
@@ -256,7 +261,18 @@ namespace pixeler
 
   void I2C_Bus::setBufferSize(size_t buffer_size)
   {
-    Wire.setBufferSize(buffer_size);
+    if (_is_inited)
+    {
+      log_e("Розмір буфера I2C потрібно встановлювати до виклику begin()");
+      return;
+    }
+
+    const size_t new_size = Wire.setBufferSize(buffer_size);
+    if (new_size != buffer_size)
+      log_e("Помилка встановлення розміру буфера I2C: %zu", buffer_size);
+
+    if (new_size > 0u)
+      _buffer_size = new_size;
   }
 
   I2C_Bus _i2c;
