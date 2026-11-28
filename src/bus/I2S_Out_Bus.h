@@ -85,8 +85,7 @@ namespace pixeler
     bool isInited() const;
 
   private:
-    i2s_std_config_t _i2s_tx_std_cfg{};
-    i2s_chan_config_t _i2s_chan_cfg{};
+    i2s_std_clk_config_t _clk_cfg{};
     i2s_chan_handle_t _i2s_tx_handle{nullptr};
 
     bool _is_inited{false};
