@@ -16,6 +16,12 @@ namespace pixeler
   class I2S_In_Bus
   {
   public:
+    I2S_In_Bus() = default;
+    I2S_In_Bus(const I2S_In_Bus&) = delete;
+    I2S_In_Bus& operator=(const I2S_In_Bus&) = delete;
+    I2S_In_Bus(I2S_In_Bus&&) = delete;
+    I2S_In_Bus& operator=(I2S_In_Bus&&) = delete;
+
     /**
      * @brief Ініціалізує 1-ший канал на шині I2S в режимі вводу.
      *
