@@ -1,6 +1,8 @@
 #include "AnalogMicrophone.h"
 
+#if !defined(CONFIG_IDF_TARGET_ESP32P4)
 #include "manager/WiFiManager.h"
+#endif
 
 #define ADC_DMA_BUFFER_FACTOR 2
 
@@ -22,11 +24,13 @@ namespace pixeler
       esp_restart();
     }
 
+#if !defined(CONFIG_IDF_TARGET_ESP32P4)
     if (adc_unit == ADC_UNIT_2 && _wifi.isEnabled())
     {
       log_e("ADC_UNIT_2 не може працювати одночасно з WiFi");
       return false;
     }
+#endif
 
     _adc_unit = adc_unit;
     _adc_channel = adc_chann;
