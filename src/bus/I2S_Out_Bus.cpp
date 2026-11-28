@@ -89,8 +89,13 @@ namespace pixeler
     }
 
     disable();
-    _clk_cfg.sample_rate_hz = sample_rate;
-    if (const esp_err_t err = i2s_channel_reconfig_std_clock(_i2s_tx_handle, &_clk_cfg); err != ESP_OK)
+
+    i2s_std_clk_config_t new_clk_cfg = _clk_cfg;
+    new_clk_cfg.sample_rate_hz = sample_rate;
+
+    if (const esp_err_t err = i2s_channel_reconfig_std_clock(_i2s_tx_handle, &new_clk_cfg); err == ESP_OK)
+      _clk_cfg = new_clk_cfg;
+    else
       log_e("Помилка зміни частоти дискретизації: %i", err);
 
     clearBuffer();
@@ -99,21 +104,27 @@ namespace pixeler
 
   void I2S_Out_Bus::setI2SCommFMT_LSB(bool comm_fmt)
   {
-    _comm_fmt = comm_fmt;
-
     if (!_is_inited)
+    {
+      _comm_fmt = comm_fmt;
+      return;
+    }
+
+    if (_comm_fmt == comm_fmt)
       return;
 
     const bool was_enabled = _is_enabled;
     disable();
 
     i2s_std_slot_config_t slot_cfg{};
-    if (!_comm_fmt)
+    if (!comm_fmt)
       slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
     else
       slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
 
-    if (const esp_err_t err = i2s_channel_reconfig_std_slot(_i2s_tx_handle, &slot_cfg); err != ESP_OK)
+    if (const esp_err_t err = i2s_channel_reconfig_std_slot(_i2s_tx_handle, &slot_cfg); err == ESP_OK)
+      _comm_fmt = comm_fmt;
+    else
       log_e("Помилка переконфігурації слоту I2S: %i", err);
 
     if (was_enabled)
