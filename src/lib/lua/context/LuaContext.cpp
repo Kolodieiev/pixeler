@@ -1,6 +1,7 @@
 #include "LuaContext.h"
 
 #include <esp_heap_caps.h>
+#include <esp_memory_utils.h>
 //
 #include "../lua_lib/helper/lua_helper.h"
 
