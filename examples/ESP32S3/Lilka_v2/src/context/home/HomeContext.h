@@ -1,8 +1,8 @@
 #pragma once
 
 #include "context/IContext.h"
-#include "widget/text/Label.h"
 #include "manager/res/BmpLoader.h"
+#include "widget/text/Label.h"
 
 using namespace pixeler;
 
