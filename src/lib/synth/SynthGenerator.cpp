@@ -2,6 +2,8 @@
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
 
+#include <esp_heap_caps.h>
+
 #include <cmath>
 #include <cstring>
 
@@ -50,8 +52,10 @@ static constexpr float INV_INT32_MAX_F{4.65661287e-10f};
 static constexpr float MIN_FREQ_HZ{20.0f};
 static constexpr float MAX_FREQ_RATIO{0.45f};
 static constexpr float DEFAULT_BASE_FREQ_HZ{261.62558f};
-static constexpr float VOICE_GAIN{0.28f};
-static constexpr float MASTER_MAKEUP_GAIN{1.45f};
+static constexpr uint32_t SVF_G_LUT_SIZE{256u};
+static constexpr float SVF_G_LUT_SIZE_F{256.0f};
+static constexpr float VOICE_GAIN{0.22f};
+static constexpr float MASTER_MAKEUP_GAIN{1.05f};
 static constexpr float SUB_OSC_GAIN{0.48f};
 static constexpr float NOISE_LAYER_GAIN{0.42f};
 static constexpr float SUPERSAW_NORM_GAIN{0.46f};
@@ -88,10 +92,8 @@ static constexpr float MAX_GLIDE_SEC{0.35f};
 
 static constexpr float MIN_CUTOFF_HZ{30.0f};
 static constexpr float CUTOFF_RATIO_MAX{533.3333f};
-static constexpr float MAX_RESONANCE_FACTOR{1.86f};
+static constexpr float MAX_RESONANCE_FACTOR{1.78f};
 static constexpr float FILTER_ENV_SPAN{1.35f};
-static constexpr float SVF_SAT_RANGE{3.5f};
-static constexpr float INV_SVF_SAT_RANGE{1.0f / 3.5f};
 
 static constexpr float MIN_LFO_HZ{0.1f};
 static constexpr float MAX_LFO_HZ{18.0f};
@@ -112,7 +114,8 @@ static constexpr float DELAY_LP_COEFF{0.35f};
 static constexpr float DELAY_TIME_SMOOTH{0.0025f};
 
 static constexpr float REVERB_REF_SR{44100.0f};
-static constexpr float REVERB_INPUT_GAIN{0.22f};
+static constexpr float SVF_STATE_LIMIT{4.0f};
+static constexpr float REVERB_INPUT_GAIN{0.14f};
 static constexpr float REVERB_COMB_OUT_SCALE{0.25f};
 static constexpr float REVERB_MIN_FEEDBACK{0.60f};
 static constexpr float REVERB_FEEDBACK_SPAN{0.30f};
@@ -129,14 +132,14 @@ static constexpr float MAX_LOOP_SPEED{4.0f};
 static constexpr float LOOP_HEADROOM_SCALE{16383.0f};
 static constexpr float INV_LOOP_HEADROOM_SCALE{1.0f / 16383.0f};
 static constexpr float PCM16_MAX_F{32767.0f};
-static constexpr float LIMITER_THRESH{0.78f};
+static constexpr float LIMITER_THRESH{0.75f};
 static constexpr float LIMITER_HEAD{0.20f};
 static constexpr float INV_LIMITER_HEAD{1.0f / 0.20f};
-static constexpr float LIMITER_ATTACK_SEC{0.0006f};
+static constexpr float LIMITER_ATTACK_SEC{0.00015f};
 static constexpr float LIMITER_RELEASE_SEC{0.065f};
-static constexpr float WAV_LIMIT_KNEE{0.85f};
-static constexpr float WAV_LIMIT_HEAD{0.15f};
-static constexpr float INV_WAV_LIMIT_HEAD{1.0f / 0.15f};
+static constexpr float WAV_LIMIT_KNEE{0.78f};
+static constexpr float WAV_LIMIT_HEAD{0.20f};
+static constexpr float INV_WAV_LIMIT_HEAD{1.0f / 0.20f};
 static constexpr float MAX_WAV_LOAD_GAIN{2.0f};
 static constexpr float DC_BLOCKER_R{0.9985f};
 
@@ -244,7 +247,8 @@ namespace
 
   inline float softClipHeadroom(float x)
   {
-    return fastTanh(x * 0.5f) * 2.0f;
+    const float ax = fabsf(x);
+    return (2.0f * x) / (2.0f + ax);
   }
 
   inline float softLimitUnit(float x)
@@ -254,7 +258,7 @@ namespace
       return x;
 
     const float excess = (ax - WAV_LIMIT_KNEE) * INV_WAV_LIMIT_HEAD;
-    const float limited = WAV_LIMIT_KNEE + WAV_LIMIT_HEAD * fastTanh(excess);
+    const float limited = WAV_LIMIT_KNEE + WAV_LIMIT_HEAD * (excess / (1.0f + excess));
     return (x < 0.0f) ? -limited : limited;
   }
 
@@ -507,6 +511,7 @@ namespace pixeler
     float last_cutoff;
     float last_res;
     float prev_sample;
+    float steal_sample;
     float steal_fade;
     uint32_t age;
     uint32_t auto_off_samples;
@@ -661,6 +666,7 @@ namespace pixeler
   struct SynthGenerator::DspState
   {
     float sine_lut[SINE_LUT_SIZE + 1u];
+    float svf_g_lut[SVF_G_LUT_SIZE + 1u];
     float synth_l[BLOCK_FRAMES];
     float synth_r[BLOCK_FRAMES];
     float drum_l[BLOCK_FRAMES];
@@ -719,7 +725,6 @@ namespace pixeler
     float smooth_detune;
     float smooth_glide;
     float smooth_sustain;
-    float smooth_poly_gain;
 
     float lfo_phase;
     float lfo_sh_val;
@@ -834,13 +839,22 @@ namespace pixeler
       return false;
     }
 
+    void* dsp_mem = heap_caps_calloc(1u, sizeof(DspState), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!dsp_mem)
+      dsp_mem = calloc(1u, sizeof(DspState));
+
+    if (!dsp_mem)
+    {
+      log_e("SynthGenerator: не вдалося виділити пам'ять для DspState");
+      return false;
+    }
+
     const float sr_f = static_cast<float>(sample_rate);
-    _dsp = new DspState{};
+    _dsp = static_cast<DspState*>(dsp_mem);
     _dsp->inv_sample_rate = 1.0f / sr_f;
     _dsp->max_freq_hz = sr_f * MAX_FREQ_RATIO;
     _dsp->noise_state = NOISE_INIT_SEED;
     _dsp->prev_lfo_amp_gain = 1.0f;
-    _dsp->smooth_poly_gain = 1.0f;
     _dsp->arp_dir = 1;
     _dsp->metro_decay_mult = expf(-1.0f / (METRO_DECAY_SEC * sr_f));
     _dsp->lim_attack_coeff = 1.0f - expf(-1.0f / (LIMITER_ATTACK_SEC * sr_f));
@@ -850,6 +864,13 @@ namespace pixeler
       _dsp->sine_lut[i] = sinf(TWO_PI_F * static_cast<float>(i) / SINE_LUT_SIZE_F);
 
     _dsp->sine_lut[SINE_LUT_SIZE] = 0.0f;
+
+    for (uint32_t i{0u}; i <= SVF_G_LUT_SIZE; ++i)
+    {
+      const float norm = static_cast<float>(i) / SVF_G_LUT_SIZE_F;
+      const float cutoff_hz = clampFloat(MIN_CUTOFF_HZ * powf(CUTOFF_RATIO_MAX, norm), MIN_FREQ_HZ, _dsp->max_freq_hz);
+      _dsp->svf_g_lut[i] = tanf(PI_F * cutoff_hz * _dsp->inv_sample_rate);
+    }
 
     for (uint32_t s{0u}; s < MAX_SEQ_STEPS; ++s)
       memset(_dsp->seq_steps[s].notes, MIDI_NOTE_NONE, sizeof(_dsp->seq_steps[s].notes));
@@ -1188,7 +1209,7 @@ namespace pixeler
       free(old_dsp->delay_buf_r);
       free(old_dsp->delay_buf_l);
       free(old_dsp->chorus_buf);
-      delete old_dsp;
+      free(old_dsp);
     }
   }
 
@@ -3334,22 +3355,24 @@ namespace pixeler
       v.src = VOICE_SRC_MANUAL;
       v.freq_hz = freq_hz;
       v.target_freq_hz = freq_hz;
+      v.phase = 0.0f;
+      v.phase2 = 0.33f;
+      v.phase3 = 0.67f;
+      v.sub_phase = 0.0f;
+      v.env = 0.0f;
+      v.svf_ic1eq = 0.0f;
+      v.svf_ic2eq = 0.0f;
+      v.last_cutoff = -1.0f;
+      v.last_res = -1.0f;
       if (is_idle)
       {
-        v.phase = 0.0f;
-        v.phase2 = 0.33f;
-        v.phase3 = 0.67f;
-        v.sub_phase = 0.0f;
-        v.env = 0.0f;
-        v.svf_ic1eq = 0.0f;
-        v.svf_ic2eq = 0.0f;
-        v.last_cutoff = -1.0f;
-        v.last_res = -1.0f;
         v.prev_sample = 0.0f;
+        v.steal_sample = 0.0f;
         v.steal_fade = 0.0f;
       }
       else
       {
+        v.steal_sample = v.prev_sample;
         v.steal_fade = 1.0f;
       }
       v.vel = vel;
@@ -3421,14 +3444,15 @@ namespace pixeler
 
     Voice& v = dsp.voices[target_idx];
     const bool is_retrigger = (v.stage != ENV_IDLE);
+    const bool keep_smooth_retrigger = (reuse_idx >= 0 && target_idx == reuse_idx);
+
     v.id = id;
     v.src = src;
     v.target_freq_hz = freq_hz;
-    if (!is_retrigger || !use_base_freq)
-      v.freq_hz = freq_hz;
 
     if (!is_retrigger)
     {
+      v.freq_hz = freq_hz;
       v.phase = 0.0f;
       v.phase2 = 0.33f;
       v.phase3 = 0.67f;
@@ -3439,10 +3463,27 @@ namespace pixeler
       v.last_cutoff = -1.0f;
       v.last_res = -1.0f;
       v.prev_sample = 0.0f;
+      v.steal_sample = 0.0f;
       v.steal_fade = 0.0f;
+    }
+    else if (keep_smooth_retrigger)
+    {
+      if (!use_base_freq)
+        v.freq_hz = freq_hz;
     }
     else
     {
+      v.freq_hz = freq_hz;
+      v.phase = 0.0f;
+      v.phase2 = 0.33f;
+      v.phase3 = 0.67f;
+      v.sub_phase = 0.0f;
+      v.env = 0.0f;
+      v.svf_ic1eq = 0.0f;
+      v.svf_ic2eq = 0.0f;
+      v.last_cutoff = -1.0f;
+      v.last_res = -1.0f;
+      v.steal_sample = v.prev_sample;
       v.steal_fade = 1.0f;
     }
 
@@ -4637,23 +4678,15 @@ namespace pixeler
     const float release_sec = mapQuadratic(tgt.release, MIN_RELEASE_SEC, MAX_RELEASE_SEC);
     const float release_mult = calcExpDecayMult(release_sec, sr_f);
 
-    uint8_t active_voices{0u};
-    for (uint32_t v{0u}; v < MAX_VOICES; ++v)
-    {
-      if (dsp.voices[v].stage != ENV_IDLE)
-        ++active_voices;
-    }
-
-    const float target_poly_gain = (active_voices > 1u) ? (1.0f / sqrtf(static_cast<float>(active_voices))) : 1.0f;
-    dsp.smooth_poly_gain += (target_poly_gain - dsp.smooth_poly_gain) * 0.15f;
-
     memset(dsp.synth_l, 0, sizeof(dsp.synth_l));
     memset(dsp.synth_r, 0, sizeof(dsp.synth_r));
 
     const bool use_filter = (tgt.filter_type != FilterType::BYPASS);
     const float filter_env_depth = (dsp.smooth_filter_env - 0.5f) * FILTER_ENV_SPAN;
     const float lfo_cut_mod = (tgt.lfo_target == LfoTarget::CUTOFF) ? (lfo_val * LFO_MAX_CUTOFF_MOD) : 0.0f;
+    const float res_comp = 1.0f / (1.0f + 1.15f * dsp.smooth_resonance);
     const float spread = dsp.smooth_stereo_spread;
+    uint8_t active_voices{0u};
 
     for (uint32_t v{0u}; v < MAX_VOICES; ++v)
     {
@@ -4661,11 +4694,12 @@ namespace pixeler
       if (voice.stage == ENV_IDLE)
         continue;
 
+      ++active_voices;
       if (voice.use_base_freq)
         voice.target_freq_hz = tgt.base_freq_hz;
 
       const float voice_glide = voice.slide ? fminf(base_glide_coeff, slide_glide_coeff) : base_glide_coeff;
-      const float base_gain = VOICE_GAIN * voice.vel * dsp.smooth_poly_gain;
+      const float base_gain = VOICE_GAIN * voice.vel;
       const float pan = VOICE_PAN_TABLE[v] * spread;
       const float gain_l = base_gain * (0.7071f - 0.2929f * pan);
       const float gain_r = base_gain * (0.7071f + 0.2929f * pan);
@@ -4683,6 +4717,7 @@ namespace pixeler
       float a3 = voice.svf_a3;
       float k = voice.svf_k;
       float prev_sample = voice.prev_sample;
+      const float steal_sample = voice.steal_sample;
       float steal_fade = voice.steal_fade;
       uint8_t stage = voice.stage;
 
@@ -4812,7 +4847,6 @@ namespace pixeler
           }
         }
 
-        // Поканальний TPT SVF (VCO -> VCF -> VCA) з оновленням кожні 16 семплів
         if (use_filter)
         {
           if ((s & (SVF_SUBBLOCK_FRAMES - 1u)) == 0u || voice.last_cutoff < 0.0f)
@@ -4820,8 +4854,13 @@ namespace pixeler
             const float eff_cutoff = clampFloat(dsp.smooth_cutoff + filter_env_depth * env + lfo_cut_mod, 0.0f, 1.0f);
             if (fabsf(eff_cutoff - voice.last_cutoff) > 1.0e-4f || fabsf(dsp.smooth_resonance - voice.last_res) > 1.0e-4f)
             {
-              const float cutoff_hz = clampFloat(MIN_CUTOFF_HZ * powf(CUTOFF_RATIO_MAX, eff_cutoff), MIN_FREQ_HZ, dsp.max_freq_hz);
-              const float g = tanf(PI_F * cutoff_hz * dsp.inv_sample_rate);
+              const float g_pos = eff_cutoff * SVF_G_LUT_SIZE_F;
+              uint32_t g_idx = static_cast<uint32_t>(g_pos);
+              if (g_idx >= SVF_G_LUT_SIZE)
+                g_idx = SVF_G_LUT_SIZE - 1u;
+              const float g_frac = g_pos - static_cast<float>(g_idx);
+              const float g = dsp.svf_g_lut[g_idx] + (dsp.svf_g_lut[g_idx + 1u] - dsp.svf_g_lut[g_idx]) * g_frac;
+
               k = 2.0f - MAX_RESONANCE_FACTOR * dsp.smooth_resonance;
               a1 = 1.0f / (1.0f + g * (g + k));
               a2 = g * a1;
@@ -4835,24 +4874,30 @@ namespace pixeler
             }
           }
 
-          const float v3 = sample - ic2eq;
+          const float fin = sample * res_comp;
+          const float v3 = fin - ic2eq;
           const float v1 = a1 * ic1eq + a2 * v3;
           const float v2 = ic2eq + a2 * ic1eq + a3 * v3;
-          ic1eq = fastTanh((2.0f * v1 - ic1eq) * INV_SVF_SAT_RANGE) * SVF_SAT_RANGE;
-          ic2eq = fastTanh((2.0f * v2 - ic2eq) * INV_SVF_SAT_RANGE) * SVF_SAT_RANGE;
+          ic1eq = 2.0f * v1 - ic1eq;
+          ic2eq = 2.0f * v2 - ic2eq;
+
+          if (fabsf(ic1eq) > SVF_STATE_LIMIT)
+            ic1eq = (ic1eq > 0.0f) ? SVF_STATE_LIMIT : -SVF_STATE_LIMIT;
+          if (fabsf(ic2eq) > SVF_STATE_LIMIT)
+            ic2eq = (ic2eq > 0.0f) ? SVF_STATE_LIMIT : -SVF_STATE_LIMIT;
 
           if (tgt.filter_type == FilterType::LOW_PASS)
             sample = v2;
           else if (tgt.filter_type == FilterType::BAND_PASS)
             sample = v1;
           else
-            sample = sample - k * v1 - v2;
+            sample = fin - k * v1 - v2;
         }
 
         float voiced = sample * env;
         if (steal_fade > 0.0f)
         {
-          voiced = voiced * (1.0f - steal_fade) + prev_sample * steal_fade;
+          voiced = voiced * (1.0f - steal_fade) + steal_sample * steal_fade;
           steal_fade -= STEAL_FADE_STEP;
           if (steal_fade < 0.0f)
             steal_fade = 0.0f;
@@ -4893,7 +4938,7 @@ namespace pixeler
     if (dsp.smooth_drive > EFFECT_OFF_THRESHOLD)
     {
       const float pre_gain = 1.0f + dsp.smooth_drive * 6.5f;
-      const float post_gain = 1.0f / (1.0f + dsp.smooth_drive * 1.45f);
+      const float post_gain = 1.0f / (1.0f + dsp.smooth_drive * 1.65f);
       for (uint32_t s{0u}; s < BLOCK_FRAMES; ++s)
       {
         dsp.synth_l[s] = fastTanh(dsp.synth_l[s] * pre_gain) * post_gain;
@@ -4950,7 +4995,7 @@ namespace pixeler
       const float depth_d = CHORUS_DEPTH_SEC * sr_f;
       const float lfo_inc = CHORUS_RATE_HZ * dsp.inv_sample_rate;
       const float mix = dsp.smooth_chorus_mix * MAX_CHORUS_MIX;
-      const float dry_g = 1.0f - mix * 0.35f;
+      const float dry_g = 1.0f - mix * 0.45f;
       float* cbuf = dsp.chorus_buf;
       uint32_t w_idx = dsp.chorus_write_idx;
       float c_phase = dsp.chorus_lfo_phase;
@@ -5029,6 +5074,7 @@ namespace pixeler
         const float target_delay_samples = clampFloat(delay_sec * sr_f, 1.0f, static_cast<float>(dsp.delay_buf_len - 2u));
         const float fb = dsp.smooth_delay_fb * MAX_DELAY_FEEDBACK;
         const float mix = dsp.smooth_delay_mix * MAX_DELAY_MIX;
+        const float dry_g = 1.0f - mix * 0.25f;
         const uint32_t buf_len = dsp.delay_buf_len;
         float* buf_l = dsp.delay_buf_l;
         float* buf_r = dsp.delay_buf_r;
@@ -5066,8 +5112,8 @@ namespace pixeler
             buf_r[w_idx] = flushDenormal(softClipHeadroom(dry_r + lp_r * fb));
           }
 
-          dsp.live_l[s] = dry_l + del_l * mix;
-          dsp.live_r[s] = dry_r + del_r * mix;
+          dsp.live_l[s] = dry_l * dry_g + del_l * mix;
+          dsp.live_r[s] = dry_r * dry_g + del_r * mix;
 
           if (++w_idx >= buf_len)
             w_idx = 0u;
@@ -5158,7 +5204,6 @@ namespace pixeler
           dsp.rev_r[s] *= REVERB_COMB_OUT_SCALE;
         }
 
-        // Коректний унітарний allpass-фільтр Шредера без гребінчастих резонансів
         for (uint32_t i{0u}; i < REVERB_NUM_ALLPASS; ++i)
         {
           AllpassFilter& al = dsp.ap_l[i];
@@ -5197,7 +5242,7 @@ namespace pixeler
         }
 
         const float wet = dsp.smooth_reverb_mix;
-        const float dry_gain = 1.0f - wet * 0.35f;
+        const float dry_gain = 1.0f - wet * 0.40f;
         for (uint32_t s{0u}; s < BLOCK_FRAMES; ++s)
         {
           dsp.live_l[s] = dsp.live_l[s] * dry_gain + dsp.rev_l[s] * wet;
@@ -5392,13 +5437,16 @@ namespace pixeler
       dc_out_r = dc_r;
 
       const float mag = fmaxf(fabsf(dc_l), fabsf(dc_r));
-      lim_env += (mag - lim_env) * ((mag > lim_env) ? lim_att : lim_rel);
+      if (mag > lim_env)
+        lim_env += (mag - lim_env) * lim_att;
+      else
+        lim_env += (mag - lim_env) * lim_rel;
 
       float lim_gain{1.0f};
       if (lim_env > LIMITER_THRESH)
       {
         const float excess = (lim_env - LIMITER_THRESH) * INV_LIMITER_HEAD;
-        const float target_lvl = LIMITER_THRESH + LIMITER_HEAD * fastTanh(excess);
+        const float target_lvl = LIMITER_THRESH + LIMITER_HEAD * (excess / (1.0f + excess));
         lim_gain = target_lvl / lim_env;
       }
 
@@ -5462,8 +5510,7 @@ namespace pixeler
       free(_dsp->delay_buf_r);
       free(_dsp->delay_buf_l);
       free(_dsp->chorus_buf);
-
-      delete _dsp;
+      free(_dsp);
       _dsp = nullptr;
     }
   }
