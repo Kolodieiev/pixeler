@@ -638,12 +638,24 @@ void EspUsbHost::clientTaskEntry(void* arg)
   static_cast<EspUsbHost*>(arg)->clientTaskLoop();
 }
 
+#if CONFIG_USB_HOST_ENABLE_ENUM_FILTER_CALLBACK
+static bool usb_enum_filter_cb(const usb_device_desc_t* dev_desc, uint8_t* bConfigurationValue)
+{
+  *bConfigurationValue = 1;
+  return true;
+}
+#endif  // #if CONFIG_USB_HOST_ENABLE_ENUM_FILTER_CALLBACK
+
 void EspUsbHost::taskLoop()
 {
   usb_host_config_t hostConfig = {};
   hostConfig.skip_phy_setup = false;
   hostConfig.intr_flags = ESP_INTR_FLAG_LOWMED;
   hostConfig.peripheral_map = hostPeripheralMap(config_.port);
+
+#if CONFIG_USB_HOST_ENABLE_ENUM_FILTER_CALLBACK
+  hostConfig.enum_filter_cb = usb_enum_filter_cb;
+#endif  // #if CONFIG_USB_HOST_ENABLE_ENUM_FILTER_CALLBACK
 
   esp_err_t err = usb_host_install(&hostConfig);
   if (err != ESP_OK)
