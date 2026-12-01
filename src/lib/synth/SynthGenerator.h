@@ -1,6 +1,6 @@
 /**
  * @file SynthGenerator.h
- * @brief Поліфонічний синтезатор із секвенсором, квантизацією, арпеджіатором, ефектами, лупером та WAV I/O
+ * @brief Поліфонічний синтезатор із драм-машиною, секвенсором, арпеджіатором, ефектами, varispeed-лупером та WAV I/O
  * @details Підтримує ESP32-S3 та ESP32-P4 із PSRAM. Виводить аудіо через _i2s_out, працює з SD через _fs.
  */
 #pragma once
@@ -25,11 +25,12 @@ namespace pixeler
     SAW,
     SQUARE,
     PULSE,
-    NOISE
+    NOISE,
+    SUPERSAW
   };
 
   /**
-   * @brief Режим мультимодального фільтра (TPT SVF).
+   * @brief Режим мультимодального поканального фільтра (TPT SVF).
    */
   enum class FilterType : uint8_t
   {
@@ -52,7 +53,7 @@ namespace pixeler
   };
 
   /**
-   * @brief Ритмічна сітка для квантизації нот, лупера та темпу арпеджіатора.
+   * @brief Ритмічна сітка для квантизації нот, лупера, ділею та темпу арпеджіатора.
    */
   enum class QuantizeGrid : uint8_t
   {
@@ -111,6 +112,21 @@ namespace pixeler
     DORIAN
   };
 
+  /**
+   * @brief Інструменти вбудованої драм-машини.
+   */
+  enum class DrumType : uint8_t
+  {
+    KICK = 0u,
+    SNARE,
+    CLOSED_HAT,
+    OPEN_HAT,
+    CLAP,
+    TOM_LOW,
+    TOM_HIGH,
+    COWBELL
+  };
+
   class SynthGenerator
   {
   public:
@@ -147,7 +163,7 @@ namespace pixeler
 
     /**
      * @brief Перетворює сире значення АЦП потенціометра у нормалізований діапазон [0.0f, 1.0f]
-     * із невеликою крайовою мертвою зоною для надійного досягнення 0.0f та 1.0f.
+     * із крайовою мертвою зоною для надійного досягнення 0.0f та 1.0f.
      *
      * @param raw_val Значення з analogRead().
      * @param max_val Максимальне значення АЦП (за замовчуванням 4095).
@@ -203,9 +219,14 @@ namespace pixeler
     void allNotesOff();
 
     /**
-     * @brief Миттєво глушить усі голоси та очищає хвости ефектів (доріжку лупера та патерн секвенсора не видаляє).
+     * @brief Миттєво глушить усі голоси, ударні та очищає хвости ефектів (доріжку лупера та патерни не видаляє).
      */
     void stopAllSound();
+
+    /**
+     * @brief Синхронно скидає фазу майстер-клоку, крокового секвенсора, драм-секвенсора та позицію лупера на початок такту.
+     */
+    void resetTransport();
 
     /**
      * @brief Встановлює базову частоту для noteOn(). Якщо базова нота звучить, плавно змінює її висоту.
@@ -229,21 +250,42 @@ namespace pixeler
     void setOctaveShift(int8_t octaves);
 
     /**
-     * @brief Точне підлаштування висоти звуку (Detune) у межах ±1 півтону.
+     * @brief Точне підлаштування висоти звуку (Detune) у межах ±1 півтону із центральною мертвою зоною.
      *
      * @param norm Значення [0.0f, 1.0f] (0.5f - нульовий зсув).
      */
     void setDetune(float norm);
 
     /**
-     * @brief Встановлює ширину імпульсу для хвилі WaveType::PULSE.
+     * @brief Встановлює ширину імпульсу для хвилі WaveType::PULSE або розкид для WaveType::SUPERSAW.
      *
      * @param norm Значення [0.0f, 1.0f] (5%..95%).
      */
     void setPulseWidth(float norm);
 
     /**
-     * @brief Перемикає монофонічний режим із легато-портаменто (true) або поліфонічний на 6 голосів (false).
+     * @brief Встановлює рівень суб-осцилятора (-1 октава, синус) для кожного голосу.
+     *
+     * @param norm Значення [0.0f, 1.0f] (0.0f - вимкнено).
+     */
+    void setSubOscLevel(float norm);
+
+    /**
+     * @brief Встановлює підмішування білого шуму в кожен голос до фільтра.
+     *
+     * @param norm Значення [0.0f, 1.0f] (0.0f - вимкнено).
+     */
+    void setNoiseLevel(float norm);
+
+    /**
+     * @brief Встановлює ширину стерео-рознесення поліфонічних голосів.
+     *
+     * @param norm Значення [0.0f, 1.0f] (0.0f - моно по центру).
+     */
+    void setStereoSpread(float norm);
+
+    /**
+     * @brief Перемикає монофонічний режим із легато-портаменто (true) або поліфонічний на 8 голосів (false).
      *
      * @param mono true - моно-режим, false - поліфонія.
      */
@@ -257,12 +299,19 @@ namespace pixeler
     void setGlide(float norm);
 
     /**
-     * @brief Встановлює музичний лад і тоніку для автоматичної тональної квантизації noteOnMidi().
+     * @brief Встановлює музичний лад і тоніку для автоматичної тональної квантизації noteOnMidi() та секвенсора.
      *
      * @param scale Тип ладу.
      * @param root_note Тоніка (0 = C, 1 = C#, ..., 11 = B).
      */
     void setScale(ScaleType scale, uint8_t root_note = 0u);
+
+    /**
+     * @brief Завантажує один із вбудованих тембрів синтезатора (0..7).
+     *
+     * @param preset_idx Індекс пресету (0-Init Saw, 1-Warm Pad, 2-Acid Bass, 3-Pluck Lead, 4-Retro Square, 5-Supersaw Lead, 6-Sub Bass, 7-Soft Keys).
+     */
+    void loadSynthPreset(uint8_t preset_idx);
 
     /**
      * @brief Встановлює час наростання обвідної (Attack).
@@ -272,7 +321,7 @@ namespace pixeler
     void setAttack(float norm);
 
     /**
-     * @brief Встановлює час спаду обвідної до рівня утримання (Decay).
+     * @brief Встановлює час експоненційного спаду обвідної до рівня утримання (Decay).
      *
      * @param norm Значення [0.0f, 1.0f] (5 мс .. 3000 мс).
      */
@@ -286,14 +335,14 @@ namespace pixeler
     void setSustain(float norm);
 
     /**
-     * @brief Встановлює час затухання після відпускання кнопки (Release).
+     * @brief Встановлює час плавного експоненційного затухання після відпускання ноти (Release).
      *
-     * @param norm Значення [0.0f, 1.0f] (5 мс .. 4000 мс).
+     * @param norm Значення [0.0f, 1.0f] (3 мс .. 4000 мс).
      */
     void setRelease(float norm);
 
     /**
-     * @brief Встановлює режим роботи фільтра.
+     * @brief Встановлює режим роботи поканального фільтра.
      *
      * @param type Тип фільтра.
      */
@@ -307,14 +356,14 @@ namespace pixeler
     void setFilterCutoff(float norm);
 
     /**
-     * @brief Встановлює резонанс фільтра.
+     * @brief Встановлює резонанс фільтра (0.0f - повністю без резонансних коливань).
      *
      * @param norm Значення [0.0f, 1.0f].
      */
     void setFilterResonance(float norm);
 
     /**
-     * @brief Встановлює глибину модуляції частоти зрізу фільтра обвідною гучності.
+     * @brief Встановлює глибину модуляції зрізу фільтра обвідною голосу із центральною мертвою зоною.
      *
      * @param norm Значення [0.0f, 1.0f], де 0.5f - без модуляції, > 0.5f - відкриття, < 0.5f - інверсія.
      */
@@ -356,7 +405,7 @@ namespace pixeler
     void setDrive(float norm);
 
     /**
-     * @brief Встановлює інтенсивність лоу-фай ефекту Bitcrusher (зменшення розрядності та частоти дискретизації).
+     * @brief Встановлює інтенсивність лоу-фай ефекту Bitcrusher.
      *
      * @param norm Значення [0.0f, 1.0f] (0.0f - вимкнено).
      */
@@ -370,11 +419,25 @@ namespace pixeler
     void setChorusMix(float norm);
 
     /**
-     * @brief Встановлює час затримки ділею.
+     * @brief Встановлює час затримки ділею (коли setDelaySync() == OFF).
      *
      * @param norm Значення [0.0f, 1.0f] (20 мс .. 950 мс).
      */
     void setDelayTime(float norm);
+
+    /**
+     * @brief Вмикає синхронізацію часу ділею з темпом BPM по ритмічній сітці (OFF - ручний час).
+     *
+     * @param grid Сітка затримки.
+     */
+    void setDelaySync(QuantizeGrid grid);
+
+    /**
+     * @brief Вмикає або вимикає стерео ping-pong режим ділею.
+     *
+     * @param enabled true - почергові відлуння L/R.
+     */
+    void setDelayPingPong(bool enabled);
 
     /**
      * @brief Встановлює рівень зворотного зв'язку ділею.
@@ -419,11 +482,30 @@ namespace pixeler
     void setMasterVolume(float norm);
 
     /**
-     * @brief Встановлює темп майстер-клоку для квантизації, секвенсора, арпеджіатора та метронома.
+     * @brief Встановлює темп майстер-клоку для квантизації, секвенсора, драм-машини, арпеджіатора та метронома.
      *
      * @param bpm Темп у межах [40.0f, 240.0f].
      */
     void setBpm(float bpm);
+
+    /**
+     * @brief Встановлює темп майстер-клоку з нормалізованого значення потенціометра [0.0f, 1.0f] (40..240 BPM).
+     *
+     * @param norm Значення [0.0f, 1.0f].
+     */
+    void setBpmNorm(float norm);
+
+    /**
+     * @brief Повертає поточний темп майстер-клоку в BPM.
+     *
+     * @return float
+     */
+    float getBpm() const;
+
+    /**
+     * @brief Реєструє натискання для автоматичного визначення темпу (Tap Tempo) за інтервалами між кліками.
+     */
+    void tapTempo();
 
     /**
      * @brief Встановлює свінг (зсув непарних 16-х долей для живого груву).
@@ -454,14 +536,14 @@ namespace pixeler
     void setNoteQuantize(QuantizeGrid grid);
 
     /**
-     * @brief Встановлює сітку квантизації для команд лупера (старт/стоп запису, овердаб, старт відтворення).
+     * @brief Встановлює сітку квантизації для команд лупера.
      *
      * @param grid Ритмічна сітка (рекомендується BEAT або BAR; OFF - миттєве спрацювання).
      */
     void setLoopQuantize(QuantizeGrid grid);
 
     /**
-     * @brief Вмикає або зупиняє вбудований кроковий секвенсор.
+     * @brief Вмикає або зупиняє вбудований мелодичний кроковий секвенсор.
      *
      * @param enabled true - запустити відтворення патерну, false - зупинити.
      */
@@ -489,6 +571,13 @@ namespace pixeler
     void setSeqGate(float norm);
 
     /**
+     * @brief Встановлює транспонування мелодичного секвенсора на льоту в півтонах.
+     *
+     * @param semitones Зсув у межах [-24, +24].
+     */
+    void setSeqTranspose(int8_t semitones);
+
+    /**
      * @brief Записує одну ноту в указаний крок секвенсора (замінює попередній вміст кроку).
      *
      * @param step Індекс кроку (0..31).
@@ -498,6 +587,16 @@ namespace pixeler
      * @return false - Якщо індекс некоректний або синтезатор не ініціалізовано.
      */
     bool setSeqStep(uint8_t step, uint8_t midi_note, bool accent = false);
+
+    /**
+     * @brief Вмикає або вимикає плавний перехід висоти (Slide / 303 Glide) на вказаному кроці секвенсора.
+     *
+     * @param step Індекс кроку (0..31).
+     * @param slide true - увімкнути слайд.
+     * @return true - Якщо крок оновлено.
+     * @return false - Якщо індекс некоректний або синтезатор не ініціалізовано.
+     */
+    bool setSeqStepSlide(uint8_t step, bool slide);
 
     /**
      * @brief Додає або видаляє ноту на кроці секвенсора (підтримує до 4 нот одночасно для акордів).
@@ -522,7 +621,7 @@ namespace pixeler
     void clearSeq();
 
     /**
-     * @brief Повертає кількість нот, записаних на вказаному кроці секвенсора (для відображення в GUI).
+     * @brief Повертає кількість нот, записаних на вказаному кроці секвенсора.
      *
      * @param step Індекс кроку (0..31).
      * @return uint8_t
@@ -551,6 +650,160 @@ namespace pixeler
     void setArpOctaves(uint8_t octaves);
 
     /**
+     * @brief Вмикає режим утримання (Latch / Hold) для арпеджіатора.
+     *
+     * @param enabled true - арпеджіатор продовжує грати останній акорд після відпускання клавіш.
+     */
+    void setArpLatch(bool enabled);
+
+    /**
+     * @brief Миттєво запускає обраний ударний інструмент (також записує в крок при активному setDrumRecord()).
+     *
+     * @param drum Тип ударного інструмента.
+     * @param velocity Сила удару у межах [0.0f, 1.0f].
+     */
+    void triggerDrum(DrumType drum, float velocity = 1.0f);
+
+    /**
+     * @brief Вмикає або зупиняє кроковий секвенсор драм-машини.
+     *
+     * @param enabled true - запустити драм-секвенсор.
+     */
+    void setDrumEnabled(bool enabled);
+
+    /**
+     * @brief Повертає стан відтворення драм-секвенсора.
+     *
+     * @return true - Якщо драм-секвенсор увімкнено.
+     * @return false - Інакше.
+     */
+    bool isDrumEnabled() const;
+
+    /**
+     * @brief Вмикає живий квантизований запис ударів із triggerDrum() у патерн драм-машини.
+     *
+     * @param enabled true - увімкнути запис.
+     */
+    void setDrumRecord(bool enabled);
+
+    /**
+     * @brief Встановлює довжину патерну драм-машини в 16-х кроках (дозволяє поліритми відносно мелодичного секвенсора).
+     *
+     * @param steps Кількість кроків у межах [1, 32] (за замовчуванням 16).
+     */
+    void setDrumLength(uint8_t steps);
+
+    /**
+     * @brief Встановлює загальну гучність драм-машини.
+     *
+     * @param norm Значення [0.0f, 1.0f].
+     */
+    void setDrumVolume(float norm);
+
+    /**
+     * @brief Керує маршрутизацією ударних через ефекти ділею та реверберації.
+     *
+     * @param enabled true - пропускати ударні через Delay/Reverb; false - чиста суха шина ударних (за замовчуванням).
+     */
+    void setDrumSendToFx(bool enabled);
+
+    /**
+     * @brief Встановлює гучність окремого ударного інструмента.
+     *
+     * @param drum Тип інструмента.
+     * @param norm Значення [0.0f, 1.0f].
+     */
+    void setDrumTrackVolume(DrumType drum, float norm);
+
+    /**
+     * @brief Встановлює висоту налаштування (Tune) окремого ударного інструмента.
+     *
+     * @param drum Тип інструмента.
+     * @param norm Значення [0.0f, 1.0f] (0.5f - базова висота, ±1 октава).
+     */
+    void setDrumTrackTune(DrumType drum, float norm);
+
+    /**
+     * @brief Встановлює тривалість затухання (Decay) окремого ударного інструмента.
+     *
+     * @param drum Тип інструмента.
+     * @param norm Значення [0.0f, 1.0f].
+     */
+    void setDrumTrackDecay(DrumType drum, float norm);
+
+    /**
+     * @brief Вмикає або знімає приглушення (Mute) окремого ударного каналу в секвенсорі.
+     *
+     * @param drum Тип інструмента.
+     * @param muted true - заглушити канал.
+     */
+    void setDrumTrackMute(DrumType drum, bool muted);
+
+    /**
+     * @brief Встановлює стан кроку драм-секвенсора для конкретного інструмента.
+     *
+     * @param step Індекс кроку (0..31).
+     * @param drum Тип інструмента.
+     * @param active true - увімкнути удар, false - прибрати.
+     * @param accent true - акцентований удар.
+     * @return true - Якщо крок оновлено.
+     * @return false - У разі некоректних аргументів.
+     */
+    bool setDrumStep(uint8_t step, DrumType drum, bool active, bool accent = false);
+
+    /**
+     * @brief Перемикає удар на вказаному кроці драм-секвенсора.
+     *
+     * @param step Індекс кроку (0..31).
+     * @param drum Тип інструмента.
+     * @return true - Якщо операцію виконано.
+     * @return false - У разі некоректних аргументів.
+     */
+    bool toggleDrumStep(uint8_t step, DrumType drum);
+
+    /**
+     * @brief Очищає всі кроки для одного ударного інструмента.
+     *
+     * @param drum Тип інструмента.
+     */
+    void clearDrumTrack(DrumType drum);
+
+    /**
+     * @brief Очищає весь патерн драм-секвенсора.
+     */
+    void clearDrumPattern();
+
+    /**
+     * @brief Завантажує один із вбудованих ритмічних патернів драм-машини (0..5).
+     *
+     * @param preset_idx Індекс пресету (0-House, 1-BoomBap, 2-Breakbeat, 3-Techno, 4-Synthwave, 5-Electro 808).
+     */
+    void loadDrumPreset(uint8_t preset_idx);
+
+    /**
+     * @brief Повертає 8-бітну маску активних ударних інструментів на вказаному кроці (біт i відповідає DrumType(i)).
+     *
+     * @param step Індекс кроку (0..31).
+     * @return uint8_t
+     */
+    uint8_t getDrumStepMask(uint8_t step) const;
+
+    /**
+     * @brief Повертає 8-бітну маску акцентів ударних інструментів на вказаному кроці.
+     *
+     * @param step Індекс кроку (0..31).
+     * @return uint8_t
+     */
+    uint8_t getDrumStepAccentMask(uint8_t step) const;
+
+    /**
+     * @brief Повертає поточний активний крок драм-секвенсора (0..drum_len-1).
+     *
+     * @return uint8_t
+     */
+    uint8_t getCurrentDrumStep() const;
+
+    /**
      * @brief Починає запис нової базової доріжки лупера (з урахуванням setLoopQuantize()).
      *
      * @return true - Якщо команду поставлено в чергу.
@@ -564,7 +817,7 @@ namespace pixeler
     void stopLoopRecord();
 
     /**
-     * @brief Вмикає режим накладання (овердаб) поверх поточної доріжки.
+     * @brief Вмикає режим накладання (овердаб) поверх поточної доріжки (при овердабі хід фіксується на 1.0x вперед).
      *
      * @return true - Якщо команду прийнято.
      * @return false - Якщо доріжка порожня або лупер недоступний.
@@ -606,6 +859,57 @@ namespace pixeler
     void setOverdubFeedback(float norm);
 
     /**
+     * @brief Встановлює швидкість відтворення лупера (Varispeed) у межах [0.25f, 4.0f] (1.0f - нормальна швидкість).
+     *
+     * @param speed Множник швидкості відтворення.
+     */
+    void setLoopSpeed(float speed);
+
+    /**
+     * @brief Встановлює швидкість відтворення лупера з потенціометра [0.0f, 1.0f] (0.25x .. 4.0x, 0.5f = 1.0x).
+     *
+     * @param norm Нормалізоване значення [0.0f, 1.0f].
+     */
+    void setLoopSpeedNorm(float norm);
+
+    /**
+     * @brief Повертає поточну встановлену швидкість відтворення лупера.
+     *
+     * @return float
+     */
+    float getLoopSpeed() const;
+
+    /**
+     * @brief Вмикає або вимикає зворотне (реверсне) відтворення доріжки лупера.
+     *
+     * @param reverse true - відтворення задом наперед.
+     */
+    void setLoopReverse(bool reverse);
+
+    /**
+     * @brief Повертає стан реверсного відтворення лупера.
+     *
+     * @return true - Якщо увімкнено реверс.
+     * @return false - Інакше.
+     */
+    bool isLoopReversed() const;
+
+    /**
+     * @brief Прив'язує швидкість відтворення лупера до зміни BPM відносно темпу запису доріжки.
+     *
+     * @param enabled true - зміна BPM автоматично прискорює/сповільнює доріжку лупера.
+     */
+    void setLoopSyncToBpm(bool enabled);
+
+    /**
+     * @brief Повертає стан прив'язки швидкості лупера до BPM.
+     *
+     * @return true - Якщо синхронізацію увімкнено.
+     * @return false - Інакше.
+     */
+    bool isLoopSyncToBpm() const;
+
+    /**
      * @brief Завантажує WAV-файл із карти пам'яті в буфер лупера без зупинки синтезатора.
      * Підтримує моно/стерео, PCM 8/16/24/32 біт, IEEE Float 32 біт та автоматичний ресемплінг.
      *
@@ -636,9 +940,9 @@ namespace pixeler
     bool isLoopIoBusy() const;
 
     /**
-     * @brief Повертає true, якщо команда лупера очікує найближчої межі квантизації (для індикації в GUI).
+     * @brief Повертає true, якщо команда лупера очікує найближчої межі квантизації.
      *
-     * @return true - Команда лупера поставлена в очікування межі такту/долі.
+     * @return true - Команда лупера в очікуванні межі такту/долі.
      * @return false - Інакше.
      */
     bool isLoopQuantizePending() const;
@@ -651,7 +955,7 @@ namespace pixeler
     LooperState getLooperState() const;
 
     /**
-     * @brief Повертає тривалість записаної доріжки лупера в мілісекундах.
+     * @brief Повертає тривалість записаної доріжки лупера в мілісекундах (при швидкості 1.0x).
      *
      * @return uint32_t
      */
@@ -672,7 +976,7 @@ namespace pixeler
     uint8_t getCurrentBeat() const;
 
     /**
-     * @brief Повертає поточний активний крок секвенсора (0..seq_len-1) для індикації в GUI.
+     * @brief Повертає поточний активний крок мелодичного секвенсора (0..seq_len-1).
      *
      * @return uint8_t
      */
@@ -685,6 +989,13 @@ namespace pixeler
      */
     uint8_t getActiveVoiceCount() const;
 
+    /**
+     * @brief Повертає згладжений піковий рівень вихідного сигналу [0.0f, 1.0f] для індикатора рівня в GUI.
+     *
+     * @return float
+     */
+    float getOutputPeakLevel() const;
+
   private:
     struct DspState;
 
@@ -692,14 +1003,15 @@ namespace pixeler
 
     void __renderAndWriteBlock();
     void __processCommands();
-    void __triggerVoice(uint8_t src, uint8_t id, float freq_hz, float vel, uint32_t auto_off_samples, bool use_base_freq);
-    void __releaseVoice(uint8_t src, uint8_t id, float release_samples);
+    void __triggerVoice(uint8_t src, uint8_t id, float freq_hz, float vel, uint32_t auto_off_samples, bool use_base_freq, bool slide);
+    void __releaseVoice(uint8_t src, uint8_t id);
+    void __triggerDrum(uint8_t drum_idx, float vel);
+    void __renderDrums(float* out_l, float* out_r, uint32_t frames);
     void __executeLoopTransition(uint8_t cmd_type);
-    void __updateFilterCoeffs(float cutoff_norm);
     void __applyLoopSeamFade();
     void __commitWavChunk(const float* stereo_chunk, uint32_t dst_frame, uint32_t count, bool overlay, uint32_t existing_len);
     void __freeResources();
-    bool __pushCmd(uint8_t type, uint8_t id, uint8_t midi_note, float freq_hz);
+    bool __pushCmd(uint8_t type, uint8_t id, uint8_t param, float value);
 
     mutable portMUX_TYPE _state_mux = portMUX_INITIALIZER_UNLOCKED;
     DspState* _dsp{nullptr};
@@ -709,6 +1021,10 @@ namespace pixeler
     SemaphoreHandle_t _io_mutex{nullptr};
     uint32_t _sample_rate{0u};
     uint32_t _active_io_count{0u};
+    uint32_t _last_tap_ms{0u};
+    uint32_t _tap_intervals[4]{0u, 0u, 0u, 0u};
+    uint8_t _tap_count{0u};
+    uint8_t _tap_idx{0u};
     bool _is_inited{false};
     bool _stop_requested{false};
   };
