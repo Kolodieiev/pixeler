@@ -17,9 +17,6 @@ protected:
   virtual void update() override;
 
 private:
-  // static void keyPressedHandler(const EspUsbHostKeyboardEvent& event, void* arg);
-
-private:
   enum WidgetID : uint8_t
   {
     ID_MENU = 1,
@@ -37,6 +34,7 @@ private:
     ID_ITEM_PREF_SEL,
     ID_ITEM_FIRMWARE,
     ID_ITEM_EDITOR,
+    ID_ITEM_SYNTH,
   };
 
   FixedMenu* _menu;

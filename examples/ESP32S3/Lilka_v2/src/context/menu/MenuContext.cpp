@@ -19,6 +19,7 @@
 #include "context/mp3/Mp3Context.h"
 #include "context/pref/PrefSelectContext.h"
 #include "context/reader/ReaderContext.h"
+#include "context/synthesizer/SynthContext.h"
 #include "context/wifi/WiFiContext.h"
 #include "widget/layout/EmptyLayout.h"
 #include "widget/menu/item/MenuItem.h"
@@ -34,6 +35,7 @@ static const char STR_GAME_ITEM[] = "Ігри";
 static const char STR_WIFI_ITEM[] = "Підключення";
 static const char STR_FIRMWARE_ITEM[] = "Прошивка";
 static const char STR_EDITOR_ITEM[] = "Редактор";
+static const char STR_SYNTH_ITEM[] = "Синтезатор";
 
 uint8_t MenuContext::_last_sel_item_pos;
 
@@ -100,6 +102,15 @@ MenuContext::MenuContext()
 
   Label* apps_lbl = WidgetCreator::getItemLabel(STR_APPS_ITEM, font_10x20);
   apps_item->setLabel(apps_lbl);
+
+  // Синтезатор
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+  MenuItem* synth_item = WidgetCreator::getMenuItem(ID_ITEM_SYNTH);
+  _menu->addItem(synth_item);
+
+  Label* synth_lbl = WidgetCreator::getItemLabel(STR_SYNTH_ITEM, font_10x20);
+  synth_item->setLabel(synth_lbl);
+#endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
 
   // Ігри
   MenuItem* game_item = WidgetCreator::getMenuItem(ID_ITEM_GAMES);
@@ -171,21 +182,19 @@ MenuContext::MenuContext()
   Label* firm_lbl = WidgetCreator::getItemLabel(STR_FIRMWARE_ITEM, font_10x20);
   firm_item->setLabel(firm_lbl);
 
-  // // Редактор
-  // MenuItem* editor_item = WidgetCreator::getMenuItem(ID_ITEM_EDITOR);
-  // _menu->addItem(editor_item);
+// #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+//   // Редактор
+//   MenuItem* editor_item = WidgetCreator::getMenuItem(ID_ITEM_EDITOR);
+//   _menu->addItem(editor_item);
 
-  // Label* editor_lbl = WidgetCreator::getItemLabel(STR_EDITOR_ITEM, font_10x20);
-  // editor_item->setLabel(editor_lbl);
-
+//   Label* editor_lbl = WidgetCreator::getItemLabel(STR_EDITOR_ITEM, font_10x20);
+//   editor_item->setLabel(editor_lbl);
+// #endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
   //
   _scrollbar->setMax(_menu->getSize());
 
   _menu->setCurrFocusPos(_last_sel_item_pos);
   _scrollbar->setValue(_last_sel_item_pos);
-
-  // _input.onKeyPressed(keyPressedHandler, this);
-  // _input.setKeyboardLayout(ESP_USB_HOST_KEYBOARD_LAYOUT_EN_US);
 }
 
 MenuContext::~MenuContext()
@@ -218,47 +227,6 @@ void MenuContext::update()
     openContext(new HomeContext());
   }
 }
-
-// void MenuContext::keyPressedHandler(const EspUsbHostKeyboardEvent& event, void* arg)
-// {
-//   MenuContext* self = static_cast<MenuContext*>(arg);
-
-//   // const bool ctrl  = (event.modifiers & (0x01 | 0x10)) != 0; // LCTRL | RCTRL
-//   // const bool shift = (event.modifiers & (0x02 | 0x20)) != 0; // LSHIFT | RSHIFT
-//   // const bool alt   = (event.modifiers & (0x04 | 0x40)) != 0; // LALT | RALT
-
-//   // // Приклад: Ctrl + Space (наприклад, для перемикання розкладки EN / UA)
-//   // if (ctrl && event.keycode == Input::KEY_SPACE)
-//   // {
-//   //   // ...
-//   //   return;
-//   // }
-
-//   switch (event.keycode)
-//   {
-//     case Input::KEY_UP_ARROW:
-//       self->post([self]()
-//                  { self->up(); });
-//       return;
-
-//     case Input::KEY_DOWN_ARROW:
-//       self->post([self]()
-//                  { self->down(); });
-//       return;
-
-//     case Input::KEY_ESCAPE:
-//       self->post([self]()
-//                  {
-//                   self->_last_sel_item_pos = 0;
-//                   _input.onKeyPressed(nullptr, nullptr);
-//                   self->openContext(new HomeContext()); });
-//       return;
-//     case Input::KEY_ENTER:
-//       self->post([self]()
-//                  { self->ok(); });
-//       return;
-//   }
-// }
 
 void MenuContext::up()
 {
@@ -305,9 +273,14 @@ void MenuContext::ok()
     case ID_ITEM_FIRMWARE:
       context = new FirmwareContext();
       break;
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
     case ID_ITEM_EDITOR:
       context = new EditorContext();
       break;
+    case ID_ITEM_SYNTH:
+      context = new SynthContext();
+      break;
+#endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
     default:
       log_e("Невідомий ідентифікатор контексту: %u", id);
       break;
@@ -316,66 +289,3 @@ void MenuContext::ok()
   if (context)
     openContext(context);
 }
-
-/**
- * Нижче приклад переходу в наступнйи контекст зі звільненням пам'яті, зайнятою стеком клавіатури, в поточному.
- *
- */
-// void MenuContext::ok()
-// {
-//   uint16_t id = _menu->getCurrItemID();
-//   _last_sel_item_pos = _menu->getCurrFocusPos();
-
-//   using ContextFactory = IContext* (*)();
-//   ContextFactory factory{nullptr};
-
-//   switch (id)
-//   {
-//     case ID_ITEM_FILES:
-//       factory = []() -> IContext*
-//       { return new FilesContext(); };
-//       break;
-//     case ID_ITEM_APPS:
-//       factory = []() -> IContext*
-//       { return new AppsContext(); };
-//       break;
-//     case ID_ITEM_MP3:
-//       factory = []() -> IContext*
-//       { return new Mp3Context(); };
-//       break;
-//     case ID_ITEM_GAMES:
-//       factory = []() -> IContext*
-//       { return new GameListContext(); };
-//       break;
-//     case ID_ITEM_READER:
-//       factory = []() -> IContext*
-//       { return new ReaderContext(); };
-//       break;
-//     case ID_ITEM_WIFI:
-//       factory = []() -> IContext*
-//       { return new WiFiContext(); };
-//       break;
-//     case ID_ITEM_PREF_SEL:
-//       factory = []() -> IContext*
-//       { return new PrefSelectContext(); };
-//       break;
-//     case ID_ITEM_FIRMWARE:
-//       factory = []() -> IContext*
-//       { return new FirmwareContext(); };
-//       break;
-//     default:
-//       log_e("Невідомий ідентифікатор контексту: %u", id);
-//       break;
-//   }
-
-//   if (factory)
-//   {
-// #if defined(KEYBOARD_SUPPORT)
-//     _input.onKeyPressed(nullptr, nullptr);
-//     _input.onKeyReleased(nullptr, nullptr);
-// #endif
-//     openContext(factory());
-//   }
-// }
-
-// _input.onKeyPressed(nullptr, nullptr);
