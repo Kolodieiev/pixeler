@@ -121,6 +121,9 @@ namespace pixeler
   {
     if (_is_acquired)
       return false;
+    free(_leaf_data);
+    _leaf_data = nullptr;
+    _leaf_data_size = 0;
     while (evictTile())
     {
     }
@@ -136,6 +139,9 @@ namespace pixeler
     free(_root_data);
     _root_data = nullptr;
     _root_data_size = 0;
+    free(_leaf_data);
+    _leaf_data = nullptr;
+    _leaf_data_size = 0;
     if (_file)
     {
       _fs.closeFile(_file);
@@ -245,8 +251,19 @@ namespace pixeler
         data = _root_data;
         length = _root_data_size;
       }
+      else if (depth != 0 && _leaf_data && dir_offset == _cached_leaf_offset && dir_size == _cached_leaf_size)
+      {
+        data = _leaf_data;
+        length = _leaf_data_size;
+      }
       else
       {
+        if (depth != 0)
+        {
+          free(_leaf_data);
+          _leaf_data = nullptr;
+          _leaf_data_size = 0;
+        }
         Result result = readSection(dir_offset, dir_size, _internal_compression, data, length);
         if (result != Result::OK)
           return result;
@@ -254,6 +271,13 @@ namespace pixeler
         {
           _root_data = data;
           _root_data_size = length;
+        }
+        else
+        {
+          _leaf_data = data;
+          _leaf_data_size = length;
+          _cached_leaf_offset = dir_offset;
+          _cached_leaf_size = dir_size;
         }
       }
       size_t pos = 0;
@@ -305,8 +329,6 @@ namespace pixeler
         if (i == selected)
           entry_offset = current_offset;
       }
-      if (depth != 0)
-        free(data);
       if (!valid)
         return Result::INVALID_ARCHIVE;
       if (selected == UINT64_MAX || (run && id - selected_id >= run))
@@ -364,6 +386,13 @@ namespace pixeler
     do
     {
       result = readSection(offset, size, _tile_compression, tile_data, decoded_size);
+      if (result == Result::NO_MEMORY && _leaf_data)
+      {
+        free(_leaf_data);
+        _leaf_data = nullptr;
+        _leaf_data_size = 0;
+        result = readSection(offset, size, _tile_compression, tile_data, decoded_size);
+      }
     } while (result == Result::NO_MEMORY && evictTile());
     if (result != Result::OK)
       return result;
@@ -375,6 +404,13 @@ namespace pixeler
     while (_cache && (_cache_count >= MAX_CACHE_TILES || _cache_size > MAX_CACHE_SIZE - decoded_size))
       evictTile();
     void* memory = ps_malloc(sizeof(CacheEntry));
+    if (!memory && _leaf_data)
+    {
+      free(_leaf_data);
+      _leaf_data = nullptr;
+      _leaf_data_size = 0;
+      memory = ps_malloc(sizeof(CacheEntry));
+    }
     while (!memory && evictTile())
       memory = ps_malloc(sizeof(CacheEntry));
     if (!memory)

@@ -89,7 +89,7 @@ namespace pixeler
     void releaseTile();
 
     /**
-     * @brief Звільняє кеш тайлів, не закриваючи архів та його кореневий індекс.
+     * @brief Звільняє кеш тайлів і дочірнього індексу, не закриваючи архів та його кореневий індекс.
      *
      * @return true Якщо кеш очищено. false - якщо тайл зараз використовується.
      */
@@ -149,7 +149,9 @@ namespace pixeler
     FILE* _file{nullptr};
     CacheEntry* _cache{nullptr};
     uint8_t* _root_data{nullptr};
+    uint8_t* _leaf_data{nullptr};
     size_t _root_data_size{0};
+    size_t _leaf_data_size{0};
     size_t _cache_size{0};
     Bounds _bounds{};
     uint32_t _file_size{0};
@@ -157,6 +159,8 @@ namespace pixeler
     uint32_t _root_size{0};
     uint32_t _leaf_offset{0};
     uint32_t _leaf_size{0};
+    uint32_t _cached_leaf_offset{0};
+    uint32_t _cached_leaf_size{0};
     uint32_t _tiles_offset{0};
     uint32_t _tiles_size{0};
     uint32_t _revision{0};
