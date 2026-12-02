@@ -8,6 +8,7 @@
 #include "./res/joystick.h"
 #include "./res/sd.h"
 #include "./res/settings.h"
+#include "./res/synth.h"
 #include "./res/wifi_ico.h"
 #include "context/apps/AppsContext.h"
 #include "context/editor/EditorContext.h"
@@ -108,6 +109,13 @@ MenuContext::MenuContext()
   MenuItem* synth_item = WidgetCreator::getMenuItem(ID_ITEM_SYNTH);
   _menu->addItem(synth_item);
 
+  Image* synth_img = new Image(1);
+  synth_item->setImage(synth_img);
+  synth_img->setTransparent(true);
+  synth_img->setWidth(ICO_WH);
+  synth_img->setHeight(ICO_WH);
+  synth_img->setSrc(SYNTH_IMG);
+
   Label* synth_lbl = WidgetCreator::getItemLabel(STR_SYNTH_ITEM, font_10x20);
   synth_item->setLabel(synth_lbl);
 #endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
@@ -182,14 +190,14 @@ MenuContext::MenuContext()
   Label* firm_lbl = WidgetCreator::getItemLabel(STR_FIRMWARE_ITEM, font_10x20);
   firm_item->setLabel(firm_lbl);
 
-// #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
-//   // Редактор
-//   MenuItem* editor_item = WidgetCreator::getMenuItem(ID_ITEM_EDITOR);
-//   _menu->addItem(editor_item);
+  // #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+  //   // Редактор
+  //   MenuItem* editor_item = WidgetCreator::getMenuItem(ID_ITEM_EDITOR);
+  //   _menu->addItem(editor_item);
 
-//   Label* editor_lbl = WidgetCreator::getItemLabel(STR_EDITOR_ITEM, font_10x20);
-//   editor_item->setLabel(editor_lbl);
-// #endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+  //   Label* editor_lbl = WidgetCreator::getItemLabel(STR_EDITOR_ITEM, font_10x20);
+  //   editor_item->setLabel(editor_lbl);
+  // #endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
   //
   _scrollbar->setMax(_menu->getSize());
 
