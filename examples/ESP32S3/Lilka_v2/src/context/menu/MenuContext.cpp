@@ -16,6 +16,7 @@
 #include "context/firmware/FirmwareContext.h"
 #include "context/games/GameListContext.h"
 #include "context/home/HomeContext.h"
+#include "context/map/MapContext.h"
 #include "context/menu/MenuContext.h"
 #include "context/mp3/Mp3Context.h"
 #include "context/pref/PrefSelectContext.h"
@@ -37,6 +38,7 @@ static const char STR_WIFI_ITEM[] = "Підключення";
 static const char STR_FIRMWARE_ITEM[] = "Прошивка";
 static const char STR_EDITOR_ITEM[] = "Редактор";
 static const char STR_SYNTH_ITEM[] = "Синтезатор";
+static const char STR_MAP_ITEM[] = "Мапа";
 
 uint8_t MenuContext::_last_sel_item_pos;
 
@@ -80,25 +82,30 @@ MenuContext::MenuContext()
   MenuItem* mp3_item = WidgetCreator::getMenuItem(ID_ITEM_MP3);
   _menu->addItem(mp3_item);
 
-  Image* mp3_img = new Image(1);
+  Image* mp3_img = files_img->clone(1);
   mp3_item->setImage(mp3_img);
-  mp3_img->setTransparent(true);
-  mp3_img->setWidth(ICO_WH);
-  mp3_img->setHeight(ICO_WH);
   mp3_img->setSrc(HEADPHONES_IMG);
 
   Label* mp3_lbl = WidgetCreator::getItemLabel(STR_MUSIC_ITEM, font_10x20);
   mp3_item->setLabel(mp3_lbl);
 
+  // Мапа
+  MenuItem* map_item = WidgetCreator::getMenuItem(ID_ITEM_MAP);
+  _menu->addItem(map_item);
+
+  Image* map_img = files_img->clone(1);
+  map_item->setImage(map_img);
+  map_img->setSrc(HEADPHONES_IMG);  // TODO
+
+  Label* map_lbl = WidgetCreator::getItemLabel(STR_MAP_ITEM, font_10x20);
+  map_item->setLabel(map_lbl);
+
   // Застосунки
   MenuItem* apps_item = WidgetCreator::getMenuItem(ID_ITEM_APPS);
   _menu->addItem(apps_item);
 
-  Image* apps_img = new Image(1);
+  Image* apps_img = files_img->clone(1);
   apps_item->setImage(apps_img);
-  apps_img->setTransparent(true);
-  apps_img->setWidth(ICO_WH);
-  apps_img->setHeight(ICO_WH);
   apps_img->setSrc(APPS_IMG);
 
   Label* apps_lbl = WidgetCreator::getItemLabel(STR_APPS_ITEM, font_10x20);
@@ -109,11 +116,8 @@ MenuContext::MenuContext()
   MenuItem* synth_item = WidgetCreator::getMenuItem(ID_ITEM_SYNTH);
   _menu->addItem(synth_item);
 
-  Image* synth_img = new Image(1);
+  Image* synth_img = files_img->clone(1);
   synth_item->setImage(synth_img);
-  synth_img->setTransparent(true);
-  synth_img->setWidth(ICO_WH);
-  synth_img->setHeight(ICO_WH);
   synth_img->setSrc(SYNTH_IMG);
 
   Label* synth_lbl = WidgetCreator::getItemLabel(STR_SYNTH_ITEM, font_10x20);
@@ -124,11 +128,8 @@ MenuContext::MenuContext()
   MenuItem* game_item = WidgetCreator::getMenuItem(ID_ITEM_GAMES);
   _menu->addItem(game_item);
 
-  Image* game_img = new Image(1);
+  Image* game_img = files_img->clone(1);
   game_item->setImage(game_img);
-  game_img->setTransparent(true);
-  game_img->setWidth(ICO_WH);
-  game_img->setHeight(ICO_WH);
   game_img->setSrc(JOYSTICK_IMG);
 
   Label* game_lbl = WidgetCreator::getItemLabel(STR_GAME_ITEM, font_10x20);
@@ -138,11 +139,8 @@ MenuContext::MenuContext()
   MenuItem* read_item = WidgetCreator::getMenuItem(ID_ITEM_READER);
   _menu->addItem(read_item);
 
-  Image* read_img = new Image(1);
+  Image* read_img = files_img->clone(1);
   read_item->setImage(read_img);
-  read_img->setTransparent(true);
-  read_img->setWidth(ICO_WH);
-  read_img->setHeight(ICO_WH);
   read_img->setSrc(BOOK_IMG);
 
   Label* read_lbl = WidgetCreator::getItemLabel(STR_READER_ITEM, font_10x20);
@@ -152,11 +150,8 @@ MenuContext::MenuContext()
   MenuItem* wifi_item = WidgetCreator::getMenuItem(ID_ITEM_WIFI);
   _menu->addItem(wifi_item);
 
-  Image* wifi_img = new Image(1);
+  Image* wifi_img = files_img->clone(1);
   wifi_item->setImage(wifi_img);
-  wifi_img->setTransparent(true);
-  wifi_img->setWidth(ICO_WH);
-  wifi_img->setHeight(ICO_WH);
   wifi_img->setSrc(WIFI_IMG);
 
   Label* wifi_lbl = WidgetCreator::getItemLabel(STR_WIFI_ITEM, font_10x20);
@@ -166,11 +161,8 @@ MenuContext::MenuContext()
   MenuItem* pref_item = WidgetCreator::getMenuItem(ID_ITEM_PREF_SEL);
   _menu->addItem(pref_item);
 
-  Image* pref_img = new Image(1);
+  Image* pref_img = files_img->clone(1);
   pref_item->setImage(pref_img);
-  pref_img->setTransparent(true);
-  pref_img->setWidth(ICO_WH);
-  pref_img->setHeight(ICO_WH);
   pref_img->setSrc(SETTINGS_IMG);
 
   Label* pref_lbl = WidgetCreator::getItemLabel(STR_PREFERENCES, font_10x20);
@@ -180,11 +172,8 @@ MenuContext::MenuContext()
   MenuItem* firm_item = WidgetCreator::getMenuItem(ID_ITEM_FIRMWARE);
   _menu->addItem(firm_item);
 
-  Image* firm_img = new Image(1);
+  Image* firm_img = files_img->clone(1);
   firm_item->setImage(firm_img);
-  firm_img->setTransparent(true);
-  firm_img->setWidth(ICO_WH);
-  firm_img->setHeight(ICO_WH);
   firm_img->setSrc(CHIP_IMG);
 
   Label* firm_lbl = WidgetCreator::getItemLabel(STR_FIRMWARE_ITEM, font_10x20);
@@ -280,6 +269,9 @@ void MenuContext::ok()
       break;
     case ID_ITEM_FIRMWARE:
       context = new FirmwareContext();
+      break;
+    case ID_ITEM_MAP:
+      context = new MapContext();
       break;
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
     case ID_ITEM_EDITOR:

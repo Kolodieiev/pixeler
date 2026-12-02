@@ -35,6 +35,7 @@ private:
     ID_ITEM_FIRMWARE,
     ID_ITEM_EDITOR,
     ID_ITEM_SYNTH,
+    ID_ITEM_MAP,
   };
 
   FixedMenu* _menu;
