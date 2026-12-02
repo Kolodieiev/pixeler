@@ -1,0 +1,172 @@
+/**
+ * @file MapGenerator.h
+ * @brief Читання векторних тайлів із архіву PMTiles на карті пам'яті.
+ */
+#pragma once
+
+#include <sdkconfig.h>
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+
+#include <Arduino.h>
+#include <stdio.h>
+
+namespace pixeler
+{
+  class MapGenerator final
+  {
+  public:
+    enum class Result : uint8_t
+    {
+      OK,
+      NOT_OPEN,
+      NOT_FOUND,
+      INVALID_ARGUMENT,
+      INVALID_ARCHIVE,
+      UNSUPPORTED,
+      IO_ERROR,
+      NO_MEMORY,
+      TOO_LARGE,
+      BUSY
+    };
+
+    struct Tile
+    {
+      const uint8_t* data{nullptr};
+      size_t size{0};
+      uint32_t x{0};
+      uint32_t y{0};
+      uint8_t zoom{0};
+    };
+
+    struct Bounds
+    {
+      int32_t min_longitude;
+      int32_t min_latitude;
+      int32_t max_longitude;
+      int32_t max_latitude;
+    };
+
+    MapGenerator() = default;
+    ~MapGenerator();
+    MapGenerator(const MapGenerator&) = delete;
+    MapGenerator& operator=(const MapGenerator&) = delete;
+
+    /**
+     * @brief Відкриває архів PMTiles v3 на змонтованій карті пам'яті.
+     * Попередній архів і завантажений тайл закриваються.
+     * Одним екземпляром потрібно користуватися послідовно з одного контексту.
+     * Індекси та обмежений кеш тайлів зберігаються в PSRAM.
+     *
+     * @param path Шлях до файлу без точки монтування.
+     * @return Result Результат відкриття архіву.
+     */
+    Result open(const char* path);
+
+    /**
+     * @brief Закриває архів і звільняє кешований тайл.
+     *
+     */
+    void close();
+
+    /**
+     * @brief Завантажує розпакований MVT-тайл у PSRAM або повторно використовує кешований.
+     * Одночасно може бути отриманий лише один тайл. Вказівник і дані чинні до releaseTile(), close() або open().
+     *
+     * @param zoom Рівень масштабу тайла в архіві.
+     * @param x Номер стовпця тайла.
+     * @param y Номер рядка тайла у схемі XYZ.
+     * @param[out] tile Вказівник на тайл або nullptr у разі помилки.
+     * @return Result Результат завантаження.
+     */
+    Result acquireTile(uint8_t zoom, uint32_t x, uint32_t y, const Tile*& tile);
+
+    /**
+     * @brief Завершує використання тайла і робить його вказівники недійсними.
+     * Дані можуть залишатися в кеші до наступного запиту або закриття архіву.
+     *
+     */
+    void releaseTile();
+
+    /**
+     * @brief Звільняє кеш тайлів, не закриваючи архів та його кореневий індекс.
+     *
+     * @return true Якщо кеш очищено. false - якщо тайл зараз використовується.
+     */
+    bool clearCache();
+
+    /**
+     * @brief Повертає мінімальний рівень масштабу відкритого архіву.
+     *
+     * @return uint8_t
+     */
+    uint8_t getMinZoom() const;
+
+    /**
+     * @brief Повертає максимальний рівень масштабу відкритого архіву.
+     *
+     * @return uint8_t
+     */
+    uint8_t getMaxZoom() const;
+
+    /**
+     * @brief Повертає прямокутні межі відкритого архіву у градусах, помножених на 10 000 000.
+     *
+     * @param[out] bounds Межі архіву.
+     * @return true Якщо архів відкрито. false - інакше.
+     */
+    bool getBounds(Bounds& bounds) const;
+
+    /**
+     * @brief Перевіряє, чи відкрито архів.
+     *
+     * @return true Якщо архів відкрито. false - інакше.
+     */
+    bool isOpen() const;
+
+    /**
+     * @brief Повертає лічильник змін відкритого архіву.
+     *
+     * @return uint32_t
+     */
+    uint32_t getRevision() const;
+
+  private:
+    struct CacheEntry
+    {
+      Tile tile;
+      CacheEntry* next{nullptr};
+    };
+
+    Result readAt(uint32_t offset, void* buffer, size_t size);
+    Result readSection(uint32_t offset, uint32_t size, uint8_t compression, uint8_t*& data, size_t& data_size);
+    Result findTile(uint32_t id, uint32_t& offset, uint32_t& size);
+    static bool readVarint(const uint8_t* data, size_t size, size_t& pos, uint64_t& value);
+    static uint32_t tileId(uint8_t zoom, uint32_t x, uint32_t y);
+    bool evictTile();
+
+  private:
+    FILE* _file{nullptr};
+    CacheEntry* _cache{nullptr};
+    uint8_t* _root_data{nullptr};
+    size_t _root_data_size{0};
+    size_t _cache_size{0};
+    Bounds _bounds{};
+    uint32_t _file_size{0};
+    uint32_t _root_offset{0};
+    uint32_t _root_size{0};
+    uint32_t _leaf_offset{0};
+    uint32_t _leaf_size{0};
+    uint32_t _tiles_offset{0};
+    uint32_t _tiles_size{0};
+    uint32_t _revision{0};
+    uint8_t _internal_compression{0};
+    uint8_t _tile_compression{0};
+    uint8_t _min_zoom{0};
+    uint8_t _max_zoom{0};
+    uint8_t _cache_count{0};
+    bool _is_acquired{false};
+  };
+}  // namespace pixeler
+
+#endif

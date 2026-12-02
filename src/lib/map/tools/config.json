@@ -1,0 +1,24 @@
+{
+  "layers": {
+    "water": { "minzoom": 4, "maxzoom": 14, "simplify_below": 12, "simplify_level": 0.0003 },
+    "waterway": { "minzoom": 8, "maxzoom": 14, "simplify_below": 12, "simplify_level": 0.0003 },
+    "landuse": { "minzoom": 6, "maxzoom": 14, "simplify_below": 12, "simplify_level": 0.0003 },
+    "building": { "minzoom": 13, "maxzoom": 14 },
+    "road": { "minzoom": 5, "maxzoom": 14, "simplify_below": 12, "simplify_level": 0.0002 },
+    "railway": { "minzoom": 8, "maxzoom": 14, "simplify_below": 12, "simplify_level": 0.0003 },
+    "boundary": { "minzoom": 4, "maxzoom": 12, "simplify_below": 10, "simplify_level": 0.0005 },
+    "place": { "minzoom": 4, "maxzoom": 14 },
+    "housenumber": { "minzoom": 14, "maxzoom": 14 }
+  },
+  "settings": {
+    "minzoom": 4,
+    "maxzoom": 14,
+    "basezoom": 14,
+    "include_ids": false,
+    "compress": "gzip",
+    "name": "Ukraine Offline ESP32",
+    "version": "1.0.0",
+    "description": "OpenStreetMap Ukraine, Ukrainian names with English fallback, Z4-Z14",
+    "metadata": { "attribution": "© OpenStreetMap contributors" }
+  }
+}
