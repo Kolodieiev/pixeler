@@ -1,3 +1,12 @@
+// Вихідний код бібліотеки взято з https://github.com/tanakamasayuki/EspUsbHost
+// Оптимізовано та адаптовано для Pixeler by Kolodieiev.
+
+// Зміни: 
+// Виправлено виявлені помилки. 
+// Додано динамічну ініціалізацію бібліотеки.
+// Видалено значну частину коду, яка не несе цінності для Pixeler.
+
+
 #ifndef ESP_USB_HOST_H
 #define ESP_USB_HOST_H
 
