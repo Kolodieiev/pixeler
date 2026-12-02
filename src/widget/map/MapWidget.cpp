@@ -1,0 +1,841 @@
+#include "MapWidget.h"
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+
+#include <cmath>
+#include <cstring>
+#include <stdlib.h>
+
+static constexpr float TILE_PIXELS = 256.0f;
+static constexpr uint32_t MAX_INTERSECTIONS = 2048;
+static constexpr uint8_t PASS_COUNT = 13;
+static constexpr uint16_t MAX_LABELS = 128;
+static constexpr uint32_t WORLD_PIXELS = 1u << 25;
+static constexpr unsigned long YIELD_INTERVAL = 25UL;
+
+namespace pixeler
+{
+  MapWidget::MapWidget(uint16_t widget_id, MapController& controller) : IWidget(widget_id, TYPE_MAP), _controller(&controller)
+  {
+    _back_color = 0xef5d;
+  }
+
+  MapWidget::~MapWidget()
+  {
+    clearBuffers();
+  }
+
+  void MapWidget::clearBuffers()
+  {
+    free(_labels);
+    _labels = nullptr;
+    free(_intersections);
+    _intersections = nullptr;
+    _label_count = 0;
+  }
+
+  void MapWidget::copyTo(IWidget* widget) const
+  {
+    IWidget::copyTo(widget);
+    MapWidget* clone = static_cast<MapWidget*>(widget);
+    clone->_controller = _controller;
+    clone->_font = _font;
+    clone->_marker_radius = _marker_radius;
+    clone->_text_size = _text_size;
+    clone->_show_attribution = _show_attribution;
+    clone->_has_drawn = false;
+    clone->_last_result = MapGenerator::Result::OK;
+  }
+
+  MapWidget* MapWidget::clone(uint16_t id) const
+  {
+    MapWidget* clone = new MapWidget(id, *_controller);
+    copyTo(clone);
+    return clone;
+  }
+
+  bool MapWidget::setMarkerRadius(uint8_t radius)
+  {
+    if (radius == 0 || radius > 16)
+      return false;
+    _marker_radius = radius;
+    _is_changed = true;
+    return true;
+  }
+
+  void MapWidget::setFont(const uint8_t* font)
+  {
+    _font = font ? font : font_unifont;
+    _is_changed = true;
+  }
+
+  bool MapWidget::setTextSize(uint8_t size)
+  {
+    if (size == 0 || size > 4)
+      return false;
+    _text_size = size;
+    _is_changed = true;
+    return true;
+  }
+
+  void MapWidget::setAttributionVisible(bool visible)
+  {
+    if (_show_attribution == visible)
+      return;
+    _show_attribution = visible;
+    _is_changed = true;
+  }
+
+  MapGenerator::Result MapWidget::getLastResult() const
+  {
+    return _last_result;
+  }
+
+  void MapWidget::onDraw()
+  {
+    const uint32_t revision = _controller->getRevision();
+    const uint32_t map_revision = _controller->getGenerator().getRevision();
+    if (!_is_changed && _has_drawn && _drawn_revision == revision && _drawn_map_revision == map_revision)
+      return;
+    _is_changed = false;
+    _has_drawn = true;
+    _drawn_revision = revision;
+    _drawn_map_revision = map_revision;
+    if (_visibility == INVISIBLE)
+    {
+      hide();
+      return;
+    }
+    _last_result = MapGenerator::Result::OK;
+    if (!_width || !_height)
+    {
+      _last_result = MapGenerator::Result::INVALID_ARGUMENT;
+      return;
+    }
+    if (static_cast<uint32_t>(_corner_radius) * 2u > _width || static_cast<uint32_t>(_corner_radius) * 2u > _height ||
+        getXPos() > INT16_MAX || getYPos() > INT16_MAX || _width > INT16_MAX || _height > INT16_MAX ||
+        static_cast<uint32_t>(getXPos()) + _width > INT16_MAX || static_cast<uint32_t>(getYPos()) + _height > INT16_MAX)
+    {
+      _last_result = MapGenerator::Result::UNSUPPORTED;
+      return;
+    }
+    clear();
+    MapGenerator& generator = _controller->getGenerator();
+    MapGenerator::Result coverage_error = MapGenerator::Result::OK;
+    const MapController::Coverage coverage = _controller->checkCoverage(coverage_error);
+    if (coverage == MapController::Coverage::NO_POSITION)
+    {
+      drawMessage("Координати не задано");
+      return;
+    }
+    if (coverage == MapController::Coverage::ERROR)
+    {
+      _last_result = coverage_error;
+      drawError(coverage_error);
+      return;
+    }
+    const uint8_t zoom = _controller->getZoom();
+    const uint8_t source_zoom = zoom > generator.getMaxZoom() ? generator.getMaxZoom() : zoom;
+    if (source_zoom < generator.getMinZoom() || source_zoom > 14)
+    {
+      _last_result = MapGenerator::Result::INVALID_ARGUMENT;
+      drawError(_last_result);
+      return;
+    }
+    clearBuffers();
+    if (!psramInit())
+    {
+      _last_result = MapGenerator::Result::NO_MEMORY;
+      log_e("Для відображення мапи потрібна PSRAM");
+      drawError(_last_result);
+      return;
+    }
+    _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
+    if (!_labels && generator.clearCache())
+      _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
+    if (!_labels)
+    {
+      _last_result = MapGenerator::Result::NO_MEMORY;
+      log_e("Недостатньо PSRAM для підписів мапи");
+      drawError(_last_result);
+      return;
+    }
+    _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
+    if (!_intersections && generator.clearCache())
+      _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
+    if (!_intersections)
+    {
+      _last_result = MapGenerator::Result::NO_MEMORY;
+      log_e("Недостатньо PSRAM для малювання полігонів мапи");
+      clearBuffers();
+      drawError(_last_result);
+      return;
+    }
+    const int32_t tile_count = static_cast<int32_t>(1u << source_zoom);
+    const float tile_size = TILE_PIXELS * static_cast<float>(1u << (zoom - source_zoom));
+    const uint32_t source_tile_size = 1u << (25 - source_zoom);
+    const uint32_t display_scale = 1u << (17 - zoom);
+    const uint32_t center_x = _controller->getCenterX();
+    const uint32_t center_y = _controller->getCenterY();
+    const int32_t origin_x = static_cast<int32_t>(center_x / source_tile_size);
+    const int32_t origin_y = static_cast<int32_t>(center_y / source_tile_size);
+    const float origin_screen_x = static_cast<float>(getXPos()) + static_cast<float>(_width) * 0.5f - static_cast<float>(center_x % source_tile_size) / display_scale;
+    const float origin_screen_y = static_cast<float>(getYPos()) + static_cast<float>(_height) * 0.5f - static_cast<float>(center_y % source_tile_size) / display_scale;
+    const int32_t min_x = static_cast<int32_t>(floorf((static_cast<float>(getXPos()) - origin_screen_x) / tile_size));
+    const int32_t max_x = static_cast<int32_t>(floorf((static_cast<float>(getXPos()) + _width - 1 - origin_screen_x) / tile_size));
+    const int32_t min_y = static_cast<int32_t>(floorf((static_cast<float>(getYPos()) - origin_screen_y) / tile_size));
+    const int32_t max_y = static_cast<int32_t>(floorf((static_cast<float>(getYPos()) + _height - 1 - origin_screen_y) / tile_size));
+
+    unsigned long last_yield = millis();
+    for (uint8_t pass = 0; pass < PASS_COUNT; ++pass)
+    {
+      bool enabled = false;
+      switch (pass)
+      {
+        case 0: enabled = _controller->isLayerVisible(MapController::Layer::LANDUSE); break;
+        case 1: enabled = _controller->isLayerVisible(MapController::Layer::WATER); break;
+        case 2: enabled = _controller->isLayerVisible(MapController::Layer::WATERWAY); break;
+        case 3: enabled = _controller->isLayerVisible(MapController::Layer::BOUNDARY); break;
+        case 4: enabled = _controller->isLayerVisible(MapController::Layer::RAILWAY); break;
+        case 5:
+        case 6:
+        case 7:
+        case 8:
+        case 11: enabled = _controller->isLayerVisible(MapController::Layer::ROAD); break;
+        case 9: enabled = _controller->isLayerVisible(MapController::Layer::BUILDING); break;
+        case 10: enabled = _controller->isLayerVisible(MapController::Layer::PLACE); break;
+        case 12: enabled = _controller->isLayerVisible(MapController::Layer::BUILDING) || _controller->isLayerVisible(MapController::Layer::HOUSENUMBER); break;
+      }
+      if (!enabled)
+        continue;
+      for (int32_t iy = min_y; iy <= max_y; ++iy)
+      {
+        const int32_t y = origin_y + iy;
+        if (y < 0 || y >= tile_count)
+          continue;
+        for (int32_t ix = min_x; ix <= max_x; ++ix)
+        {
+          if (millis() - last_yield >= YIELD_INTERVAL)
+          {
+            delay(1);
+            last_yield = millis();
+          }
+          int32_t x = (origin_x + ix) % tile_count;
+          if (x < 0)
+            x += tile_count;
+          const MapGenerator::Tile* tile = nullptr;
+          const MapGenerator::Result result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
+          if (result == MapGenerator::Result::NOT_FOUND)
+            continue;
+          if (result != MapGenerator::Result::OK)
+          {
+            _last_result = result;
+            log_e("Помилка завантаження тайла мапи: %u", static_cast<unsigned int>(result));
+            clearBuffers();
+            drawError(_last_result);
+            return;
+          }
+          renderTile(*tile, pass, origin_screen_x + ix * tile_size, origin_screen_y + iy * tile_size, tile_size);
+          generator.releaseTile();
+          if (_last_result != MapGenerator::Result::OK)
+          {
+            log_e("Помилка відображення тайла мапи: %u", static_cast<unsigned int>(_last_result));
+            clearBuffers();
+            drawError(_last_result);
+            return;
+          }
+          if (millis() - last_yield >= YIELD_INTERVAL)
+          {
+            delay(1);
+            last_yield = millis();
+          }
+        }
+      }
+    }
+    drawMarker();
+    if (coverage == MapController::Coverage::OUTSIDE_BOUNDS)
+      drawMessage("Мапа для цих координат відсутня");
+    else if (coverage == MapController::Coverage::TILE_MISSING)
+      drawMessage("Тайл для цих координат відсутній");
+    if (_show_attribution)
+      drawAttribution();
+    if (_has_border)
+    {
+      if (_corner_radius)
+        _display.drawRoundRect(getXPos(), getYPos(), _width, _height, _corner_radius, _border_color);
+      else
+        _display.drawRect(getXPos(), getYPos(), _width, _height, _border_color);
+    }
+    clearBuffers();
+  }
+
+  void MapWidget::drawMarker()
+  {
+    if (!_controller->hasPosition())
+      return;
+    int32_t dx = static_cast<int32_t>(_controller->getPositionX()) - static_cast<int32_t>(_controller->getCenterX());
+    const int32_t dy = static_cast<int32_t>(_controller->getPositionY()) - static_cast<int32_t>(_controller->getCenterY());
+    const int32_t half_world = static_cast<int32_t>(WORLD_PIXELS / 2u);
+    if (dx > half_world)
+      dx -= static_cast<int32_t>(WORLD_PIXELS);
+    else if (dx < -half_world)
+      dx += static_cast<int32_t>(WORLD_PIXELS);
+    const float scale = static_cast<float>(1u << (17 - _controller->getZoom()));
+    const float px = getXPos() + static_cast<float>(_width) * 0.5f + static_cast<float>(dx) / scale;
+    const float py = getYPos() + static_cast<float>(_height) * 0.5f + static_cast<float>(dy) / scale;
+    const int32_t left = getXPos();
+    const int32_t top = getYPos();
+    const int32_t right = left + _width - 1;
+    const int32_t bottom = top + _height - 1;
+    if (px + _marker_radius < left || px - _marker_radius > right || py + _marker_radius < top || py - _marker_radius > bottom)
+      return;
+    const int32_t cx = static_cast<int32_t>(floorf(px));
+    const int32_t cy = static_cast<int32_t>(floorf(py));
+    const int32_t radius = _marker_radius;
+    for (int32_t row = -radius; row <= radius; ++row)
+    {
+      const int32_t y = cy + row;
+      if (y < top || y > bottom)
+        continue;
+      int32_t row_left = 0, row_right = 0;
+      if (!getRowBounds(y, row_left, row_right))
+        continue;
+      const int32_t span = static_cast<int32_t>(sqrtf(static_cast<float>(radius * radius - row * row)));
+      const int32_t x0 = cx - span < row_left ? row_left : cx - span;
+      const int32_t x1 = cx + span > row_right ? row_right : cx + span;
+      if (x0 <= x1)
+        _display.fillRect(x0, y, x1 - x0 + 1, 1, 0xffff);
+      const int32_t inner = radius - 1;
+      if (inner > 0 && row >= -inner && row <= inner)
+      {
+        const int32_t inner_span = static_cast<int32_t>(sqrtf(static_cast<float>(inner * inner - row * row)));
+        const int32_t inner_x0 = cx - inner_span < row_left ? row_left : cx - inner_span;
+        const int32_t inner_x1 = cx + inner_span > row_right ? row_right : cx + inner_span;
+        if (inner_x0 <= inner_x1)
+          _display.fillRect(inner_x0, y, inner_x1 - inner_x0 + 1, 1, 0x03ff);
+      }
+    }
+  }
+
+  void MapWidget::drawMessage(const char* text)
+  {
+    const uint16_t inset = _corner_radius;
+    if (_width <= inset * 2u)
+      return;
+    _display.setFont(_font);
+    _display.setTextSize(_text_size);
+    _display.setTextColor(COLOR_BLACK);
+    _display.setTextBound(getXPos() + inset, getYPos(), _width - inset * 2u, _height);
+    _display.setTextWrap(true);
+    _display.setCursor(getXPos() + inset, getYPos() + _height / 2);
+    _display.print(text);
+    _display.setTextWrap(false);
+    _display.resetTextBound();
+  }
+
+  void MapWidget::drawError(MapGenerator::Result result)
+  {
+    if (result == MapGenerator::Result::NO_MEMORY)
+      drawMessage("Недостатньо PSRAM");
+    else if (result == MapGenerator::Result::NOT_OPEN)
+      drawMessage("Мапу не відкрито");
+    else if (result == MapGenerator::Result::UNSUPPORTED || result == MapGenerator::Result::TOO_LARGE)
+      drawMessage("Формат мапи не підтримується");
+    else
+      drawMessage("Помилка читання мапи");
+  }
+
+  void MapWidget::drawAttribution()
+  {
+    const uint16_t inset = _corner_radius;
+    if (_width <= inset * 2u)
+      return;
+    const uint16_t text_area_width = _width - inset * 2u;
+    const char* text = "© OpenStreetMap contributors";
+    _display.setFont(_font);
+    _display.setTextSize(_text_size);
+    _display.setTextColor(COLOR_BLACK);
+    int16_t x_offset = 0, y_offset = 0;
+    uint16_t text_width = 0, text_height = 0;
+    _display.calcTextBounds(text, 0, 0, x_offset, y_offset, text_width, text_height);
+    if (!text_height || !_width || !_height)
+      return;
+    const uint32_t lines = (static_cast<uint32_t>(text_width) + text_area_width - 1u) / text_area_width + 1u;
+    const uint32_t requested_height = lines * text_height + 2u;
+    const uint16_t area_height = requested_height > _height ? _height : static_cast<uint16_t>(requested_height);
+    const int32_t top = static_cast<int32_t>(getYPos()) + _height - area_height;
+    const int32_t cursor_y = top - y_offset;
+    if (cursor_y < INT16_MIN || cursor_y > INT16_MAX)
+      return;
+    _display.setTextBound(getXPos() + inset, top, text_area_width, area_height);
+    _display.setTextWrap(true);
+    _display.setCursor(getXPos() + inset, static_cast<int16_t>(cursor_y));
+    _display.print(text);
+    _display.setTextWrap(false);
+    _display.resetTextBound();
+  }
+
+  bool MapWidget::getRowBounds(int32_t y, int32_t& left, int32_t& right) const
+  {
+    const int32_t top = getYPos();
+    const int32_t row = y - top;
+    if (row < 0 || row >= _height || !_width)
+      return false;
+    left = getXPos();
+    right = left + _width - 1;
+    const int32_t radius = _corner_radius;
+    if (!radius)
+      return true;
+    float distance = 0.0f;
+    if (row < radius)
+      distance = static_cast<float>(radius - row) - 0.5f;
+    else if (row >= static_cast<int32_t>(_height) - radius)
+      distance = static_cast<float>(row - (static_cast<int32_t>(_height) - radius)) + 0.5f;
+    else
+      return true;
+    const float radius_f = static_cast<float>(radius);
+    const float inside = fmaxf(0.0f, radius_f * radius_f - distance * distance);
+    const int32_t inset = static_cast<int32_t>(ceilf(radius_f - sqrtf(inside) - 0.5f));
+    left += inset;
+    right -= inset;
+    return left <= right;
+  }
+
+  void MapWidget::drawClippedLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color)
+  {
+    if (!_corner_radius)
+    {
+      _display.drawLine(x0, y0, x1, y1, color);
+      return;
+    }
+    int32_t x = x0, y = y0;
+    const int32_t dx = abs(static_cast<int32_t>(x1) - x0);
+    const int32_t dy = -abs(static_cast<int32_t>(y1) - y0);
+    const int32_t step_x = x0 < x1 ? 1 : -1;
+    const int32_t step_y = y0 < y1 ? 1 : -1;
+    int32_t error = dx + dy;
+    while (true)
+    {
+      int32_t left = 0, right = 0;
+      if (getRowBounds(y, left, right) && x >= left && x <= right)
+        _display.drawPixel(static_cast<int16_t>(x), static_cast<int16_t>(y), color);
+      if (x == x1 && y == y1)
+        break;
+      const int32_t twice_error = error * 2;
+      if (twice_error >= dy)
+      {
+        error += dy;
+        x += step_x;
+      }
+      if (twice_error <= dx)
+      {
+        error += dx;
+        y += step_y;
+      }
+    }
+  }
+
+  void MapWidget::renderTile(const MapGenerator::Tile& tile, uint8_t pass, float tile_x, float tile_y, float tile_size)
+  {
+    MapVectorTile vector_tile({tile.data, tile.size});
+    MapVectorTile::Layer layer;
+    size_t layer_pos = 0;
+    MapVectorTile::Status status;
+    while ((status = vector_tile.nextLayer(layer_pos, layer)) == MapVectorTile::Status::OK)
+    {
+      bool selected = false;
+      switch (pass)
+      {
+        case 0: selected = MapVectorTile::equals(layer.name, "landuse"); break;
+        case 1: selected = MapVectorTile::equals(layer.name, "water"); break;
+        case 2: selected = MapVectorTile::equals(layer.name, "waterway"); break;
+        case 3: selected = MapVectorTile::equals(layer.name, "boundary"); break;
+        case 4: selected = MapVectorTile::equals(layer.name, "railway"); break;
+        case 5:
+        case 6:
+        case 7:
+        case 8: selected = MapVectorTile::equals(layer.name, "road"); break;
+        case 9: selected = MapVectorTile::equals(layer.name, "building"); break;
+        case 10: selected = MapVectorTile::equals(layer.name, "place"); break;
+        case 11: selected = MapVectorTile::equals(layer.name, "road"); break;
+        case 12: selected = (MapVectorTile::equals(layer.name, "building") && _controller->isLayerVisible(MapController::Layer::BUILDING)) ||
+                            (MapVectorTile::equals(layer.name, "housenumber") && _controller->isLayerVisible(MapController::Layer::HOUSENUMBER)); break;
+      }
+      if (!selected)
+        continue;
+      size_t feature_pos = 0;
+      MapVectorTile::Feature feature;
+      while ((status = MapVectorTile::nextFeature(layer, feature_pos, feature)) == MapVectorTile::Status::OK)
+      {
+        renderFeature(layer, feature, pass, tile_x, tile_y, tile_size);
+        if (_last_result != MapGenerator::Result::OK)
+          return;
+      }
+      if (status == MapVectorTile::Status::INVALID)
+      {
+        _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+        return;
+      }
+    }
+    if (status == MapVectorTile::Status::INVALID)
+      _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+  }
+
+  void MapWidget::renderFeature(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, uint8_t pass, float tile_x, float tile_y, float tile_size)
+  {
+    if (pass >= 10)
+    {
+      if (pass < 12 || _controller->getZoom() >= 15)
+        renderLabel(layer, feature, tile_x, tile_y, tile_size, pass < 12 ? "name" : "number");
+      return;
+    }
+    if ((pass == 0 || pass == 1 || pass == 9) && feature.type == 3)
+    {
+      const uint16_t color = pass == 0 ? 0xaed2 : pass == 1 ? 0x9dff : 0xce59;
+      renderPolygon(layer, feature, tile_x, tile_y, tile_size, color);
+    }
+    else if (feature.type == 2)
+    {
+      uint16_t color = pass == 2 ? 0x65bd : pass == 3 ? 0x9c92 : pass == 4 ? 0x632c : 0xffff;
+      uint8_t thickness = 1;
+      if (pass >= 5 && pass <= 8)
+      {
+        MapVectorTile::Slice road_class;
+        const MapVectorTile::Status status = MapVectorTile::getString(layer, feature, "class", road_class);
+        uint8_t road_pass = 5;
+        if (status == MapVectorTile::Status::INVALID)
+        {
+          _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+          return;
+        }
+        if (status == MapVectorTile::Status::OK)
+        {
+          if (MapVectorTile::equals(road_class, "motorway") || MapVectorTile::equals(road_class, "primary"))
+          {
+            road_pass = 8;
+            color = 0xfd20;
+            thickness = _controller->getZoom() >= 12 ? 3 : _controller->getZoom() >= 8 ? 2 : 1;
+          }
+          else if (MapVectorTile::equals(road_class, "secondary") || MapVectorTile::equals(road_class, "tertiary"))
+          {
+            road_pass = 7;
+            color = 0xffb2;
+            thickness = _controller->getZoom() >= 13 ? 3 : _controller->getZoom() >= 10 ? 2 : 1;
+          }
+          else if (MapVectorTile::equals(road_class, "street"))
+          {
+            road_pass = 6;
+            thickness = _controller->getZoom() >= 16 ? 3 : _controller->getZoom() >= 14 ? 2 : 1;
+          }
+          else if (MapVectorTile::equals(road_class, "minor"))
+          {
+            color = 0xbdf7;
+            thickness = _controller->getZoom() >= 17 ? 2 : 1;
+          }
+        }
+        if (pass != road_pass)
+          return;
+      }
+      renderLine(layer, feature, tile_x, tile_y, tile_size, color, thickness);
+    }
+  }
+
+  void MapWidget::renderLine(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, uint16_t color, uint8_t thickness)
+  {
+    MapVectorTile::Geometry geometry(feature.geometry);
+    MapVectorTile::Geometry::Command command;
+    int32_t x = 0, y = 0;
+    float previous_x = 0.0f, previous_y = 0.0f;
+    bool has_previous = false;
+    const float scale = tile_size / static_cast<float>(layer.extent);
+    const float left = fmaxf(getXPos(), tile_x);
+    const float top = fmaxf(getYPos(), tile_y);
+    const float right = fminf(getXPos() + _width - 1, tile_x + tile_size - 1);
+    const float bottom = fminf(getYPos() + _height - 1, tile_y + tile_size - 1);
+    if (left > right || top > bottom)
+      return;
+    MapVectorTile::Status status;
+    unsigned long last_yield = millis();
+    uint32_t geometry_steps = 0;
+    while ((status = geometry.next(command, x, y)) == MapVectorTile::Status::OK)
+    {
+      if ((++geometry_steps & 255u) == 0 && millis() - last_yield >= YIELD_INTERVAL)
+      {
+        delay(1);
+        last_yield = millis();
+      }
+      const float current_x = tile_x + static_cast<float>(x) * scale;
+      const float current_y = tile_y + static_cast<float>(y) * scale;
+      if (command == MapVectorTile::Geometry::Command::LINE_TO && has_previous)
+      {
+        const float dx = current_x - previous_x;
+        const float dy = current_y - previous_y;
+        const bool horizontal = fabsf(dx) >= fabsf(dy);
+        const int32_t first_offset = -static_cast<int32_t>((thickness - 1u) / 2u);
+        for (uint8_t line = 0; line < thickness; ++line)
+        {
+          const float offset = static_cast<float>(first_offset + line);
+          const float x0 = previous_x + (horizontal ? 0.0f : offset);
+          const float y0 = previous_y + (horizontal ? offset : 0.0f);
+          float low = 0.0f, high = 1.0f;
+          const float p[] = {-dx, dx, -dy, dy};
+          const float q[] = {x0 - left, right - x0, y0 - top, bottom - y0};
+          bool visible = true;
+          for (uint8_t i = 0; i < 4 && visible; ++i)
+          {
+            if (p[i] == 0.0f)
+              visible = q[i] >= 0.0f;
+            else
+            {
+              const float ratio = q[i] / p[i];
+              if (p[i] < 0.0f)
+                low = fmaxf(low, ratio);
+              else
+                high = fminf(high, ratio);
+              visible = low <= high;
+            }
+          }
+          if (visible)
+          {
+            const float clipped_x0 = fmaxf(left, fminf(right, x0 + low * dx));
+            const float clipped_y0 = fmaxf(top, fminf(bottom, y0 + low * dy));
+            const float clipped_x1 = fmaxf(left, fminf(right, x0 + high * dx));
+            const float clipped_y1 = fmaxf(top, fminf(bottom, y0 + high * dy));
+            drawClippedLine(static_cast<int16_t>(clipped_x0), static_cast<int16_t>(clipped_y0),
+                            static_cast<int16_t>(clipped_x1), static_cast<int16_t>(clipped_y1), color);
+          }
+        }
+      }
+      previous_x = current_x;
+      previous_y = current_y;
+      has_previous = command != MapVectorTile::Geometry::Command::CLOSE_PATH;
+    }
+    if (status == MapVectorTile::Status::INVALID)
+      _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+  }
+
+  void MapWidget::renderPolygon(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, uint16_t color)
+  {
+    const float scale = tile_size / static_cast<float>(layer.extent);
+    const int32_t left = static_cast<int32_t>(fmaxf(getXPos(), ceilf(tile_x - 0.5f)));
+    const int32_t top = static_cast<int32_t>(fmaxf(getYPos(), ceilf(tile_y - 0.5f)));
+    const int32_t right = static_cast<int32_t>(fminf(getXPos() + _width - 1, ceilf(tile_x + tile_size - 0.5f) - 1.0f));
+    const int32_t bottom = static_cast<int32_t>(fminf(getYPos() + _height - 1, ceilf(tile_y + tile_size - 0.5f) - 1.0f));
+    if (left > right || top > bottom)
+      return;
+    MapVectorTile::Geometry bounds_geometry(feature.geometry);
+    MapVectorTile::Geometry::Command bounds_command;
+    int32_t bounds_x = 0, bounds_y = 0;
+    float min_x = INFINITY, max_x = -INFINITY, min_y = INFINITY, max_y = -INFINITY;
+    MapVectorTile::Status bounds_status;
+    unsigned long last_yield = millis();
+    uint32_t geometry_steps = 0;
+    while ((bounds_status = bounds_geometry.next(bounds_command, bounds_x, bounds_y)) == MapVectorTile::Status::OK)
+    {
+      if ((++geometry_steps & 255u) == 0 && millis() - last_yield >= YIELD_INTERVAL)
+      {
+        delay(1);
+        last_yield = millis();
+      }
+      if (bounds_command == MapVectorTile::Geometry::Command::CLOSE_PATH)
+        continue;
+      const float px = tile_x + static_cast<float>(bounds_x) * scale;
+      const float py = tile_y + static_cast<float>(bounds_y) * scale;
+      min_x = fminf(min_x, px);
+      max_x = fmaxf(max_x, px);
+      min_y = fminf(min_y, py);
+      max_y = fmaxf(max_y, py);
+    }
+    if (bounds_status == MapVectorTile::Status::INVALID)
+    {
+      _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+      return;
+    }
+    if (max_x < left || min_x > right || max_y < top || min_y > bottom)
+      return;
+    float* intersections = _intersections;
+    const int32_t first_row = static_cast<int32_t>(fmaxf(static_cast<float>(top), floorf(min_y)));
+    const int32_t last_row = static_cast<int32_t>(fminf(static_cast<float>(bottom), ceilf(max_y)));
+    for (int32_t row = first_row; row <= last_row; ++row)
+    {
+      int32_t row_left = 0, row_right = 0;
+      if (!getRowBounds(row, row_left, row_right))
+        continue;
+      if (row_left < left)
+        row_left = left;
+      if (row_right > right)
+        row_right = right;
+      if (row_left > row_right)
+        continue;
+      MapVectorTile::Geometry geometry(feature.geometry);
+      MapVectorTile::Geometry::Command command;
+      int32_t x = 0, y = 0;
+      float first_x = 0.0f, first_y = 0.0f, previous_x = 0.0f, previous_y = 0.0f;
+      bool active = false;
+      uint32_t count = 0;
+      const float scan = static_cast<float>(row) + 0.5f;
+      MapVectorTile::Status status;
+      while ((status = geometry.next(command, x, y)) == MapVectorTile::Status::OK)
+      {
+        if ((++geometry_steps & 255u) == 0 && millis() - last_yield >= YIELD_INTERVAL)
+        {
+          delay(1);
+          last_yield = millis();
+        }
+        float current_x = tile_x + static_cast<float>(x) * scale;
+        float current_y = tile_y + static_cast<float>(y) * scale;
+        if (command == MapVectorTile::Geometry::Command::MOVE_TO)
+        {
+          first_x = current_x;
+          first_y = current_y;
+          active = true;
+        }
+        else if (active)
+        {
+          if (command == MapVectorTile::Geometry::Command::CLOSE_PATH)
+          {
+            current_x = first_x;
+            current_y = first_y;
+          }
+          if ((previous_y <= scan && current_y > scan) || (current_y <= scan && previous_y > scan))
+          {
+            if (count == MAX_INTERSECTIONS)
+            {
+              _last_result = MapGenerator::Result::TOO_LARGE;
+              break;
+            }
+            const float intersection = previous_x + (scan - previous_y) * (current_x - previous_x) / (current_y - previous_y);
+            uint32_t index = count++;
+            while (index && intersections[index - 1] > intersection)
+            {
+              intersections[index] = intersections[index - 1];
+              --index;
+            }
+            intersections[index] = intersection;
+          }
+          if (command == MapVectorTile::Geometry::Command::CLOSE_PATH)
+            active = false;
+        }
+        previous_x = current_x;
+        previous_y = current_y;
+      }
+      if (status == MapVectorTile::Status::INVALID)
+        _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+      if (_last_result != MapGenerator::Result::OK)
+        break;
+      for (uint32_t i = 0; i + 1 < count; i += 2)
+      {
+        const float clipped_left = fmaxf(static_cast<float>(row_left), intersections[i] - 0.5f);
+        const float clipped_right = fminf(static_cast<float>(row_right + 1), intersections[i + 1] - 0.5f);
+        if (clipped_right <= clipped_left)
+          continue;
+        const int32_t x0 = static_cast<int32_t>(ceilf(clipped_left));
+        const int32_t x1 = static_cast<int32_t>(ceilf(clipped_right));
+        if (x1 > x0)
+          _display.fillRect(x0, row, x1 - x0, 1, color);
+      }
+      if (millis() - last_yield >= YIELD_INTERVAL)
+      {
+        delay(1);
+        last_yield = millis();
+      }
+    }
+  }
+
+  void MapWidget::renderLabel(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, const char* key)
+  {
+    MapVectorTile::Slice value;
+    const MapVectorTile::Status value_status = MapVectorTile::getString(layer, feature, key, value);
+    if (value_status == MapVectorTile::Status::INVALID)
+    {
+      _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+      return;
+    }
+    if (value_status != MapVectorTile::Status::OK || !value.size)
+      return;
+    MapVectorTile::Geometry geometry(feature.geometry);
+    MapVectorTile::Geometry::Command command;
+    int32_t x = 0, y = 0;
+    if (geometry.next(command, x, y) != MapVectorTile::Status::OK || command != MapVectorTile::Geometry::Command::MOVE_TO)
+    {
+      _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+      return;
+    }
+    const float scale = tile_size / static_cast<float>(layer.extent);
+    float px = tile_x + static_cast<float>(x) * scale;
+    float py = tile_y + static_cast<float>(y) * scale;
+    float min_x = px, max_x = px, min_y = py, max_y = py;
+    bool found_visible = px >= getXPos() && px < getXPos() + _width && py >= getYPos() && py < getYPos() + _height;
+    MapVectorTile::Status geometry_status;
+    while ((geometry_status = geometry.next(command, x, y)) == MapVectorTile::Status::OK)
+    {
+      if (command == MapVectorTile::Geometry::Command::CLOSE_PATH)
+        continue;
+      const float point_x = tile_x + static_cast<float>(x) * scale;
+      const float point_y = tile_y + static_cast<float>(y) * scale;
+      min_x = fminf(min_x, point_x);
+      max_x = fmaxf(max_x, point_x);
+      min_y = fminf(min_y, point_y);
+      max_y = fmaxf(max_y, point_y);
+      if (!found_visible && point_x >= getXPos() && point_x < getXPos() + _width && point_y >= getYPos() && point_y < getYPos() + _height)
+      {
+        px = point_x;
+        py = point_y;
+        found_visible = true;
+      }
+    }
+    if (geometry_status == MapVectorTile::Status::INVALID)
+    {
+      _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+      return;
+    }
+    if (feature.type == 3)
+    {
+      px = (min_x + max_x) * 0.5f;
+      py = (min_y + max_y) * 0.5f;
+    }
+    if (px < getXPos() || px >= getXPos() + _width || py < getYPos() || py >= getYPos() + _height ||
+        px < tile_x || px >= tile_x + tile_size || py < tile_y || py >= tile_y + tile_size)
+      return;
+    char text[128];
+    size_t count = value.size < sizeof(text) - 1 ? value.size : sizeof(text) - 1;
+    if (count < value.size)
+    {
+      while (count && (value.data[count] & 0xc0) == 0x80)
+        --count;
+    }
+    memcpy(text, value.data, count);
+    text[count] = '\0';
+    _display.setFont(_font);
+    _display.setTextSize(_text_size);
+    int16_t text_x = 0, text_y = 0;
+    uint16_t text_width = 0, text_height = 0;
+    _display.calcTextBounds(text, 0, 0, text_x, text_y, text_width, text_height);
+    if (!text_width || !text_height || _label_count >= MAX_LABELS)
+      return;
+    const int32_t label_left = static_cast<int32_t>(px) + text_x;
+    const int32_t label_top = static_cast<int32_t>(py) + text_y;
+    const int32_t label_right = label_left + text_width;
+    const int32_t label_bottom = label_top + text_height;
+    if (label_left < getXPos() || label_top < getYPos() || label_right > getXPos() + _width || label_bottom > getYPos() + _height)
+      return;
+    int32_t top_left = 0, top_right = 0, bottom_left = 0, bottom_right = 0;
+    if (!getRowBounds(label_top, top_left, top_right) || !getRowBounds(label_bottom - 1, bottom_left, bottom_right) ||
+        label_left < top_left || label_left < bottom_left || label_right - 1 > top_right || label_right - 1 > bottom_right)
+      return;
+    for (uint16_t i = 0; i < _label_count; ++i)
+    {
+      const LabelRect& label = _labels[i];
+      if (label_left < label.right && label_right > label.left && label_top < label.bottom && label_bottom > label.top)
+        return;
+    }
+    _labels[_label_count++] = {label_left, label_top, label_right, label_bottom};
+    _display.setTextColor(COLOR_BLACK);
+    _display.setTextBound(getXPos(), getYPos(), _width, _height);
+    _display.setCursor(static_cast<int16_t>(px), static_cast<int16_t>(py));
+    _display.print(text);
+    _display.resetTextBound();
+  }
+}  // namespace pixeler
+
+#endif

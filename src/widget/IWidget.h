@@ -35,6 +35,7 @@ namespace pixeler
       TYPE_TEXTAREA,
       TYPE_TOGGLE_SWITCH,
       TYPE_CHART,
+      TYPE_MAP,
     };
 
     enum Alignment : uint8_t

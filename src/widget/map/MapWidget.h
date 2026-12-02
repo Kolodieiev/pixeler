@@ -1,0 +1,142 @@
+/**
+ * @file MapWidget.h
+ * @brief Віджет для відображення офлайн-мапи.
+ */
+#pragma once
+
+#include <sdkconfig.h>
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+
+#include "../IWidget.h"
+#include "lib/map/MapController.h"
+#include "lib/map/MapVectorTile.h"
+
+namespace pixeler
+{
+  class MapWidget final : public IWidget
+  {
+  public:
+    /**
+     * @brief Створює віджет із зовнішнім контролером мапи.
+     * Контролер і його генератор повинні існувати довше за віджет та його копії.
+     *
+     * @param widget_id Ідентифікатор віджета.
+     * @param controller Контролер, який не належить віджету.
+     */
+    explicit MapWidget(uint16_t widget_id, MapController& controller);
+    ~MapWidget() override;
+    MapWidget(const MapWidget&) = delete;
+    MapWidget& operator=(const MapWidget&) = delete;
+    MapWidget(MapWidget&&) = delete;
+    MapWidget& operator=(MapWidget&&) = delete;
+
+    /**
+     * @brief Повертає копію віджета, що використовує той самий контролер.
+     *
+     * @param id Ідентифікатор нового віджета.
+     * @return MapWidget*
+     */
+    MapWidget* clone(uint16_t id) const override;
+
+    /**
+     * @brief Малює віджет, якщо його стан змінився.
+     *
+     */
+    void onDraw() override;
+
+    /**
+     * @brief Повертає ідентифікатор типу віджета.
+     *
+     * @return constexpr TypeID
+     */
+    static constexpr TypeID getTypeID()
+    {
+      return TYPE_MAP;
+    }
+
+    /**
+     * @brief Встановлює радіус маркера позиції в пікселях.
+     *
+     * @param radius Радіус від 1 до 16 пікселів.
+     * @return true Якщо значення допустиме. false - інакше.
+     */
+    bool setMarkerRadius(uint8_t radius);
+
+    /**
+     * @brief Встановлює шрифт для підписів і повідомлень мапи.
+     * Вказівник повинен залишатися дійсним протягом роботи віджета.
+     *
+     * @param font Вказівник на шрифт або nullptr для стандартного font_unifont.
+     */
+    void setFont(const uint8_t* font);
+
+    /**
+     * @brief Встановлює множник розміру тексту мапи.
+     *
+     * @param size Множник від 1 до 4.
+     * @return true Якщо значення допустиме. false - інакше.
+     */
+    bool setTextSize(uint8_t size);
+
+    /**
+     * @brief Керує відображенням атрибуції на полотні мапи.
+     * Якщо атрибуцію вимкнено, застосунок повинен забезпечити її іншим способом.
+     *
+     * @param visible Якщо true - атрибуція відображається на мапі.
+     */
+    void setAttributionVisible(bool visible);
+
+    /**
+     * @brief Повертає результат останнього перемальовування.
+     *
+     * @return MapGenerator::Result
+     */
+    MapGenerator::Result getLastResult() const;
+
+  protected:
+    void copyTo(IWidget* widget) const override;
+
+  private:
+    struct LabelRect
+    {
+      int32_t left;
+      int32_t top;
+      int32_t right;
+      int32_t bottom;
+    };
+
+    void clearBuffers();
+    void drawMarker();
+    void drawMessage(const char* text);
+    void drawError(MapGenerator::Result result);
+    void drawAttribution();
+    bool getRowBounds(int32_t y, int32_t& left, int32_t& right) const;
+    void drawClippedLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color);
+    void renderTile(const MapGenerator::Tile& tile, uint8_t pass, float tile_x, float tile_y, float tile_size);
+    void renderFeature(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
+                       uint8_t pass, float tile_x, float tile_y, float tile_size);
+    void renderLine(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
+                    float tile_x, float tile_y, float tile_size, uint16_t color, uint8_t thickness);
+    void renderPolygon(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
+                       float tile_x, float tile_y, float tile_size, uint16_t color);
+    void renderLabel(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
+                     float tile_x, float tile_y, float tile_size, const char* key);
+
+  private:
+    MapController* _controller;
+    const uint8_t* _font{font_unifont};
+    LabelRect* _labels{nullptr};
+    float* _intersections{nullptr};
+    uint32_t _drawn_revision{0};
+    uint32_t _drawn_map_revision{0};
+    MapGenerator::Result _last_result{MapGenerator::Result::OK};
+    uint16_t _label_count{0};
+    uint8_t _marker_radius{5};
+    uint8_t _text_size{1};
+    bool _has_drawn{false};
+    bool _show_attribution{true};
+  };
+}  // namespace pixeler
+
+#endif
