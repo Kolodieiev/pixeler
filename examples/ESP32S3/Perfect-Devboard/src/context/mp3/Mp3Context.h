@@ -7,6 +7,7 @@
 #include "widget/image/Image.h"
 #include "widget/menu/DynamicMenu.h"
 #include "widget/menu/FixedMenu.h"
+#include "widget/menu/item/SpinItem.h"
 #include "widget/progress/ProgressBar.h"
 #include "widget/scrollbar/ScrollBar.h"
 
@@ -33,7 +34,22 @@ private:
     MODE_TRACK_SEL,
     MODE_AUDIO_PLAY,
     MODE_PLST_MENU,
+    MODE_SETTINGS,
+    MODE_EQUALIZER,
     MODE_SD_UNCONN
+  };
+
+  enum SettingsItemID : uint16_t
+  {
+    ID_SETTINGS_ITEM = 65535,
+    ID_SETTINGS_MONO = 1,
+    ID_SETTINGS_VU,
+    ID_SETTINGS_AMP,
+    ID_SETTINGS_EQ_ENABLED,
+    ID_SETTINGS_EQ,
+    ID_EQ_LOW,
+    ID_EQ_MID,
+    ID_EQ_HIGH
   };
 
   enum MenuItemID : uint8_t
@@ -62,6 +78,11 @@ private:
   };
   //
   void savePref();
+  void loadPlayerSettings();
+  void showSettingsTmpl();
+  void showEqualizerTmpl();
+  void saveEqualizer();
+  void applyEqualizerPreview();
   //
   void showPlaylistsTmpl();
   void fillPlaylists();
@@ -71,7 +92,7 @@ private:
   void fillTracks(uint16_t track_pos);
   void makeMenuTracksItems(std::vector<MenuItem*>& items, uint16_t file_pos, uint8_t size);
   //
-  void showPlaying();
+  void showPlaying(bool refresh = false);
   //
   bool playTrack(bool contn = false);
   bool playNext();
@@ -144,9 +165,12 @@ private:
   FixedMenu* _context_menu;
   DynamicMenu* _tracks_list;
   FixedMenu* _playlists_list;
+  FixedMenu* _settings_menu;
+  SpinItem* _eq_items[3]{};
   //
   unsigned long _upd_msg_time{0};
   uint32_t _track_time{0};
+  uint32_t _resume_time{0};
   uint16_t _track_pos{0};
 
   Mode _mode{MODE_PLST_SEL};
@@ -154,7 +178,9 @@ private:
   uint8_t _try_next_counter{0};
   uint8_t _brightness;
   uint8_t _upd_counter{0};
-  uint8_t _volume;
+  uint8_t _volume{5};
+
+  int8_t _eq_gains[3]{};
 
   bool _is_vu_metr_en{false};
   bool _is_new_track{true};
@@ -163,4 +189,7 @@ private:
   bool _is_audio_amp_en{false};
   bool _is_radio_mode{false};
   bool _is_woken_up{false};
+  bool _player_state_loaded{false};
+  bool _settings_from_playing{false};
+  bool _eq_editing{false};
 };

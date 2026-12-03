@@ -28,10 +28,7 @@ private:
   enum ItemID : uint8_t
   {
     ITEM_ID_BRIGHT = 1,
-    ITEM_ID_AUDIO_MONO,
-    ITEM_ID_AUDIO_VU_METR,
     ITEM_ID_WIFI_AUTOCONN,
-    ITEM_ID_AUDIO_AMP,
     ITEM_ID_LED_GREET,
     ITEM_ID_WATCH,
     ITEM_ID_FILE_SERVER,

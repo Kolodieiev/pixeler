@@ -11,9 +11,7 @@
 #include "manager/WiFiManager.h"
 #include "wifi_power/PrefWiFiPowerContext.h"
 
-static const char STR_AUDIO_MONO[] = "Монозвук";
 static const char STR_WIFI_AUTOCONNECT[] = "Автопідключення до WiFi";
-static const char STR_AUDIO_AMP[] = "Підсилювач звуку";
 static const char STR_LED_GREET[] = "Привітання LED";
 static const char STR_FILE_SERVER[] = "Файловий сервер";
 
@@ -52,33 +50,17 @@ void PrefSelectContext::showMainTmpl()
   _menu->setItemHeight((_menu->getHeight() - 2) / 5);
   _menu->setPos(0, DISPLAY_CUTOUT);
 
-  // Монозвук
-  ToggleItem* mono_item = new ToggleItem(ITEM_ID_AUDIO_MONO);
-  _menu->addItem(mono_item);
-  mono_item->setFocusBorderColor(COLOR_LIME);
-  mono_item->setFocusBackColor(COLOR_FOCUS_BACK);
-  mono_item->setChangingBorder(true);
-  mono_item->setChangingBack(true);
-
-  Label* mono_lbl = WidgetCreator::getItemLabel(STR_AUDIO_MONO, font_10x20);
-  mono_item->setLabel(mono_lbl);
-
-  ToggleSwitch* toggle_mono = new ToggleSwitch(ID_TOGGLE);
-  mono_item->setToggle(toggle_mono);
-  toggle_mono->setWidth(40);
-  toggle_mono->setHeight(22);
-  toggle_mono->setCornerRadius(7);
-
-  String mono_mode = SettingsManager::get(STR_PREF_MONO_AUDIO);
-  if (mono_mode.equals("1"))
-    toggle_mono->setOn(true);
-  else
-    toggle_mono->setOn(false);
-
   // Автоматичне підключення wifi
-  ToggleItem* wifi_autoconn_item = mono_item->clone(ITEM_ID_WIFI_AUTOCONN);
+  ToggleItem* wifi_autoconn_item = new ToggleItem(ITEM_ID_WIFI_AUTOCONN);
   _menu->addItem(wifi_autoconn_item);
-  wifi_autoconn_item->getLabel()->setText(STR_WIFI_AUTOCONNECT);
+  wifi_autoconn_item->setFocusBorderColor(COLOR_LIME);
+  wifi_autoconn_item->setFocusBackColor(COLOR_FOCUS_BACK);
+  wifi_autoconn_item->setChangingBorder(true);
+  wifi_autoconn_item->setChangingBack(true);
+  wifi_autoconn_item->setLabel(WidgetCreator::getItemLabel(STR_WIFI_AUTOCONNECT, font_10x20));
+  wifi_autoconn_item->getToggle()->setWidth(40);
+  wifi_autoconn_item->getToggle()->setHeight(22);
+  wifi_autoconn_item->getToggle()->setCornerRadius(7);
 
   String wifi_autoconn = SettingsManager::get(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR);
   if (wifi_autoconn.equals("1"))
@@ -94,19 +76,7 @@ void PrefSelectContext::showMainTmpl()
 
   //
 
-  ToggleItem* audio_amp_item = mono_item->clone(ITEM_ID_AUDIO_AMP);
-  _menu->addItem(audio_amp_item);
-  audio_amp_item->getLabel()->setText(STR_AUDIO_AMP);
-
-  String audio_amp_str = SettingsManager::get(STR_PREF_AUDIO_AMP);
-  if (audio_amp_str.equals("1"))
-    audio_amp_item->getToggle()->setOn(true);
-  else
-    audio_amp_item->getToggle()->setOn(false);
-
-  //
-
-  ToggleItem* led_greet_item = mono_item->clone(ITEM_ID_LED_GREET);
+  ToggleItem* led_greet_item = wifi_autoconn_item->clone(ITEM_ID_LED_GREET);
   _menu->addItem(led_greet_item);
   led_greet_item->getLabel()->setText(STR_LED_GREET);
 
@@ -196,21 +166,7 @@ void PrefSelectContext::ok()
 {
   uint16_t id = _menu->getCurrItemID();
 
-  if (id == ITEM_ID_AUDIO_MONO)
-  {
-    ToggleItem* toggle = _menu->getCurrItem()->castTo<ToggleItem>();
-    if (toggle->isOn())
-    {
-      if (SettingsManager::set(STR_PREF_MONO_AUDIO, "0"))
-        toggle->setOn(false);
-    }
-    else
-    {
-      if (SettingsManager::set(STR_PREF_MONO_AUDIO, "1"))
-        toggle->setOn(true);
-    }
-  }
-  else if (id == ITEM_ID_WIFI_AUTOCONN)
+  if (id == ITEM_ID_WIFI_AUTOCONN)
   {
     ToggleItem* toggle = _menu->getCurrItem()->castTo<ToggleItem>();
     if (toggle->isOn())
@@ -236,21 +192,6 @@ void PrefSelectContext::ok()
     else
     {
       if (SettingsManager::set(STR_PREF_LED_GREET, "1"))
-        toggle->setOn(true);
-    }
-  }
-  else if (id == ITEM_ID_AUDIO_AMP)
-  {
-    ToggleItem* toggle = _menu->getCurrItem()->castTo<ToggleItem>();
-
-    if (toggle->isOn())
-    {
-      if (SettingsManager::set(STR_PREF_AUDIO_AMP, "0"))
-        toggle->setOn(false);
-    }
-    else
-    {
-      if (SettingsManager::set(STR_PREF_AUDIO_AMP, "1"))
         toggle->setOn(true);
     }
   }
