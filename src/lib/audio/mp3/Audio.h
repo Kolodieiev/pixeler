@@ -89,6 +89,10 @@ public:
   void loop();
   uint32_t stopSong();
   void forceMono(bool m);
+  /** Enables or bypasses the equalizer. Changes take effect at the next audio block. */
+  void setEqualizerEnabled(bool enabled);
+  /** Sets low, mid and high gains in dB. Returns false if any value is outside -12 to +12 dB. */
+  bool setEqualizer(float low_db, float mid_db, float high_db);
   void setBalance(int8_t bal = 0);
   void setVolumeSteps(uint8_t steps);
   void setVolume(uint8_t vol, uint8_t curve = 0);
@@ -165,6 +169,7 @@ private:
   bool setBitrate(int br);
   void playChunk();
   void computeVUlevel(int16_t sample[2]);
+  void updateEqualizer(float low_db, float mid_db, float high_db);
   void computeLimit();
   void Gain(int16_t* sample);
   void showstreamtitle(char* ml);
@@ -508,6 +513,22 @@ private:
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
 private:
+  struct EqualizerFilter
+  {
+    float b0, b1, b2, a1, a2;
+    float z1[2], z2[2];
+  };
+
+  portMUX_TYPE _equalizer_lock = portMUX_INITIALIZER_UNLOCKED;
+  EqualizerFilter _equalizer_filters[3]{};
+  float _equalizer_gains[3]{};
+  float _equalizer_applied_gains[3]{};
+  uint32_t _equalizer_sample_rate{0};
+  uint32_t _equalizer_generation{0};
+  uint32_t _equalizer_applied_generation{0};
+  bool _equalizer_enabled{false};
+  bool _equalizer_applied_enabled{false};
+
   enum : int
   {
     FORMAT_NONE = 0,

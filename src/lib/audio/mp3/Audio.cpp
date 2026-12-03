@@ -16,12 +16,19 @@
 
 #include "Audio.h"
 
+#include <math.h>
+
 #include "bus/I2S_Out_Bus.h"
 #include "manager/FileManager.h"
 #include "manager/WiFiManager.h"
 #include "util/string_util.h"
 
 using namespace pixeler;
+
+static constexpr float EQUALIZER_LOW_FREQUENCY = 250.0f;
+static constexpr float EQUALIZER_HIGH_FREQUENCY = 4000.0f;
+static constexpr float EQUALIZER_MAX_GAIN_DB = 12.0f;
+static constexpr float EQUALIZER_TWO_PI = 6.28318530717958647692f;
 
 typedef struct
 {
@@ -345,6 +352,9 @@ void Audio::I2Sstop()
 void Audio::setDefaults()
 {
   stopSong();
+  portENTER_CRITICAL(&_equalizer_lock);
+  _equalizer_generation++;
+  portEXIT_CRITICAL(&_equalizer_lock);
   initInBuff();  // initialize InputBuffer if not already done
   InBuff.resetBuffer();
   mp3_decoder.freeBuffers();
@@ -2433,6 +2443,36 @@ void Audio::playChunk()
 {
   if (playchunk_count == 0)
   {
+    float equalizer_gains[3];
+    bool equalizer_enabled;
+    uint32_t equalizer_generation;
+    portENTER_CRITICAL(&_equalizer_lock);
+    equalizer_enabled = _equalizer_enabled;
+    equalizer_generation = _equalizer_generation;
+    memcpy(equalizer_gains, _equalizer_gains, sizeof(equalizer_gains));
+    portEXIT_CRITICAL(&_equalizer_lock);
+
+    if (equalizer_enabled)
+    {
+      if (!_equalizer_applied_enabled || _equalizer_sample_rate != m_sampleRate ||
+          _equalizer_applied_generation != equalizer_generation)
+      {
+        for (int i = 0; i < 3; i++)
+        {
+          memset(_equalizer_filters[i].z1, 0, sizeof(_equalizer_filters[i].z1));
+          memset(_equalizer_filters[i].z2, 0, sizeof(_equalizer_filters[i].z2));
+        }
+        _equalizer_sample_rate = m_sampleRate;
+        _equalizer_applied_generation = equalizer_generation;
+        updateEqualizer(equalizer_gains[0], equalizer_gains[1], equalizer_gains[2]);
+      }
+      else if (equalizer_gains[0] != _equalizer_applied_gains[0] ||
+               equalizer_gains[1] != _equalizer_applied_gains[1] ||
+               equalizer_gains[2] != _equalizer_applied_gains[2])
+        updateEqualizer(equalizer_gains[0], equalizer_gains[1], equalizer_gains[2]);
+    }
+    _equalizer_applied_enabled = equalizer_enabled;
+
     if (getChannels() == 1)
     {
       for (int i = m_validSamples - 1; i >= 0; --i)
@@ -2456,6 +2496,26 @@ void Audio::playChunk()
         int32_t xy = (sample[RIGHTCHANNEL] + sample[LEFTCHANNEL]) / 2;
         sample[RIGHTCHANNEL] = (int16_t)xy;
         sample[LEFTCHANNEL] = (int16_t)xy;
+      }
+      if (equalizer_enabled)
+      {
+        for (int channel = 0; channel < 2; channel++)
+        {
+          float value = sample[channel];
+          for (int band = 0; band < 3; band++)
+          {
+            EqualizerFilter& filter = _equalizer_filters[band];
+            const float output = filter.b0 * value + filter.z1[channel];
+            filter.z1[channel] = filter.b1 * value - filter.a1 * output + filter.z2[channel];
+            filter.z2[channel] = filter.b2 * value - filter.a2 * output;
+            value = output;
+          }
+          if (value > 32767.0f)
+            value = 32767.0f;
+          else if (value < -32768.0f)
+            value = -32768.0f;
+          sample[channel] = static_cast<int16_t>(value);
+        }
       }
       Gain(sample);
       i += 2;
@@ -5851,6 +5911,90 @@ uint8_t Audio::getVUlevel()
 void Audio::forceMono(bool m)
 {                     // #100 mono option
   m_f_forceMono = m;  // false stereo, true mono
+}
+//------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+void Audio::setEqualizerEnabled(bool enabled)
+{
+  portENTER_CRITICAL(&_equalizer_lock);
+  _equalizer_enabled = enabled;
+  portEXIT_CRITICAL(&_equalizer_lock);
+}
+
+bool Audio::setEqualizer(float low_db, float mid_db, float high_db)
+{
+  if (!isfinite(low_db) || !isfinite(mid_db) || !isfinite(high_db) ||
+      fabsf(low_db) > EQUALIZER_MAX_GAIN_DB || fabsf(mid_db) > EQUALIZER_MAX_GAIN_DB ||
+      fabsf(high_db) > EQUALIZER_MAX_GAIN_DB)
+    return false;
+
+  portENTER_CRITICAL(&_equalizer_lock);
+  _equalizer_gains[0] = low_db;
+  _equalizer_gains[1] = mid_db;
+  _equalizer_gains[2] = high_db;
+  portEXIT_CRITICAL(&_equalizer_lock);
+  return true;
+}
+
+void Audio::updateEqualizer(float low_db, float mid_db, float high_db)
+{
+  const float high_frequency = min(EQUALIZER_HIGH_FREQUENCY, _equalizer_sample_rate * 0.45f);
+  const float low_frequency = min(EQUALIZER_LOW_FREQUENCY, high_frequency * 0.5f);
+  const float frequencies[3] = {low_frequency, sqrtf(low_frequency * high_frequency), high_frequency};
+  const float gains[3] = {low_db, mid_db, high_db};
+  const float ratio = high_frequency / low_frequency;
+  const float mid_q = sqrtf(ratio) / (ratio - 1.0f);
+
+  for (int band = 0; band < 3; band++)
+  {
+    const float amplitude = powf(10.0f, gains[band] / 40.0f);
+    const float omega = EQUALIZER_TWO_PI * frequencies[band] / _equalizer_sample_rate;
+    const float cosine = cosf(omega);
+    const float sine = sinf(omega);
+    float b0, b1, b2, a0, a1, a2;
+
+    if (band == 1)
+    {
+      const float alpha = sine / (2.0f * mid_q);
+      b0 = 1.0f + alpha * amplitude;
+      b1 = -2.0f * cosine;
+      b2 = 1.0f - alpha * amplitude;
+      a0 = 1.0f + alpha / amplitude;
+      a1 = b1;
+      a2 = 1.0f - alpha / amplitude;
+    }
+    else
+    {
+      const float beta = sqrtf(2.0f * amplitude) * sine;
+      const float plus = amplitude + 1.0f;
+      const float minus = amplitude - 1.0f;
+      if (band == 0)
+      {
+        b0 = amplitude * (plus - minus * cosine + beta);
+        b1 = 2.0f * amplitude * (minus - plus * cosine);
+        b2 = amplitude * (plus - minus * cosine - beta);
+        a0 = plus + minus * cosine + beta;
+        a1 = -2.0f * (minus + plus * cosine);
+        a2 = plus + minus * cosine - beta;
+      }
+      else
+      {
+        b0 = amplitude * (plus + minus * cosine + beta);
+        b1 = -2.0f * amplitude * (minus + plus * cosine);
+        b2 = amplitude * (plus + minus * cosine - beta);
+        a0 = plus - minus * cosine + beta;
+        a1 = 2.0f * (minus - plus * cosine);
+        a2 = plus - minus * cosine - beta;
+      }
+    }
+
+    EqualizerFilter& filter = _equalizer_filters[band];
+    filter.b0 = b0 / a0;
+    filter.b1 = b1 / a0;
+    filter.b2 = b2 / a0;
+    filter.a1 = a1 / a0;
+    filter.a2 = a2 / a0;
+    _equalizer_applied_gains[band] = gains[band];
+  }
 }
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 void Audio::setBalance(int8_t bal)
