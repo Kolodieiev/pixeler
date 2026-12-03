@@ -720,18 +720,21 @@ bool Mp3Context::playTrack(bool contn)
   {
     _resume_time = 0;
     _track_time = 0;
+    setCpuFrequency(FREQ_MAX);
     String station_link = _fs.readFileToStr(track_path);
     station_link.trim();
     result = _audio.connecttohost(station_link.c_str());
   }
   else
   {
+    setCpuFrequency(FREQ_BALANCED);
     result = _audio.connecttoFS(track_path.c_str());
   }
 
   if (!result)
   {
     setStopState();
+    setCpuFrequency(FREQ_BALANCED);
 
     showToast(STR_FAIL);
     return false;
@@ -793,6 +796,7 @@ void Mp3Context::setStopState()
     _gen_track_time_lbl->setText(STR_ZERO_TRACK_TIME);
     _progress->reset();
   }
+  setCpuFrequency(FREQ_BALANCED);
 }
 
 bool Mp3Context::updateTrackDuration()
@@ -1205,6 +1209,7 @@ void Mp3Context::backPressed()
       _track_time = 0;
     _audio.stopSong();
     _is_playing = false;
+    setCpuFrequency(FREQ_BALANCED);
     savePref();
     showTracksTmpl();
     fillTracks(_track_pos);
