@@ -11,6 +11,8 @@ static constexpr uint32_t MAX_INTERSECTIONS = 2048;
 static constexpr uint32_t MAX_POLYGON_EDGES = 8192;
 static constexpr uint32_t ROAD_CLASS_CACHE_SIZE = 8192;
 static constexpr uint32_t VALUE_INDEX_CAPACITY = 8192;
+static constexpr uint8_t LAYER_CACHE_TILES = 8;
+static constexpr uint8_t LAYER_CACHE_LAYERS = 32;
 static constexpr uint8_t PASS_COUNT = 13;
 static constexpr uint16_t MAX_LABELS = 128;
 static constexpr uint32_t WORLD_PIXELS = 1u << 25;
@@ -39,6 +41,10 @@ namespace pixeler
 
   void MapWidget::clearBuffers()
   {
+    free(_layer_cache);
+    _layer_cache = nullptr;
+    free(_layer_entries);
+    _layer_entries = nullptr;
     free(_value_index);
     _value_index = nullptr;
     free(_road_classes);
@@ -204,6 +210,18 @@ namespace pixeler
     if (_road_classes)
       memset(_road_classes, 0, ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry));
     _value_index = static_cast<MapVectorTile::Slice*>(ps_malloc(VALUE_INDEX_CAPACITY * sizeof(MapVectorTile::Slice)));
+    _layer_cache = static_cast<TileLayerCache*>(ps_malloc(LAYER_CACHE_TILES * sizeof(TileLayerCache)));
+    if (_layer_cache)
+    {
+      _layer_entries = static_cast<LayerCacheEntry*>(ps_malloc(LAYER_CACHE_TILES * LAYER_CACHE_LAYERS * sizeof(LayerCacheEntry)));
+      if (_layer_entries)
+        memset(_layer_cache, 0, LAYER_CACHE_TILES * sizeof(TileLayerCache));
+      else
+      {
+        free(_layer_cache);
+        _layer_cache = nullptr;
+      }
+    }
     const int32_t tile_count = static_cast<int32_t>(1u << source_zoom);
     const float tile_size = TILE_PIXELS * static_cast<float>(1u << (zoom - source_zoom));
     const uint32_t source_tile_size = 1u << (25 - source_zoom);
@@ -271,6 +289,14 @@ namespace pixeler
           {
             free(_value_index);
             _value_index = nullptr;
+            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
+          }
+          if (result == MapGenerator::Result::NO_MEMORY && _layer_cache)
+          {
+            free(_layer_cache);
+            _layer_cache = nullptr;
+            free(_layer_entries);
+            _layer_entries = nullptr;
             result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
           }
           load_time += micros() - load_started;
@@ -499,9 +525,71 @@ namespace pixeler
     MapVectorTile vector_tile({tile.data, tile.size});
     MapVectorTile::Layer layer;
     size_t layer_pos = 0;
-    MapVectorTile::Status status;
-    while ((status = vector_tile.nextLayer(layer_pos, layer)) == MapVectorTile::Status::OK)
+    MapVectorTile::Status status = MapVectorTile::Status::END;
+    TileLayerCache* cache = nullptr;
+    LayerCacheEntry* entries = nullptr;
+    bool cache_hit = false;
+    bool cache_writable = false;
+    uint8_t layer_count = 0;
+    if (_layer_cache)
     {
+      const uint32_t slot = (tile.x * 2654435761u ^ tile.y * 2246822519u ^ tile.zoom) % LAYER_CACHE_TILES;
+      cache = &_layer_cache[slot];
+      entries = _layer_entries + slot * LAYER_CACHE_LAYERS;
+      cache_hit = cache->valid && cache->x == tile.x && cache->y == tile.y && cache->zoom == tile.zoom;
+      if (!cache_hit)
+      {
+        cache->valid = false;
+        cache->x = static_cast<uint16_t>(tile.x);
+        cache->y = static_cast<uint16_t>(tile.y);
+        cache->zoom = tile.zoom;
+        cache_writable = true;
+      }
+    }
+    while (true)
+    {
+      if (cache_hit)
+      {
+        if (layer_count == cache->layer_count)
+        {
+          status = MapVectorTile::Status::END;
+          break;
+        }
+        const LayerCacheEntry& entry = entries[layer_count++];
+        layer = MapVectorTile::Layer{};
+        layer.data = {tile.data + entry.data_offset, entry.data_size};
+        layer.name = {tile.data + entry.name_offset, entry.name_size};
+        layer.keys_pos = entry.keys_pos;
+        layer.values_pos = entry.values_pos;
+        layer.extent = entry.extent;
+        layer.has_keys = entry.has_keys;
+        layer.has_values = entry.has_values;
+      }
+      else
+      {
+        status = vector_tile.nextLayer(layer_pos, layer);
+        if (status != MapVectorTile::Status::OK)
+        {
+          if (status == MapVectorTile::Status::END && cache_writable)
+          {
+            cache->layer_count = layer_count;
+            cache->valid = true;
+          }
+          break;
+        }
+        if (cache_writable)
+        {
+          if (layer_count == LAYER_CACHE_LAYERS)
+            cache_writable = false;
+          else
+          {
+            entries[layer_count++] = {static_cast<uint32_t>(layer.data.data - tile.data), static_cast<uint32_t>(layer.data.size),
+                                      static_cast<uint32_t>(layer.name.data - tile.data), static_cast<uint32_t>(layer.name.size),
+                                      static_cast<uint32_t>(layer.keys_pos), static_cast<uint32_t>(layer.values_pos), layer.extent,
+                                      layer.has_keys, layer.has_values};
+          }
+        }
+      }
       bool selected = false;
       switch (pass)
       {

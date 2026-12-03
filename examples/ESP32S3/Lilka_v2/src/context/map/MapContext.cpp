@@ -8,8 +8,8 @@
 #include "manager/FileManager.h"
 
 static constexpr char MAP_DIRECTORY[] = "/map";
-static constexpr float TEST_LATITUDE = 48.50185f;
-static constexpr float TEST_LONGITUDE = 32.25154f;
+static constexpr float TEST_LATITUDE = 48.50935f;
+static constexpr float TEST_LONGITUDE = 32.25669f;
 static constexpr unsigned long GPS_POLL_INTERVAL = 1000UL;
 static constexpr int32_t PAN_STEP = 24;
 static constexpr uint16_t HEADER_HEIGHT = 24;

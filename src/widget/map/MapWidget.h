@@ -131,6 +131,28 @@ namespace pixeler
       bool valid;
     };
 
+    struct LayerCacheEntry
+    {
+      uint32_t data_offset;
+      uint32_t data_size;
+      uint32_t name_offset;
+      uint32_t name_size;
+      uint32_t keys_pos;
+      uint32_t values_pos;
+      uint32_t extent;
+      bool has_keys;
+      bool has_values;
+    };
+
+    struct TileLayerCache
+    {
+      uint16_t x;
+      uint16_t y;
+      uint8_t zoom;
+      uint8_t layer_count;
+      bool valid;
+    };
+
     void clearBuffers();
     void drawMarker();
     void drawMessage(const char* text);
@@ -157,6 +179,8 @@ namespace pixeler
     PolygonEdge* _polygon_edges{nullptr};
     RoadClassCacheEntry* _road_classes{nullptr};
     MapVectorTile::Slice* _value_index{nullptr};
+    LayerCacheEntry* _layer_entries{nullptr};
+    TileLayerCache* _layer_cache{nullptr};
     uint32_t _drawn_revision{0};
     uint32_t _drawn_map_revision{0};
     unsigned long _road_class_time{0};
