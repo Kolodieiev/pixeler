@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "context/IContext.h"
+#include "lib/gps/GpsService.h"
+#include "lib/gps/Neo6m.h"
 #include "lib/map/MapController.h"
 #include "lib/map/MapGenerator.h"
 #include "manager/file/FileInfo.h"
@@ -19,7 +21,7 @@ class MapContext final : public pixeler::IContext
 {
 public:
   /**
-   * @brief Створює контекст мапи з тестовою позицією.
+   * @brief Створює контекст мапи з GPS-приймачем.
    *
    */
   MapContext();
@@ -78,6 +80,8 @@ private:
   void addMenuItem(pixeler::FixedMenu* menu, uint16_t id, const String& text);
 
 private:
+  pixeler::Neo6m _gps_receiver;
+  pixeler::GpsService _gps_service;
   pixeler::MapGenerator _generator;
   pixeler::MapController _controller{_generator};
   std::vector<pixeler::FileInfo> _maps;
@@ -97,7 +101,7 @@ private:
   uint32_t _info_map_revision{0};
   bool _gps_enabled{true};
   bool _editing_longitude{false};
-  bool _position_is_test{true};
+  bool _gps_fix_active{false};
   bool _initial_zoom_set{false};
   bool _info_valid{false};
   bool _attribution_shown{false};

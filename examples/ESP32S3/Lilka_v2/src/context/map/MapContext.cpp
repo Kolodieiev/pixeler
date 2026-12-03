@@ -8,8 +8,14 @@
 #include "manager/FileManager.h"
 
 static constexpr char MAP_DIRECTORY[] = "/map";
-static constexpr float TEST_LATITUDE = 48.50935f;
-static constexpr float TEST_LONGITUDE = 32.25669f;
+static constexpr float INITIAL_LATITUDE = 50.25465f;
+static constexpr float INITIAL_LONGITUDE = 28.65867f;
+static constexpr uint8_t GPS_UART_NUMBER = 1;
+static constexpr int8_t GPS_PIN_RX = 12;
+static constexpr int8_t GPS_PIN_TX = 13;
+static constexpr uint32_t GPS_BAUD_RATE = 9600;
+static_assert(GPS_UART_NUMBER == 1 || GPS_UART_NUMBER == 2, "GPS UART має бути 1 або 2");
+static constexpr unsigned long GPS_FIX_MAX_AGE = 5000UL;
 static constexpr unsigned long GPS_POLL_INTERVAL = 1000UL;
 static constexpr int32_t PAN_STEP = 24;
 static constexpr uint16_t HEADER_HEIGHT = 24;
@@ -25,11 +31,13 @@ static constexpr const char* LAYER_NAMES[] = {
 using namespace pixeler;
 
 MapContext::MapContext()
+    : _gps_receiver(GPS_UART_NUMBER == 1 ? Serial1 : Serial2, GPS_PIN_RX, GPS_PIN_TX, GPS_BAUD_RATE),
+      _gps_service(_gps_receiver)
 {
   setCpuFrequency(FREQ_MAX);
-  if (!_controller.setPosition(TEST_LATITUDE, TEST_LONGITUDE))
+  if (!_controller.setPosition(INITIAL_LATITUDE, INITIAL_LONGITUDE))
   {
-    showMessage("Некоректна тестова позиція");
+    showMessage("Некоректна початкова позиція");
     return;
   }
   if (!_fs.isMounted())
@@ -37,11 +45,18 @@ MapContext::MapContext()
     showMessage("Карта пам'яті недоступна");
     return;
   }
+  if (!_gps_service.begin())
+  {
+    _gps_enabled = false;
+    log_e("Не вдалося запустити GPS");
+    showToast("GPS недоступний");
+  }
   showMaps();
 }
 
 MapContext::~MapContext()
 {
+  _gps_service.end();
   getLayout()->delWidgets();
   _generator.close();
 }
@@ -63,12 +78,26 @@ void MapContext::pollGps()
   if (!_gps_enabled || millis() - _gps_last_poll < GPS_POLL_INTERVAL)
     return;
   _gps_last_poll = millis();
-  if (!_controller.setPosition(TEST_LATITUDE, TEST_LONGITUDE))
+  GpsFix fix;
+  if (!_gps_service.getFix(fix))
+    return;
+  if (!fix.valid || millis() - fix.updated_at > GPS_FIX_MAX_AGE)
   {
-    log_e("Некоректні тестові координати GPS");
+    if (_gps_fix_active)
+    {
+      _gps_fix_active = false;
+      showToast("GPS: сигнал втрачено");
+    }
     return;
   }
-  _position_is_test = true;
+  if (!_controller.setPosition(fix.latitude, fix.longitude))
+  {
+    if (!_gps_fix_active)
+      showToast("GPS: координати поза межами мапи");
+    _gps_fix_active = true;
+    return;
+  }
+  _gps_fix_active = true;
   updateHeader();
 }
 
@@ -218,7 +247,7 @@ void MapContext::showMenu()
   addMenuItem(menu, ITEM_COORDINATES, "Ввести координати");
   addMenuItem(menu, ITEM_MAPS, "Вибрати мапу");
   addMenuItem(menu, ITEM_LAYERS, "Шари мапи");
-  addMenuItem(menu, ITEM_GPS, _gps_enabled ? "GPS-тест: увімкнено" : "GPS-тест: вимкнено");
+  addMenuItem(menu, ITEM_GPS, _gps_enabled ? "GPS: увімкнено" : "GPS: вимкнено");
   addMenuItem(menu, ITEM_ABOUT, "Про мапу");
   addMenuItem(menu, ITEM_BACK, "Назад до мапи");
   _state_handler = &MapContext::handleMenu;
@@ -262,7 +291,16 @@ void MapContext::handleMenu()
         showLayers();
         break;
       case ITEM_GPS:
-        _gps_enabled = !_gps_enabled;
+        if (_gps_enabled)
+        {
+          _gps_enabled = false;
+          _gps_fix_active = false;
+          _gps_service.end();
+        }
+        else if (_gps_service.begin())
+          _gps_enabled = true;
+        else
+          showToast("GPS недоступний");
         _gps_last_poll = millis() - GPS_POLL_INTERVAL;
         showMenu();
         break;
@@ -486,7 +524,8 @@ void MapContext::handleCoordinateInput()
       return;
     }
     _gps_enabled = false;
-    _position_is_test = false;
+    _gps_fix_active = false;
+    _gps_service.end();
     _controller.followPosition();
     showMap();
   }
