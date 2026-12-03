@@ -159,6 +159,8 @@ namespace pixeler
     MapVectorTile::Slice* _value_index{nullptr};
     uint32_t _drawn_revision{0};
     uint32_t _drawn_map_revision{0};
+    unsigned long _road_class_time{0};
+    unsigned long _road_line_time{0};
     MapGenerator::Result _last_result{MapGenerator::Result::OK};
     uint16_t _label_count{0};
     uint8_t _marker_radius{5};

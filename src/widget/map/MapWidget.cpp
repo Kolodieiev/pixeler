@@ -221,6 +221,8 @@ namespace pixeler
 
     unsigned long load_time = 0;
     unsigned long pass_times[PASS_COUNT]{};
+    _road_class_time = 0;
+    _road_line_time = 0;
     unsigned long last_yield = millis();
     for (uint8_t pass = 0; pass < PASS_COUNT; ++pass)
     {
@@ -312,10 +314,11 @@ namespace pixeler
         _display.drawRect(getXPos(), getYPos(), _width, _height, _border_color);
     }
     clearBuffers();
-    log_i("Map profile ms: zoom=%u total=%lu coverage=%lu load=%lu land=%lu water=%lu waterway=%lu boundary=%lu railway=%lu roads=%lu buildings=%lu places=%lu road_names=%lu numbers=%lu",
+    log_i("Map profile ms: zoom=%u total=%lu coverage=%lu load=%lu land=%lu water=%lu waterway=%lu boundary=%lu railway=%lu roads=%lu road_class=%lu road_line=%lu buildings=%lu places=%lu road_names=%lu numbers=%lu",
           static_cast<unsigned int>(zoom), millis() - frame_started, coverage_time / 1000UL, load_time / 1000UL,
           pass_times[0] / 1000UL, pass_times[1] / 1000UL, pass_times[2] / 1000UL, pass_times[3] / 1000UL,
           pass_times[4] / 1000UL, (pass_times[5] + pass_times[6] + pass_times[7] + pass_times[8]) / 1000UL,
+          _road_class_time / 1000UL, _road_line_time / 1000UL,
           pass_times[9] / 1000UL, pass_times[10] / 1000UL, pass_times[11] / 1000UL, pass_times[12] / 1000UL);
   }
 
@@ -512,7 +515,7 @@ namespace pixeler
       }
       if (!selected)
         continue;
-      if (pass >= 10 && _value_index)
+      if (_value_index && ((pass >= 5 && pass <= 8) || pass >= 10))
         MapVectorTile::indexValues(layer, _value_index, VALUE_INDEX_CAPACITY);
       size_t feature_pos = 0;
       MapVectorTile::Feature feature;
@@ -551,6 +554,7 @@ namespace pixeler
       uint8_t thickness = 1;
       if (pass >= 5 && pass <= 8)
       {
+        const unsigned long class_started = micros();
         const uint32_t geometry_offset = static_cast<uint32_t>(feature.geometry.data - tile.data);
         const uint32_t cache_index = (geometry_offset * 2654435761u ^ tile.x * 2246822519u ^ tile.y * 3266489917u) % ROAD_CLASS_CACHE_SIZE;
         RoadClassCacheEntry* cache_entry = _road_classes ? &_road_classes[cache_index] : nullptr;
@@ -606,10 +610,18 @@ namespace pixeler
           color = 0xbdf7;
           thickness = _controller->getZoom() >= 17 ? 2 : 1;
         }
+        _road_class_time += micros() - class_started;
         if (pass != road_pass)
           return;
       }
-      renderLine(layer, feature, tile_x, tile_y, tile_size, color, thickness);
+      if (pass >= 5 && pass <= 8)
+      {
+        const unsigned long line_started = micros();
+        renderLine(layer, feature, tile_x, tile_y, tile_size, color, thickness);
+        _road_line_time += micros() - line_started;
+      }
+      else
+        renderLine(layer, feature, tile_x, tile_y, tile_size, color, thickness);
     }
   }
 
