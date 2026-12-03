@@ -208,7 +208,7 @@ namespace pixeler
         case 11: enabled = _controller->isLayerVisible(MapController::Layer::ROAD); break;
         case 9: enabled = _controller->isLayerVisible(MapController::Layer::BUILDING); break;
         case 10: enabled = _controller->isLayerVisible(MapController::Layer::PLACE); break;
-        case 12: enabled = _controller->isLayerVisible(MapController::Layer::BUILDING) || _controller->isLayerVisible(MapController::Layer::HOUSENUMBER); break;
+        case 12: enabled = _controller->isLayerVisible(MapController::Layer::HOUSENUMBER); break;
       }
       if (!enabled)
         continue;
@@ -462,8 +462,7 @@ namespace pixeler
         case 9: selected = MapVectorTile::equals(layer.name, "building"); break;
         case 10: selected = MapVectorTile::equals(layer.name, "place"); break;
         case 11: selected = MapVectorTile::equals(layer.name, "road"); break;
-        case 12: selected = (MapVectorTile::equals(layer.name, "building") && _controller->isLayerVisible(MapController::Layer::BUILDING)) ||
-                            (MapVectorTile::equals(layer.name, "housenumber") && _controller->isLayerVisible(MapController::Layer::HOUSENUMBER)); break;
+        case 12: selected = MapVectorTile::equals(layer.name, "building") || MapVectorTile::equals(layer.name, "housenumber"); break;
       }
       if (!selected)
         continue;
