@@ -683,6 +683,7 @@ private:
 
   uint64_t xMedSeq{0};
   boolean f_mediaSeq_found{false};
+  bool _media_seq_checked{false};
 
   uint32_t loc_file_ctime{0};
   uint32_t loc_newFilePos{0};
@@ -738,8 +739,8 @@ private:
   int8_t m_balance = 0;          // -16 (mute left) ... +16 (mute right)
   uint16_t m_vol = 21;           // volume
   uint16_t m_vol_steps = 21;     // default
-  double m_limit_left = 0;       // limiter 0 ... 1, left channel
-  double m_limit_right = 0;      // limiter 0 ... 1, right channel
+  float m_limit_left = 0;        // limiter 0 ... 1, left channel
+  float m_limit_right = 0;       // limiter 0 ... 1, right channel
   uint8_t m_curve = 0;           // volume characteristic
   uint8_t m_bitsPerSample = 16;  // bitsPerSample
   uint8_t m_channels = 2;

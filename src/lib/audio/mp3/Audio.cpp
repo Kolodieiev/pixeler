@@ -316,6 +316,7 @@ Audio::~Audio()
   x_ps_free(&m_outBuff);
   x_ps_free(&m_ibuff);
   x_ps_free(&m_lastM3U8host);
+  x_ps_free(&hsl_ID3Buff);
 
   vSemaphoreDelete(mutex_playAudioData);
 
@@ -372,6 +373,7 @@ void Audio::setDefaults()
   _client = static_cast<WiFiClient*>(&client); /* default to *something* so that no NULL deref can happen */
   ts_parsePacket(0, 0, 0);                     // reset ts routine
   x_ps_free(&m_lastM3U8host);
+  x_ps_free(&hsl_ID3Buff);
 
   log_i("buffers freed, free Heap: %lu bytes", (long unsigned int)ESP.getFreeHeap());
 
@@ -424,6 +426,8 @@ void Audio::setDefaults()
   m_vulvl = 0;
   lp_left = 0;
   lp_right = 0;
+  memset(uvlvl_sampleArray, 0, sizeof(uvlvl_sampleArray));
+  cnt0 = cnt1 = cnt2 = cnt3 = cnt4 = 0;
   _file_name = emptyString;
 
   if (m_f_reset_m3u8Codec)
@@ -736,6 +740,9 @@ bool Audio::httpPrint(const char* host)
     {
       log_e("connection lost");
       stopSong();
+      x_ps_free(&hostwoext);
+      x_ps_free(&extension);
+      x_ps_free(&h_host);
       return false;
     }
   }
@@ -871,6 +878,9 @@ bool Audio::httpRange(const char* host, uint32_t range)
   {
     log_e("connection lost");
     stopSong();
+    x_ps_free(&hostwoext);
+    x_ps_free(&extension);
+    x_ps_free(&h_host);
     return false;
   }
   _client->print(rqh);
@@ -2986,9 +2996,10 @@ const char* Audio::parsePlaylist_M3U8()
     m_f_firstM3U8call = false;
     xMedSeq = 0;
     f_mediaSeq_found = false;
+    _media_seq_checked = false;
   }
 
-  uint8_t lines = m_playlistContent.size();
+  size_t lines = m_playlistContent.size();
   bool f_begin = false;
   const char* ret;
   if (lines)
@@ -3039,16 +3050,11 @@ const char* Audio::parsePlaylist_M3U8()
       if (startsWith(m_playlistContent[i], "#EXT-X-PROGRAM-DATE-TIME:"))
         continue;
 
-      if (!f_mediaSeq_found)
+      if (!_media_seq_checked && startsWith(m_playlistContent[i], "#EXTINF"))
       {
+        _media_seq_checked = true;
         xMedSeq = m3u8_findMediaSeqInURL();
-        if (xMedSeq == UINT64_MAX)
-        {
-          log_e("X MEDIA SEQUENCE NUMBER not found");
-          stopSong();
-          return NULL;
-        }
-        else
+        if (xMedSeq != UINT64_MAX)
           f_mediaSeq_found = true;
       }
 
@@ -3060,10 +3066,12 @@ const char* Audio::parsePlaylist_M3U8()
           showstreamtitle(m_chbuf);
         }
         i++;
+        if (i >= lines)
+          break;
         if (startsWith(m_playlistContent[i], "#"))
           i++;  // #MY-USER-CHUNK-DATA-1:ON-TEXT-DATA="20....
-        if (i == lines)
-          continue;  // and exit for()
+        if (i >= lines)
+          break;
 
         char* tmp = nullptr;
         if (!startsWith(m_playlistContent[i], "http"))
@@ -3280,7 +3288,7 @@ const char* Audio::m3u8redirection(uint8_t* codec)
     if (posCodec > 0)
     {
       bool found = false;
-      for (uint8_t j = 0; j < sizeof(codecString); j++)
+      for (uint8_t j = 0; j < sizeof(codecString) / sizeof(codecString[0]); j++)
       {
         if (indexOf(m_playlistContent[i], codecString[j]) > 0)
         {
@@ -3315,13 +3323,21 @@ const char* Audio::m3u8redirection(uint8_t* codec)
     }
   }
 
+  if (choosenLine >= plcSize || !m_playlistContent[choosenLine])
+  {
+    log_e("m3u8 redirection URL not found");
+    return NULL;
+  }
+
   if (!startsWith(m_playlistContent[choosenLine], "http"))
   {
     // http://livees.com/prog_index.m3u8 and prog_index48347.aac -->
     // http://livees.com/prog_index48347.aac http://livees.com/prog_index.m3u8 and chunklist022.m3u8 -->
     // http://livees.com/chunklist022.m3u8
 
-    tmp = (char*)malloc(strlen(m_lastHost) + strlen(m_playlistContent[choosenLine]));
+    tmp = (char*)malloc(strlen(m_lastHost) + strlen(m_playlistContent[choosenLine]) + 1);
+    if (!tmp)
+      return NULL;
     strcpy(tmp, m_lastHost);
     int idx1 = lastIndexOf(tmp, "/");
     strcpy(tmp + idx1 + 1, m_playlistContent[choosenLine]);
@@ -3335,14 +3351,16 @@ const char* Audio::m3u8redirection(uint8_t* codec)
   {
     // ../../2093120-b/RISMI/stream01/streamPlaylist.m3u8
     x_ps_free(&tmp);
-    tmp = (char*)malloc(strlen(m_lastHost) + strlen(m_playlistContent[choosenLine] + 1));
+    tmp = (char*)malloc(strlen(m_lastHost) + strlen(m_playlistContent[choosenLine]) + 2);
+    if (!tmp)
+      return NULL;
     strcpy(tmp, m_lastHost);
     int idx1 = lastIndexOf(tmp, "/");
     tmp[idx1] = '\0';
 
     while (startsWith(m_playlistContent[choosenLine], "../"))
     {
-      memcpy(m_playlistContent[choosenLine], m_playlistContent[choosenLine] + 3, strlen(m_playlistContent[choosenLine] + 3) + 1);  // shift << 3
+      memmove(m_playlistContent[choosenLine], m_playlistContent[choosenLine] + 3, strlen(m_playlistContent[choosenLine] + 3) + 1);  // shift << 3
       idx1 = lastIndexOf(tmp, "/");
       tmp[idx1] = '\0';
     }
@@ -3368,18 +3386,26 @@ uint64_t Audio::m3u8_findMediaSeqInURL()
     //  log_e("pl%i = %s", i, m_playlistContent[i]);
     if (!startsWith(m_playlistContent[i], "#EXTINF:") && addNextLine)
     {
-      m_linesWithSeqNr[idx] = x_ps_realloc(m_linesWithSeqNr[idx], strlen(m_linesWithSeqNr[idx]) + strlen(m_playlistContent[i]) + 1);
-      if (!m_linesWithSeqNr[idx])
+      char* line = x_ps_realloc(m_linesWithSeqNr[idx], strlen(m_linesWithSeqNr[idx]) + strlen(m_playlistContent[i]) + 1);
+      if (!line)
       {
         log_e("realloc failed");
+        vector_clear_and_shrink(m_linesWithSeqNr);
         return UINT64_MAX;
       }
+      m_linesWithSeqNr[idx] = line;
       strcat(m_linesWithSeqNr[idx], m_playlistContent[i]);
     }
     if (startsWith(m_playlistContent[i], "#EXTINF:"))
     {
       idx++;
-      m_linesWithSeqNr.push_back(x_ps_strdup(m_playlistContent[i]));
+      char* line = x_ps_strdup(m_playlistContent[i]);
+      if (!line)
+      {
+        vector_clear_and_shrink(m_linesWithSeqNr);
+        return UINT64_MAX;
+      }
+      m_linesWithSeqNr.push_back(line);
       addNextLine = true;
     }
   }
@@ -3388,9 +3414,10 @@ uint64_t Audio::m3u8_findMediaSeqInURL()
   //     log_e("m_linesWithSeqNr[%i] = %s", i, m_linesWithSeqNr[i]);
   // }
 
-  if (m_linesWithSeqNr.size() < 2)
+  if (m_linesWithSeqNr.size() < 3)
   {
     log_e("not enough lines with \"#EXTINF:\" found");
+    vector_clear_and_shrink(m_linesWithSeqNr);
     return UINT64_MAX;
   }
 
@@ -3405,14 +3432,14 @@ uint64_t Audio::m3u8_findMediaSeqInURL()
     len = qm;  // If we find a question mark, look to the left of it
 
   char* pEnd;
-  uint64_t MediaSeq = 0;
+  uint64_t MediaSeq = UINT64_MAX;
   char llasc[21];  // uint64_t max = 18,446,744,073,709,551,615  thats 20 chars + \0
 
   for (int16_t pos = len; pos >= 0; pos--)
   {
     if (isdigit(m_linesWithSeqNr[0][pos]))
     {
-      while (isdigit(m_linesWithSeqNr[0][pos]))
+      while (pos >= 0 && isdigit(m_linesWithSeqNr[0][pos]))
         pos--;
       pos++;
       uint64_t a, b, c;
@@ -3421,13 +3448,13 @@ uint64_t Audio::m3u8_findMediaSeqInURL()
       c = b + 1;
       lltoa(b, llasc, 10);
       int16_t idx_b = indexOf(m_linesWithSeqNr[1], llasc, pos - 1);
-      while (m_linesWithSeqNr[1][idx_b - 1] == '0')
+      while (idx_b > 0 && m_linesWithSeqNr[1][idx_b - 1] == '0')
       {
         idx_b--;
       }  // Jump at the beginning of the leading zeros, if any
       lltoa(c, llasc, 10);
       int16_t idx_c = indexOf(m_linesWithSeqNr[2], llasc, pos - 1);
-      while (m_linesWithSeqNr[2][idx_c - 1] == '0')
+      while (idx_c > 0 && m_linesWithSeqNr[2][idx_c - 1] == '0')
       {
         idx_c--;
       }  // Jump at the beginning of the leading zeros, if any
@@ -3455,7 +3482,7 @@ bool Audio::STfromEXTINF(char* str)
     n0 = 12;
     t2 = t1 + 7;  // title="
     t3 = indexOf(str, "\"", t2);
-    while (str[t3 - 1] == '\\')
+    while (t3 > t2 && str[t3 - 1] == '\\')
     {
       t3 = indexOf(str, "\"", t3 + 1);
     }
@@ -3748,7 +3775,8 @@ void Audio::processWebStream()
     if (m_metacount == 0)
     {
       int metaLen = readMetadata(availableBytes);
-      web_chunkSize -= metaLen;  // reduce chunkSize by metadata length
+      if (m_f_chunked)
+        web_chunkSize -= metaLen;
       return;
     }
     availableBytes = min(availableBytes, m_metacount);
@@ -3976,6 +4004,7 @@ void Audio::processWebStreamTS()
   uint32_t availableBytes;  // available bytes in stream
   uint8_t ts_packetStart = 0;
   uint8_t ts_packetLength = 0;
+  const uint32_t start_threshold = min(60000U, (uint32_t)InBuff.getBufsize() / 2);
 
   // first call, set some values to default ———————————————————————————————————
   if (m_f_firstCall)
@@ -3995,6 +4024,9 @@ void Audio::processWebStreamTS()
     return;  // guard
 
 nextRound:
+  web_f_nextRound = false;
+  if (InBuff.freeSpace() < TS_PACKET_SIZE)
+    return;
   availableBytes = _client->available();
   if (availableBytes)
   {
@@ -4025,7 +4057,7 @@ nextRound:
       if (web_f_firstPacket)
       {  // search for ID3 Header in the first packet
         web_f_firstPacket = false;
-        uint8_t ID3_HeaderSize = process_m3u8_ID3_Header(ts_packet);
+        const size_t ID3_HeaderSize = process_m3u8_ID3_Header(ts_packet);
         if (ID3_HeaderSize > TS_PACKET_SIZE)
         {
           log_e("ID3 Header is too big");
@@ -4034,12 +4066,18 @@ nextRound:
         }
         if (ID3_HeaderSize)
         {
-          memcpy(ts_packet, &ts_packet[ID3_HeaderSize], TS_PACKET_SIZE - ID3_HeaderSize);
+          memmove(ts_packet, &ts_packet[ID3_HeaderSize], TS_PACKET_SIZE - ID3_HeaderSize);
           ts_packetPtr = TS_PACKET_SIZE - ID3_HeaderSize;
           return;
         }
       }
       ts_parsePacket(&ts_packet[0], &ts_packetStart, &ts_packetLength);
+      if ((size_t)ts_packetStart + ts_packetLength > TS_PACKET_SIZE)
+      {
+        log_e("invalid TS payload");
+        stopSong();
+        return;
+      }
 
       if (ts_packetLength)
       {
@@ -4105,7 +4143,7 @@ nextRound:
   }
 
   // buffer fill routine  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  if (InBuff.bufferFilled() > 60000 && !m_f_stream)
+  if (InBuff.bufferFilled() > start_threshold && !m_f_stream)
   {                     // waiting for buffer filled
     m_f_stream = true;  // ready to play the audio data
     uint16_t filltime = millis() - m_t0;
@@ -4141,6 +4179,12 @@ void Audio::processWebStreamHLS()
     m_t0 = millis();
     hsl_firstBytes = true;
     hsl_ID3Buff = (uint8_t*)malloc(ID3BuffSize);
+    if (!hsl_ID3Buff)
+    {
+      log_e("oom");
+      stopSong();
+      return;
+    }
     m_controlCounter = 0;
   }
 
@@ -4162,7 +4206,14 @@ void Audio::processWebStreamHLS()
     {
       if (hsl_ID3WritePtr < ID3BuffSize)
       {
-        hsl_ID3WritePtr += _client->readBytes(&hsl_ID3Buff[hsl_ID3WritePtr], ID3BuffSize - hsl_ID3WritePtr);
+        const uint32_t available = _client->available();
+        const size_t to_read = min((size_t)available, (size_t)(ID3BuffSize - hsl_ID3WritePtr));
+        if (to_read)
+        {
+          const int read = _client->read(&hsl_ID3Buff[hsl_ID3WritePtr], to_read);
+          if (read > 0)
+            hsl_ID3WritePtr += read;
+        }
         return;
       }
       if (m_controlCounter < 100)
@@ -4181,6 +4232,8 @@ void Audio::processWebStreamHLS()
       if (m_controlCounter != 100)
         return;
 
+      if (InBuff.freeSpace() < ID3BuffSize - hsl_ID3ReadPtr)
+        return;
       size_t ws = InBuff.writeSpace();
       if (ws >= ID3BuffSize - hsl_ID3ReadPtr)
       {
@@ -4200,7 +4253,7 @@ void Audio::processWebStreamHLS()
       hsl_firstBytes = false;
     }
 
-    size_t bytesWasWritten = 0;
+    int bytesWasWritten = 0;
     if (InBuff.writeSpace() >= availableBytes)
     {
       //    if(availableBytes > 1024) availableBytes = 1024; // 1K throttle
@@ -4210,9 +4263,11 @@ void Audio::processWebStreamHLS()
     {
       bytesWasWritten = _client->read(InBuff.getWritePtr(), InBuff.writeSpace());
     }
-    InBuff.bytesWritten(bytesWasWritten);
-
-    hsl_byteCounter += bytesWasWritten;
+    if (bytesWasWritten > 0)
+    {
+      InBuff.bytesWritten(bytesWasWritten);
+      hsl_byteCounter += bytesWasWritten;
+    }
 
     if (hsl_byteCounter == m_contentlength || hsl_byteCounter == hsl_chunkSize)
     {
@@ -4335,6 +4390,8 @@ void Audio::playAudioData()
   {
     if (InBuff.bufferFilled() >= InBuff.getMaxBlockSize())
       bytesDecoded = sendBytes(InBuff.getReadPtr(), bytesToDecode);
+    else if (!m_f_allDataReceived)
+      goto exit;
     else
       bytesDecoded = 0;  // Inbuff not filled enough
   }
@@ -5419,7 +5476,7 @@ void Audio::computeAudioTime(uint16_t bytesDecoderIn)
     audiotime_counter++;
 
     m_avr_bitrate = audiotime_sumBitRate / audiotime_counter;
-    m_audioFileDuration = round(((float)m_audioDataSize * 8 / m_avr_bitrate));
+    m_audioFileDuration = roundf(((float)m_audioDataSize * 8 / m_avr_bitrate));
     _need_calc_br = false;
 
     audiotime_deltaBytesIn = 0;
@@ -5697,7 +5754,7 @@ uint32_t Audio::getAudioFileDuration()
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 uint32_t Audio::getAudioCurrentTime()
 {  // return current time in seconds
-  return round(m_audioCurrentTime);
+  return roundf(m_audioCurrentTime);
 }
 
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -5824,8 +5881,6 @@ void Audio::computeVUlevel(int16_t sample[2])
   filtered[LEFTCHANNEL] = (int16_t)lp_left;
   filtered[RIGHTCHANNEL] = (int16_t)lp_right;
 
-  bool f_vu = false;
-
   auto avg = [&](uint8_t* sampArr)
   {
     uint16_t av = 0;
@@ -5843,60 +5898,31 @@ void Audio::computeVUlevel(int16_t sample[2])
     return maxValue;
   };
 
-  if (cnt0 == 64)
-  {
-    cnt0 = 0;
-    ++cnt1;
-  }
-  if (cnt1 == 8)
-  {
-    cnt1 = 0;
-    ++cnt2;
-  }
-  if (cnt2 == 8)
-  {
-    cnt2 = 0;
-    ++cnt3;
-  }
-  if (cnt3 == 8)
-  {
-    cnt3 = 0;
-    ++cnt4;
-    f_vu = true;
-  }
-  if (cnt4 == 8)
-  {
+  if (++cnt0 < 64)
+    return;
+  cnt0 = 0;
+  uvlvl_sampleArray[LEFTCHANNEL][0][cnt1] = min(abs(filtered[LEFTCHANNEL] >> 7), 255);
+  uvlvl_sampleArray[RIGHTCHANNEL][0][cnt1] = min(abs(filtered[RIGHTCHANNEL] >> 7), 255);
+  if (++cnt1 < 8)
+    return;
+  cnt1 = 0;
+  uvlvl_sampleArray[LEFTCHANNEL][1][cnt2] = largest(uvlvl_sampleArray[LEFTCHANNEL][0]);
+  uvlvl_sampleArray[RIGHTCHANNEL][1][cnt2] = largest(uvlvl_sampleArray[RIGHTCHANNEL][0]);
+  if (++cnt2 < 8)
+    return;
+  cnt2 = 0;
+  uvlvl_sampleArray[LEFTCHANNEL][2][cnt3] = largest(uvlvl_sampleArray[LEFTCHANNEL][1]);
+  uvlvl_sampleArray[RIGHTCHANNEL][2][cnt3] = largest(uvlvl_sampleArray[RIGHTCHANNEL][1]);
+  if (++cnt3 < 8)
+    return;
+  cnt3 = 0;
+  uvlvl_sampleArray[LEFTCHANNEL][3][cnt4] = avg(uvlvl_sampleArray[LEFTCHANNEL][2]);
+  uvlvl_sampleArray[RIGHTCHANNEL][3][cnt4] = avg(uvlvl_sampleArray[RIGHTCHANNEL][2]);
+  if (++cnt4 == 8)
     cnt4 = 0;
-  }
-
-  if (!cnt0)
-  {
-    uvlvl_sampleArray[LEFTCHANNEL][0][cnt1] = abs(filtered[LEFTCHANNEL] >> 7);
-    uvlvl_sampleArray[RIGHTCHANNEL][0][cnt1] = abs(filtered[RIGHTCHANNEL] >> 7);
-  }
-  if (!cnt1)
-  {
-    uvlvl_sampleArray[LEFTCHANNEL][1][cnt2] = largest(uvlvl_sampleArray[LEFTCHANNEL][0]);
-    uvlvl_sampleArray[RIGHTCHANNEL][1][cnt2] = largest(uvlvl_sampleArray[RIGHTCHANNEL][0]);
-  }
-  if (!cnt2)
-  {
-    uvlvl_sampleArray[LEFTCHANNEL][2][cnt3] = largest(uvlvl_sampleArray[LEFTCHANNEL][1]);
-    uvlvl_sampleArray[RIGHTCHANNEL][2][cnt3] = largest(uvlvl_sampleArray[RIGHTCHANNEL][1]);
-  }
-  if (!cnt3)
-  {
-    uvlvl_sampleArray[LEFTCHANNEL][3][cnt4] = avg(uvlvl_sampleArray[LEFTCHANNEL][2]);
-    uvlvl_sampleArray[RIGHTCHANNEL][3][cnt4] = avg(uvlvl_sampleArray[RIGHTCHANNEL][2]);
-  }
-  if (f_vu)
-  {
-    uint8_t raw = max(avg(uvlvl_sampleArray[LEFTCHANNEL][3]),
-                      avg(uvlvl_sampleArray[RIGHTCHANNEL][3]));
-    m_vulvl = min(static_cast<uint8_t>(127), static_cast<uint8_t>(raw * 1.4f));
-  }
-
-  ++cnt1;
+  const uint16_t raw = max(avg(uvlvl_sampleArray[LEFTCHANNEL][3]),
+                           avg(uvlvl_sampleArray[RIGHTCHANNEL][3]));
+  m_vulvl = min(127, static_cast<int>(raw * 1.4f));
 }
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 uint8_t Audio::getVUlevel()
@@ -6030,30 +6056,29 @@ uint8_t Audio::getVolume()
 }
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 void Audio::computeLimit()
-{                              // is calculated when the volume or balance changes
-  double l = 1, r = 1, v = 1;  // assume 100%
+{                            // is calculated when the volume or balance changes
+  float l = 1.0f, r = 1.0f, v = 1.0f;
 
   /* balance is left -16...+16 right */
   /* logarithmic scaling of balance, too? */
   if (m_balance > 0)
   {
-    r -= (double)m_balance / 16;
+    r -= static_cast<float>(m_balance) / 16.0f;
   }
   else if (m_balance < 0)
   {
-    l -= (double)abs(m_balance) / 16;
+    l -= static_cast<float>(abs(m_balance)) / 16.0f;
   }
 
   switch (m_curve)
   {
     case 0:
-      v = (double)pow(m_vol, 2) / pow(m_vol_steps, 2);  // square (default)
+      v = powf(m_vol, 2.0f) / powf(m_vol_steps, 2.0f);  // square (default)
       break;
     case 1:  // logarithmic
-      double log1 = log(1);
       if (m_vol > 0)
       {
-        v = m_vol * ((std::exp(log1 + (m_vol - 1) * (std::log(m_vol_steps) - log1) / (m_vol_steps - 1))) / m_vol_steps) / m_vol_steps;
+        v = m_vol * (expf((m_vol - 1) * logf(m_vol_steps) / (m_vol_steps - 1)) / m_vol_steps) / m_vol_steps;
       }
       else
       {
@@ -6294,6 +6319,7 @@ uint16_t Audio::readMetadata(uint16_t maxBytes, bool first)
     meta_pos_ml = 0;
     m_chbuf[meta_pos_ml] = 0;  // Prepare for new line
     res = 1;
+    maxBytes--;
   }
   if (!meta_metalen)
   {
@@ -6302,30 +6328,41 @@ uint16_t Audio::readMetadata(uint16_t maxBytes, bool first)
   }  // metalen is 0
   if (meta_metalen < m_chbufSize)
   {
-    uint16_t a = _client->readBytes(&m_chbuf[meta_pos_ml], min((uint16_t)(meta_metalen - meta_pos_ml), (uint16_t)(maxBytes)));
-    res += a;
-    meta_pos_ml += a;
+    const uint16_t to_read = min(min((uint16_t)(meta_metalen - meta_pos_ml), maxBytes),
+                                 (uint16_t)min(_client->available(), (int)UINT16_MAX));
+    if (to_read)
+    {
+      const int read = _client->read((uint8_t*)&m_chbuf[meta_pos_ml], to_read);
+      if (read > 0)
+      {
+        res += read;
+        meta_pos_ml += read;
+      }
+    }
   }
   else
   {  // metadata doesn't fit in m_chbuf
     uint8_t c = 0;
-    int8_t i = 0;
-    while (meta_pos_ml != meta_metalen)
+    while (meta_pos_ml != meta_metalen && maxBytes && _client->available())
     {
-      i = _client->read(&c, 1);  // fake read
-      if (i != -1)
+      const int read = _client->read(&c, 1);
+      if (read > 0)
       {
         meta_pos_ml++;
         res++;
+        maxBytes--;
       }
       else
       {
         return res;
       }
     }
-    m_metacount = m_metaint;
-    meta_metalen = 0;
-    meta_pos_ml = 0;
+    if (meta_pos_ml == meta_metalen)
+    {
+      m_metacount = m_metaint;
+      meta_metalen = 0;
+      meta_pos_ml = 0;
+    }
     return res;
   }
   if (meta_pos_ml == meta_metalen)
