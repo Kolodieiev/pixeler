@@ -84,6 +84,7 @@ void MapContext::showMap()
   _map_widget->setPos(0, HEADER_HEIGHT);
   _map_widget->setWidth(UI_WIDTH);
   _map_widget->setHeight(UI_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT);
+  _map_widget->setDetailFont(font_6x12);
   _map_widget->setAttributionVisible(false);
   layout->addWidget(_map_widget);
 

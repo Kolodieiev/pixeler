@@ -43,6 +43,7 @@ namespace pixeler
     MapWidget* clone = static_cast<MapWidget*>(widget);
     clone->_controller = _controller;
     clone->_font = _font;
+    clone->_detail_font = _detail_font;
     clone->_marker_radius = _marker_radius;
     clone->_text_size = _text_size;
     clone->_show_attribution = _show_attribution;
@@ -69,6 +70,12 @@ namespace pixeler
   void MapWidget::setFont(const uint8_t* font)
   {
     _font = font ? font : font_unifont;
+    _is_changed = true;
+  }
+
+  void MapWidget::setDetailFont(const uint8_t* font)
+  {
+    _detail_font = font;
     _is_changed = true;
   }
 
@@ -883,7 +890,7 @@ namespace pixeler
     }
     memcpy(text, value.data, count);
     text[count] = '\0';
-    _display.setFont(_font);
+    _display.setFont(_detail_font && !MapVectorTile::equals(layer.name, "place") ? _detail_font : _font);
     _display.setTextSize(_text_size);
     int16_t text_x = 0, text_y = 0;
     uint16_t text_width = 0, text_height = 0;

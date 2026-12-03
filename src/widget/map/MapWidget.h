@@ -72,6 +72,14 @@ namespace pixeler
     void setFont(const uint8_t* font);
 
     /**
+     * @brief Встановлює окремий шрифт для назв доріг і номерів будинків.
+     * Вказівник повинен залишатися дійсним протягом роботи віджета.
+     *
+     * @param font Шрифт або nullptr для використання основного шрифту.
+     */
+    void setDetailFont(const uint8_t* font);
+
+    /**
      * @brief Встановлює множник розміру тексту мапи.
      *
      * @param size Множник від 1 до 4.
@@ -134,6 +142,7 @@ namespace pixeler
   private:
     MapController* _controller;
     const uint8_t* _font{font_unifont};
+    const uint8_t* _detail_font{nullptr};
     LabelRect* _labels{nullptr};
     float* _intersections{nullptr};
     PolygonEdge* _polygon_edges{nullptr};
