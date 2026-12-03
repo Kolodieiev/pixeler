@@ -54,6 +54,7 @@ private:
     ITEM_MAPS,
     ITEM_LAYERS,
     ITEM_GPS,
+    ITEM_TIME,
     ITEM_ABOUT,
     ITEM_BACK
   };
@@ -73,6 +74,9 @@ private:
   void handleMessage();
   void showAbout(bool from_open);
   void handleAbout();
+  void showTime();
+  void handleTime();
+  void updateTime();
   void pollGps();
   bool openMap(const char* name);
   bool parseCoordinate(const String& text, float& result) const;
@@ -92,6 +96,9 @@ private:
   pixeler::Label* _header{nullptr};
   pixeler::Label* _zoom_label{nullptr};
   pixeler::Label* _footer{nullptr};
+  pixeler::Label* _date_label{nullptr};
+  pixeler::Label* _time_label{nullptr};
+  pixeler::Label* _summer_time_label{nullptr};
   pixeler::FixedMenu* _menu{nullptr};
   pixeler::TextBox* _input_box{nullptr};
   pixeler::Keyboard* _keyboard{nullptr};
@@ -102,6 +109,7 @@ private:
   bool _gps_enabled{true};
   bool _editing_longitude{false};
   bool _gps_fix_active{false};
+  bool _summer_time{false};
   bool _initial_zoom_set{false};
   bool _info_valid{false};
   bool _attribution_shown{false};

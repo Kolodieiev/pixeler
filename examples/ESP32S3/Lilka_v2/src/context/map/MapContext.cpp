@@ -2,12 +2,18 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 
 #include "../WidgetCreator.h"
 #include "context/menu/MenuContext.h"
 #include "manager/FileManager.h"
+#include "manager/SettingsManager.h"
 
 static constexpr char MAP_DIRECTORY[] = "/map";
+static constexpr char MAP_SETTINGS_DIR[] = "map";
+static constexpr char SUMMER_TIME_SETTING[] = "summer_time";
+static constexpr uint8_t DAYS_IN_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+static constexpr uint8_t UTC_OFFSET_HOURS = 2;
 static constexpr float INITIAL_LATITUDE = 50.25465f;
 static constexpr float INITIAL_LONGITUDE = 28.65867f;
 static constexpr uint8_t GPS_UART_NUMBER = 1;
@@ -45,6 +51,7 @@ MapContext::MapContext()
     showMessage("Карта пам'яті недоступна");
     return;
   }
+  _summer_time = SettingsManager::get(SUMMER_TIME_SETTING, MAP_SETTINGS_DIR) == "1";
   if (!_gps_service.begin())
   {
     _gps_enabled = false;
@@ -248,6 +255,7 @@ void MapContext::showMenu()
   addMenuItem(menu, ITEM_MAPS, "Вибрати мапу");
   addMenuItem(menu, ITEM_LAYERS, "Шари мапи");
   addMenuItem(menu, ITEM_GPS, _gps_enabled ? "GPS: увімкнено" : "GPS: вимкнено");
+  addMenuItem(menu, ITEM_TIME, "Дата і час");
   addMenuItem(menu, ITEM_ABOUT, "Про мапу");
   addMenuItem(menu, ITEM_BACK, "Назад до мапи");
   _state_handler = &MapContext::handleMenu;
@@ -303,6 +311,9 @@ void MapContext::handleMenu()
           showToast("GPS недоступний");
         _gps_last_poll = millis() - GPS_POLL_INTERVAL;
         showMenu();
+        break;
+      case ITEM_TIME:
+        showTime();
         break;
       case ITEM_ABOUT:
         showAbout(false);
@@ -562,6 +573,128 @@ void MapContext::showMessage(const char* text)
   Label* label = WidgetCreator::getStatusMsgLable(ID_HEADER, text);
   layout->addWidget(label);
   _state_handler = &MapContext::handleMessage;
+}
+
+void MapContext::showTime()
+{
+  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+  setLayout(layout);
+  _map_widget = nullptr;
+  _header = nullptr;
+  _zoom_label = nullptr;
+  _footer = nullptr;
+  _menu = nullptr;
+  _input_box = nullptr;
+  _keyboard = nullptr;
+
+  _date_label = new Label(ID_HEADER);
+  _date_label->setPos(0, UI_HEIGHT / 2 + 8);
+  _date_label->setWidth(UI_WIDTH);
+  _date_label->setHeight(40);
+  _date_label->setTextSize(2);
+  _date_label->setAlign(IWidget::ALIGN_CENTER);
+  _date_label->setGravity(IWidget::GRAVITY_CENTER);
+  _date_label->setBackColor(COLOR_MAIN_BACK);
+  _date_label->setTextColor(COLOR_WHITE);
+  layout->addWidget(_date_label);
+
+  _time_label = new Label(ID_INPUT);
+  _time_label->setPos(0, UI_HEIGHT / 2 - 48);
+  _time_label->setWidth(UI_WIDTH);
+  _time_label->setHeight(56);
+  _time_label->setTextSize(3);
+  _time_label->setAlign(IWidget::ALIGN_CENTER);
+  _time_label->setGravity(IWidget::GRAVITY_CENTER);
+  _time_label->setBackColor(COLOR_MAIN_BACK);
+  _time_label->setTextColor(COLOR_WHITE);
+  layout->addWidget(_time_label);
+
+  _summer_time_label = new Label(ID_HINT);
+  _summer_time_label->setPos(0, UI_HEIGHT - FOOTER_HEIGHT - 40);
+  _summer_time_label->setWidth(UI_WIDTH);
+  _summer_time_label->setHeight(32);
+  _summer_time_label->setBackColor(COLOR_MAIN_BACK);
+  _summer_time_label->setTextColor(COLOR_WHITE);
+  _summer_time_label->setAlign(IWidget::ALIGN_CENTER);
+  _summer_time_label->setGravity(IWidget::GRAVITY_CENTER);
+  layout->addWidget(_summer_time_label);
+
+  Label* hint = new Label(ID_ZOOM);
+  hint->setPos(0, UI_HEIGHT - FOOTER_HEIGHT);
+  hint->setWidth(UI_WIDTH);
+  hint->setHeight(FOOTER_HEIGHT);
+  hint->setBackColor(COLOR_MAIN_BACK);
+  hint->setTextColor(COLOR_WHITE);
+  hint->setAlign(IWidget::ALIGN_CENTER);
+  hint->setGravity(IWidget::GRAVITY_CENTER);
+  hint->setText("OK: змінити  BACK: назад");
+  layout->addWidget(hint);
+
+  _state_handler = &MapContext::handleTime;
+  updateTime();
+}
+
+void MapContext::handleTime()
+{
+  if (_input.isReleased(BtnID::BTN_BACK))
+  {
+    showMenu();
+    return;
+  }
+  if (_input.isReleased(BtnID::BTN_OK))
+  {
+    const bool next = !_summer_time;
+    if (SettingsManager::set(SUMMER_TIME_SETTING, next ? "1" : "0", MAP_SETTINGS_DIR))
+      _summer_time = next;
+    else
+      showToast("Не вдалося зберегти налаштування");
+  }
+  updateTime();
+}
+
+void MapContext::updateTime()
+{
+  const String setting = _summer_time ? "Літній час: увімкнено" : "Літній час: вимкнено";
+  if (_summer_time_label->getText() != setting)
+    _summer_time_label->setText(setting);
+
+  GpsFix fix;
+  const bool has_fix = _gps_enabled && _gps_service.getFix(fix);
+  const unsigned long now = millis();
+  String date_text = "Дані відсутні";
+  String time_text;
+  if (has_fix && fix.valid && fix.date_time.valid &&
+      now - fix.updated_at <= GPS_FIX_MAX_AGE && now - fix.date_time.updated_at <= GPS_FIX_MAX_AGE)
+  {
+    GpsDateTime local = fix.date_time;
+    local.hour += UTC_OFFSET_HOURS + (_summer_time ? 1 : 0);
+    if (local.hour >= 24)
+    {
+      local.hour -= 24;
+      const bool leap = local.year % 4 == 0 && (local.year % 100 != 0 || local.year % 400 == 0);
+      const uint8_t max_day = DAYS_IN_MONTH[local.month - 1] + (local.month == 2 && leap ? 1 : 0);
+      if (++local.day > max_day)
+      {
+        local.day = 1;
+        if (++local.month > 12)
+        {
+          local.month = 1;
+          ++local.year;
+        }
+      }
+    }
+    char formatted[16];
+    snprintf(formatted, sizeof(formatted), "%02u.%02u.%04u", static_cast<unsigned int>(local.day),
+             static_cast<unsigned int>(local.month), static_cast<unsigned int>(local.year));
+    date_text = formatted;
+    snprintf(formatted, sizeof(formatted), "%02u:%02u:%02u", static_cast<unsigned int>(local.hour),
+             static_cast<unsigned int>(local.minute), static_cast<unsigned int>(local.second));
+    time_text = formatted;
+  }
+  if (_date_label->getText() != date_text)
+    _date_label->setText(date_text);
+  if (_time_label->getText() != time_text)
+    _time_label->setText(time_text);
 }
 
 void MapContext::showAbout(bool from_open)

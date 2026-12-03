@@ -1,0 +1,117 @@
+/**
+ * @file MapContext.h
+ * @brief Контекст перегляду офлайн-мап на Perfect-Devboard.
+ */
+#pragma once
+
+#include <vector>
+
+#include "context/IContext.h"
+#include "lib/gps/GpsService.h"
+#include "lib/gps/Neo6m.h"
+#include "lib/map/MapController.h"
+#include "lib/map/MapGenerator.h"
+#include "manager/file/FileInfo.h"
+#include "widget/keyboard/Keyboard.h"
+#include "widget/map/MapWidget.h"
+#include "widget/menu/FixedMenu.h"
+#include "widget/text/TextBox.h"
+
+class MapContext final : public pixeler::IContext
+{
+public:
+  /**
+   * @brief Створює контекст мапи з GPS-приймачем.
+   *
+   */
+  MapContext();
+  ~MapContext() override;
+
+protected:
+  bool loop() override;
+  void update() override;
+
+private:
+  using StateHandler = void (MapContext::*)();
+
+  enum WidgetID : uint8_t
+  {
+    ID_MAP = 1,
+    ID_HEADER,
+    ID_HINT,
+    ID_MENU,
+    ID_INPUT,
+    ID_KEYBOARD,
+    ID_ZOOM
+  };
+
+  enum MenuItemID : uint8_t
+  {
+    ITEM_FOLLOW = 1,
+    ITEM_ZOOM_IN,
+    ITEM_ZOOM_OUT,
+    ITEM_COORDINATES,
+    ITEM_MAPS,
+    ITEM_LAYERS,
+    ITEM_GPS,
+    ITEM_TIME,
+    ITEM_ABOUT,
+    ITEM_BACK
+  };
+
+  void showMap();
+  void handleMap();
+  void updateHeader();
+  void showMenu();
+  void handleMenu();
+  void showMaps();
+  void handleMaps();
+  void showLayers();
+  void handleLayers();
+  void showCoordinateInput(bool longitude);
+  void handleCoordinateInput();
+  void showMessage(const char* text);
+  void handleMessage();
+  void showAbout(bool from_open);
+  void handleAbout();
+  void showTime();
+  void handleTime();
+  void updateTime();
+  void pollGps();
+  bool openMap(const char* name);
+  bool parseCoordinate(const String& text, float& result) const;
+  pixeler::FixedMenu* createMenu();
+  void addMenuItem(pixeler::FixedMenu* menu, uint16_t id, const String& text);
+
+private:
+  pixeler::Neo6m _gps_receiver;
+  pixeler::GpsService _gps_service;
+  pixeler::MapGenerator _generator;
+  pixeler::MapController _controller{_generator};
+  std::vector<pixeler::FileInfo> _maps;
+  String _map_path;
+  String _latitude_input;
+  StateHandler _state_handler{nullptr};
+  pixeler::MapWidget* _map_widget{nullptr};
+  pixeler::Label* _header{nullptr};
+  pixeler::Label* _zoom_label{nullptr};
+  pixeler::Label* _footer{nullptr};
+  pixeler::Label* _date_label{nullptr};
+  pixeler::Label* _time_label{nullptr};
+  pixeler::Label* _summer_time_label{nullptr};
+  pixeler::FixedMenu* _menu{nullptr};
+  pixeler::TextBox* _input_box{nullptr};
+  pixeler::Keyboard* _keyboard{nullptr};
+  unsigned long _gps_last_poll{0};
+  unsigned long _about_started{0};
+  uint32_t _info_revision{0};
+  uint32_t _info_map_revision{0};
+  bool _gps_enabled{true};
+  bool _editing_longitude{false};
+  bool _gps_fix_active{false};
+  bool _summer_time{false};
+  bool _initial_zoom_set{false};
+  bool _info_valid{false};
+  bool _attribution_shown{false};
+  bool _about_from_open{false};
+};

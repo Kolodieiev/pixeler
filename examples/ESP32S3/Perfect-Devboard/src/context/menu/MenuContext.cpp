@@ -5,6 +5,7 @@
 #include "./res/chip.h"
 #include "./res/headphones.h"
 #include "./res/joystick.h"
+#include "./res/map.h"
 #include "./res/sd.h"
 #include "./res/settings.h"
 #include "./res/wifi_ico.h"
@@ -13,6 +14,7 @@
 #include "context/games/GameListContext.h"
 #include "context/home/HomeContext.h"
 #include "context/menu/MenuContext.h"
+#include "context/map/MapContext.h"
 #include "context/mp3/Mp3Context.h"
 #include "context/pref/PrefSelectContext.h"
 #include "context/reader/ReaderContext.h"
@@ -22,13 +24,14 @@
 
 #define ICO_WH 35
 
-const char STR_MUSIC_ITEM[] = "Музика";
-const char STR_READER_ITEM[] = "Читалка";
-const char STR_W_TALKIE_ITEM[] = "Рація";
-const char STR_FILES_ITEM[] = "Файли";
-const char STR_GAME_ITEM[] = "Ігри";
-const char STR_WIFI_ITEM[] = "Підключення";
-const char STR_FIRMWARE_ITEM[] = "Прошивка";
+static const char STR_MUSIC_ITEM[] = "Музика";
+static const char STR_READER_ITEM[] = "Читалка";
+static const char STR_W_TALKIE_ITEM[] = "Рація";
+static const char STR_FILES_ITEM[] = "Файли";
+static const char STR_GAME_ITEM[] = "Ігри";
+static const char STR_WIFI_ITEM[] = "Підключення";
+static const char STR_FIRMWARE_ITEM[] = "Прошивка";
+static const char STR_MAP_ITEM[] = "Мапа";
 
 uint8_t MenuContext::_last_sel_item_pos;
 
@@ -82,6 +85,17 @@ MenuContext::MenuContext()
 
   Label* mp3_lbl = WidgetCreator::getItemLabel(STR_MUSIC_ITEM, font_10x20);
   mp3_item->setLabel(mp3_lbl);
+
+  // Мапа
+  MenuItem* map_item = WidgetCreator::getMenuItem(ID_ITEM_MAP);
+  _menu->addItem(map_item);
+
+  Image* map_img = files_img->clone(1);
+  map_item->setImage(map_img);
+  map_img->setSrc(MAP_IMG);
+
+  Label* map_lbl = WidgetCreator::getItemLabel(STR_MAP_ITEM, font_10x20);
+  map_item->setLabel(map_lbl);
 
   // Ігри
   MenuItem* game_item = WidgetCreator::getMenuItem(ID_ITEM_GAMES);
@@ -215,6 +229,9 @@ void MenuContext::ok()
       break;
     case ID_ITEM_MP3:
       context = new Mp3Context();
+      break;
+    case ID_ITEM_MAP:
+      context = new MapContext();
       break;
     case ID_ITEM_GAMES:
       context = new GameListContext();

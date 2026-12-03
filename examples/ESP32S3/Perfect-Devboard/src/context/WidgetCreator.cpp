@@ -95,8 +95,8 @@ Keyboard* WidgetCreator::getStandardEnKeyboard(uint16_t id)
   q->setFocusBackColor(COLOR_FOCUS_BACK);
   q->setChangingBack(true);
   q->setTextColor(COLOR_WHITE);
-  q->setBackColor(COLOR_MAIN_BACK);
-  q->setCornerRadius(2);
+  q->setBackColor(COLOR_BTN_BACK);
+  q->setCornerRadius(3);
   //
   Label* w = q->clone(ID_KBTN_W);
   w->setText("w");
@@ -302,8 +302,8 @@ Keyboard* WidgetCreator::getCapsdEnKeyboard(uint16_t id)
   q->setFocusBackColor(COLOR_FOCUS_BACK);
   q->setChangingBack(true);
   q->setTextColor(COLOR_WHITE);
-  q->setBackColor(COLOR_MAIN_BACK);
-  q->setCornerRadius(2);
+  q->setBackColor(COLOR_BTN_BACK);
+  q->setCornerRadius(3);
   //
   Label* w = q->clone(ID_KBTN_W);
   w->setText("W");

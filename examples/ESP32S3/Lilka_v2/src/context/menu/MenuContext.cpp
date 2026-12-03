@@ -6,6 +6,7 @@
 #include "./res/chip.h"
 #include "./res/headphones.h"
 #include "./res/joystick.h"
+#include "./res/map.h"
 #include "./res/sd.h"
 #include "./res/settings.h"
 #include "./res/synth.h"
@@ -95,7 +96,7 @@ MenuContext::MenuContext()
 
   Image* map_img = files_img->clone(1);
   map_item->setImage(map_img);
-  map_img->setSrc(HEADPHONES_IMG);  // TODO
+  map_img->setSrc(MAP_IMG);
 
   Label* map_lbl = WidgetCreator::getItemLabel(STR_MAP_ITEM, font_10x20);
   map_item->setLabel(map_lbl);
