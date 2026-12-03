@@ -420,7 +420,6 @@ void FilesContext::showDialog(Mode mode)
 {
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
   layout->setBackColor(COLOR_BLACK);
-  setLayout(layout);
 
   _dialog_txt = new TextBox(ID_DIALOG_TXT);
   layout->addWidget(_dialog_txt);
@@ -440,6 +439,8 @@ void FilesContext::showDialog(Mode mode)
     _old_name = _files_list->getCurrItemText();
     _dialog_txt->setText(_old_name);
   }
+
+  setLayout(layout);  // Не переносити на початок метода
 
   _keyboard = WidgetCreator::getStandardEnKeyboard(ID_KEYBOARD);
   layout->addWidget(_keyboard);
