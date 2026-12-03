@@ -42,7 +42,9 @@ private:
     ID_MENU,
     ID_INPUT,
     ID_KEYBOARD,
-    ID_ZOOM
+    ID_ZOOM,
+    ID_SATELLITES,
+    ID_GPS_INDICATOR
   };
 
   enum MenuItemID : uint8_t
@@ -109,6 +111,8 @@ private:
   pixeler::MapWidget* _map_widget{nullptr};
   pixeler::Label* _header{nullptr};
   pixeler::Label* _zoom_label{nullptr};
+  pixeler::Label* _satellites_label{nullptr};
+  pixeler::Label* _gps_indicator{nullptr};
   pixeler::Label* _footer{nullptr};
   pixeler::Label* _date_label{nullptr};
   pixeler::Label* _time_label{nullptr};
@@ -123,7 +127,9 @@ private:
   uint32_t _new_point_x{0};
   uint32_t _new_point_y{0};
   uint16_t _selected_point{0};
+  uint8_t _satellites_visible{0};
   bool _gps_enabled{true};
+  bool _gps_active{false};
   bool _editing_longitude{false};
   bool _gps_fix_active{false};
   bool _summer_time{false};

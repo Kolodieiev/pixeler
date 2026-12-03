@@ -30,6 +30,8 @@ static constexpr int8_t GPS_PIN_TX = 9;
 static constexpr uint32_t GPS_BAUD_RATE = 9600;
 static_assert(GPS_UART_NUMBER == 1 || GPS_UART_NUMBER == 2, "GPS UART має бути 1 або 2");
 static constexpr unsigned long GPS_FIX_MAX_AGE = 5000UL;
+static constexpr unsigned long GPS_ACTIVITY_MAX_AGE = 5000UL;
+static constexpr unsigned long GPS_SATELLITES_MAX_AGE = 5000UL;
 static constexpr unsigned long GPS_POLL_INTERVAL = 1000UL;
 static constexpr int32_t PAN_STEP = 24;
 static constexpr uint16_t HEADER_HEIGHT = 24;
@@ -37,7 +39,10 @@ static constexpr uint16_t FOOTER_HEIGHT = 24;
 static constexpr uint16_t MAX_MAP_ITEMS = 128;
 static constexpr uint8_t MAX_COORD_LENGTH = 16;
 static constexpr uint8_t INITIAL_ZOOM = 13;
-static constexpr uint16_t ZOOM_LABEL_WIDTH = 48;
+static constexpr uint16_t HEADER_SIDE_PADDING = 2;
+static constexpr uint16_t HEADER_NAME_WIDTH = UI_WIDTH / 2 - HEADER_SIDE_PADDING;
+static constexpr uint16_t HEADER_VALUE_WIDTH = 18;
+static constexpr uint16_t HEADER_INDICATOR_SIZE = 10;
 static constexpr unsigned long ATTRIBUTION_DURATION = 5000UL;
 static constexpr const char* LAYER_NAMES[] = {
     "Вода", "Річки", "Зелені зони", "Будівлі", "Дороги", "Залізниці", "Межі", "Населені пункти", "Номери будинків"};
@@ -105,9 +110,16 @@ void MapContext::pollGps()
     return;
   _gps_last_poll = millis();
   GpsFix fix;
-  if (!_gps_service.getFix(fix))
-    return;
-  if (!fix.valid || millis() - fix.updated_at > GPS_FIX_MAX_AGE)
+  const bool has_fix = _gps_service.getFix(fix);
+  const unsigned long now = millis();
+  _gps_active = has_fix && fix.activity_valid && now - fix.activity_updated_at <= GPS_ACTIVITY_MAX_AGE;
+  const bool valid_position = has_fix && fix.valid && now - fix.updated_at <= GPS_FIX_MAX_AGE;
+  _satellites_visible = _gps_active && valid_position && fix.satellites_valid &&
+                                now - fix.satellites_updated_at <= GPS_SATELLITES_MAX_AGE
+                            ? fix.satellites_visible
+                            : 0;
+  updateHeader();
+  if (!valid_position)
   {
     if (_gps_fix_active)
     {
@@ -146,23 +158,44 @@ void MapContext::showMap()
   layout->addWidget(_map_widget);
 
   _header = new Label(ID_HEADER);
-  _header->setWidth(UI_WIDTH - ZOOM_LABEL_WIDTH);
+  _header->setPos(HEADER_SIDE_PADDING, 0);
+  _header->setWidth(HEADER_NAME_WIDTH);
   _header->setHeight(HEADER_HEIGHT);
+  _header->setFont(font_6x12);
   _header->setBackColor(COLOR_MAIN_BACK);
   _header->setTextColor(COLOR_WHITE);
   _header->setGravity(IWidget::GRAVITY_CENTER);
-  _header->setHPadding(4);
+  _header->setAutoscroll(true);
   layout->addWidget(_header);
 
   _zoom_label = new Label(ID_ZOOM);
-  _zoom_label->setPos(UI_WIDTH - ZOOM_LABEL_WIDTH, 0);
-  _zoom_label->setWidth(ZOOM_LABEL_WIDTH);
+  _zoom_label->setPos(UI_WIDTH / 2 + 10, 0);
+  _zoom_label->setWidth(HEADER_VALUE_WIDTH);
   _zoom_label->setHeight(HEADER_HEIGHT);
+  _zoom_label->setFont(font_6x12);
   _zoom_label->setBackColor(COLOR_MAIN_BACK);
   _zoom_label->setTextColor(COLOR_WHITE);
   _zoom_label->setGravity(IWidget::GRAVITY_CENTER);
   _zoom_label->setAlign(IWidget::ALIGN_CENTER);
   layout->addWidget(_zoom_label);
+
+  _satellites_label = new Label(ID_SATELLITES);
+  _satellites_label->setPos(UI_WIDTH / 2 + 48, 0);
+  _satellites_label->setWidth(HEADER_VALUE_WIDTH);
+  _satellites_label->setHeight(HEADER_HEIGHT);
+  _satellites_label->setFont(font_6x12);
+  _satellites_label->setBackColor(COLOR_MAIN_BACK);
+  _satellites_label->setTextColor(COLOR_WHITE);
+  _satellites_label->setGravity(IWidget::GRAVITY_CENTER);
+  _satellites_label->setAlign(IWidget::ALIGN_CENTER);
+  layout->addWidget(_satellites_label);
+
+  _gps_indicator = new Label(ID_GPS_INDICATOR);
+  _gps_indicator->setPos(UI_WIDTH - HEADER_SIDE_PADDING - HEADER_INDICATOR_SIZE, (HEADER_HEIGHT - HEADER_INDICATOR_SIZE) / 2);
+  _gps_indicator->setWidth(HEADER_INDICATOR_SIZE);
+  _gps_indicator->setHeight(HEADER_INDICATOR_SIZE);
+  _gps_indicator->setCornerRadius(HEADER_INDICATOR_SIZE / 2);
+  layout->addWidget(_gps_indicator);
 
   _footer = new Label(ID_HINT);
   _footer->setPos(0, UI_HEIGHT - FOOTER_HEIGHT);
@@ -181,8 +214,15 @@ void MapContext::showMap()
 
 void MapContext::updateHeader()
 {
-  if (!_header || !_zoom_label || !_footer || _state_handler != &MapContext::handleMap)
+  if (_state_handler != &MapContext::handleMap || !_header || !_zoom_label || !_footer)
     return;
+  String satellites = "S";
+  satellites += String(_satellites_visible);
+  if (_satellites_label->getText() != satellites)
+    _satellites_label->setText(satellites);
+  const uint16_t gps_color = _gps_active ? COLOR_LIME : COLOR_RED;
+  if (_gps_indicator->getBackColor() != gps_color)
+    _gps_indicator->setBackColor(gps_color);
   const uint32_t revision = _controller.getRevision();
   const uint32_t map_revision = _generator.getRevision();
   if (_info_valid && _info_revision == revision && _info_map_revision == map_revision)
@@ -327,6 +367,8 @@ void MapContext::handleMenu()
         {
           _gps_enabled = false;
           _gps_fix_active = false;
+          _gps_active = false;
+          _satellites_visible = 0;
           _gps_service.end();
         }
         else if (_gps_service.begin())
@@ -894,6 +936,8 @@ void MapContext::handleCoordinateInput()
     }
     _gps_enabled = false;
     _gps_fix_active = false;
+    _gps_active = false;
+    _satellites_visible = 0;
     _gps_service.end();
     _controller.followPosition();
     showMap();

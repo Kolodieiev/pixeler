@@ -207,6 +207,24 @@ namespace pixeler
     }
     if (strlen(fields[0]) != 5)
       return;
+    _fix.activity_updated_at = millis();
+    _fix.activity_valid = true;
+    if (strcmp(fields[0] + 2, "GSV") == 0)
+    {
+      if (field_count < 4 || !fields[3][0])
+        return;
+      uint32_t count = 0;
+      for (const char* digit = fields[3]; *digit; ++digit)
+      {
+        if (*digit < '0' || *digit > '9' || count > 9)
+          return;
+        count = count * 10u + static_cast<uint32_t>(*digit - '0');
+      }
+      _fix.satellites_visible = static_cast<uint8_t>(count);
+      _fix.satellites_updated_at = millis();
+      _fix.satellites_valid = true;
+      return;
+    }
     const bool rmc = strcmp(fields[0] + 2, "RMC") == 0;
     const bool gga = strcmp(fields[0] + 2, "GGA") == 0;
     if ((!rmc && !gga) || field_count < 7)

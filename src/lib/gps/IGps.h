@@ -25,7 +25,12 @@ namespace pixeler
     float latitude{0.0f};
     float longitude{0.0f};
     uint32_t updated_at{0};
+    uint32_t activity_updated_at{0};
+    uint32_t satellites_updated_at{0};
     GpsDateTime date_time;
+    uint8_t satellites_visible{0};
+    bool activity_valid{false};
+    bool satellites_valid{false};
     bool valid{false};
   };
 
