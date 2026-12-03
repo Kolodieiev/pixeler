@@ -122,11 +122,9 @@ private:
     AUDIOLOG_FILE_NOT_FOUND = -2,
     AUDIOLOG_OUT_OF_MEMORY = -3,
     AUDIOLOG_FILE_READ_ERR = -4,
-    AUDIOLOG_M4A_ATOM_NOT_FOUND = -5,
-    AUDIOLOG_ERR_UNKNOWN = -127
+    AUDIOLOG_M4A_ATOM_NOT_FOUND = -5
   };
 
-  void UTF8toASCII(char* str);
   bool latinToUTF8(char* buff, size_t bufflen, bool UTF8check = true);
   void htmlToUTF8(char* str);
   void setDefaults();  // free buffers and set defaults
@@ -151,7 +149,7 @@ private:
   int findNextSync(uint8_t* data, size_t len);
   int sendBytes(uint8_t* data, size_t len);
   void setDecoderItems();
-  void computeAudioTime(uint16_t bytesDecoderIn, uint16_t bytesDecoderOut);
+  void computeAudioTime(uint16_t bytesDecoderIn);
   void printProcessLog(int r, const char* s = "");
   void printDecodeError(int r);
   size_t readAudioHeader(uint32_t bytes);
@@ -191,7 +189,6 @@ private:
   void seek_m4a_stsz();
   void seek_m4a_ilst();
   uint32_t m4a_correctResumeFilePos();
-  uint32_t ogg_correctResumeFilePos();
   int32_t flac_correctResumeFilePos();
   int32_t mp3_correctResumeFilePos();
   uint8_t determineOggCodec(uint8_t* data, uint16_t len);
@@ -513,18 +510,6 @@ private:
 private:
   enum : int
   {
-    APLL_AUTO = -1,
-    APLL_ENABLE = 1,
-    APLL_DISABLE = 0
-  };
-  enum : int
-  {
-    EXTERNAL_I2S = 0,
-    INTERNAL_DAC = 1,
-    INTERNAL_PDM = 2
-  };
-  enum : int
-  {
     FORMAT_NONE = 0,
     FORMAT_M3U = 1,
     FORMAT_PLS = 2,
@@ -538,8 +523,7 @@ private:
     AUDIO_DATA,
     AUDIO_LOCALFILE,
     AUDIO_PLAYLISTINIT,
-    AUDIO_PLAYLISTHEADER,
-    AUDIO_PLAYLISTDATA
+    AUDIO_PLAYLISTDATA = 6
   };
   enum : int
   {
@@ -561,11 +545,9 @@ private:
     M4A_FTYP = 1,
     M4A_CHK = 2,
     M4A_MOOV = 3,
-    M4A_FREE = 4,
     M4A_TRAK = 5,
     M4A_MDAT = 6,
     M4A_ILST = 7,
-    M4A_MP4A = 8,
     M4A_AMRDY = 99,
     M4A_OKAY = 100
   };
@@ -614,7 +596,6 @@ private:
   WiFiClient* _client = nullptr;
 
   SemaphoreHandle_t mutex_playAudioData{nullptr};
-  TaskHandle_t m_audioTaskHandle = nullptr;
 
   std::vector<char*> m_playlistContent;  // m3u8 playlist buffer
   std::vector<char*> m_playlistURL;      // m3u8 streamURLs buffer
@@ -624,8 +605,6 @@ private:
   const size_t m_frameSizeMP3 = 1600;
   const size_t m_frameSizeAAC = 1600;
   const size_t m_frameSizeFLAC = 4096 * 6;  // 24576
-  const size_t m_frameSizeOPUS = 1024;
-  const size_t m_frameSizeVORBIS = 4096 * 2;
   const size_t m_outbuffSize = 4096 * 2;
 
   size_t waw_header_size{0};
@@ -646,7 +625,6 @@ private:
   uint8_t http_headers_count{0};
 
   uint64_t audiotime_sumBytesIn = 0;
-  uint64_t audiotime_sumBytesOut = 0;
   uint32_t audiotime_sumBitRate = 0;
   uint32_t audiotime_counter = 0;
   uint32_t audiotime_timeStamp = 0;
@@ -672,7 +650,6 @@ private:
   size_t m4a_headerSize{0};
   size_t m4a_retvalue{0};
   size_t m4a_atomsize{0};
-  size_t m4a_audioDataPos{0};
 
   uint8_t no_host_cnt{0};
   unsigned long no_host_timer{0};
@@ -688,13 +665,11 @@ private:
 
   uint32_t loc_file_ctime{0};
   uint32_t loc_newFilePos{0};
-  uint32_t loc_byteCounter{0};
   bool loc_audioHeaderFound{false};
 
   uint32_t web_chunkSize{0};  // chunkcount read from stream
   bool web_f_skipCRLF{false};
 
-  size_t web_audioDataCount{0};         // counts the decoded audiodata only
   uint32_t web_byteCounter{0};          // count received data
   bool web_f_waitingForPayload{false};  // waiting for payload
 
@@ -734,12 +709,9 @@ private:
   char* m_lastHost = NULL;   // Store the last URL to a webstream
   char* m_lastM3U8host = NULL;
   char* m_playlistBuff = NULL;             // stores playlistdata
-  const uint16_t m_plsBuffEntryLen = 256;  // length of each entry in playlistBuff
-  int m_LFcount = 0;                       // Detection of end of header
   uint32_t m_sampleRate = 16000;
   uint32_t m_bitRate = 0;        // current bitrate given fom decoder
   uint32_t m_avr_bitrate = 0;    // average bitrate, median computed by VBR
-  int m_readbytes = 0;           // bytes read
   uint32_t m_metacount = 0;      // counts down bytes between metadata
   int m_controlCounter = 0;      // Status within readID3data() and readWaveHeader()
   int8_t m_balance = 0;          // -16 (mute left) ... +16 (mute right)
@@ -747,7 +719,6 @@ private:
   uint16_t m_vol_steps = 21;     // default
   double m_limit_left = 0;       // limiter 0 ... 1, left channel
   double m_limit_right = 0;      // limiter 0 ... 1, right channel
-  uint8_t m_timeoutCounter = 0;  // timeout counter
   uint8_t m_curve = 0;           // volume characteristic
   uint8_t m_bitsPerSample = 16;  // bitsPerSample
   uint8_t m_channels = 2;
@@ -757,18 +728,15 @@ private:
   uint8_t m_expectedCodec = CODEC_NONE;    // set in connecttohost (e.g. http://url.mp3 -> CODEC_MP3)
   uint8_t m_expectedPlsFmt = FORMAT_NONE;  // set in connecttohost (e.g. streaming01.m3u) -> FORMAT_M3U)
   uint8_t m_streamType = ST_NONE;
-  uint8_t m_ID3Size = 0;  // lengt of ID3frame - ID3header
   uint8_t m_vulvl = 0;    // average value of samples, left channel
   float lp_left = 0;
   float lp_right = 0;
   const float alpha_vu_filter = 0.03f;
-  uint8_t m_audioTaskCoreId = 0;
   uint8_t m_M4A_objectType = 0;   // set in read_M4A_Header
   uint8_t m_M4A_chConfig = 0;     // set in read_M4A_Header
   uint16_t m_M4A_sampleRate = 0;  // set in read_M4A_Header
   int16_t* m_outBuff = NULL;      // Interleaved L/R
   int16_t m_validSamples = {0};   // #144
-  int16_t m_curSample{0};
   uint16_t m_dataMode{0};          // Statemaschine
   int16_t m_decodeError = 0;       // Stores the return value of the decoder
   uint16_t m_streamTitleHash = 0;  // remember streamtitle, ignore multiple occurence in metadata
@@ -781,20 +749,16 @@ private:
   uint16_t m_flacMaxBlockSize = 0;          // can be read out in the FLAC file header
   uint32_t m_flacTotalSamplesInStream = 0;  // can be read out in the FLAC file header
   uint32_t m_metaint = 0;                   // Number of databytes between metadata
-  uint32_t m_chunkcount = 0;                // Counter for chunked transfer
   uint32_t m_t0 = 0;                        // store millis(), is needed for a small delay
   uint32_t m_contentlength = 0;             // Stores the length if the stream comes from fileserver
-  uint32_t m_bytesNotDecoded = 0;           // pictures or something else that comes with the stream
   int32_t m_resumeFilePos = -1;             // the return value from stopSong(), (-1) is idle
   int32_t m_fileStartPos = -1;              // may be set in connecttoFS()
-  uint16_t m_m3u8_targetDuration = 10;      //
   uint32_t m_stsz_numEntries = 0;           // num of entries inside stsz atom (uint32_t)
   uint32_t m_stsz_position = 0;             // pos of stsz atom within file
   uint32_t m_haveNewFilePos = 0;            // user changed the file position
   uint32_t m_sumBytesDecoded = 0;           // used for streaming
   uint32_t m_webFilePos = 0;                // same as _audio_file.position() for SD files
   bool m_f_metadata = false;                // assume stream without metadata
-  bool m_f_unsync = false;                  // set within ID3 tag but not used
   bool m_f_exthdr = false;                  // ID3 extended header
   bool m_f_ssl = false;
   bool m_f_running = false;
@@ -804,11 +768,9 @@ private:
   bool m_f_firstM3U8call = false;      // InitSequence for m3u8 parsing
   bool m_f_ID3v1TagFound = false;      // ID3v1 tag found
   bool m_f_chunked = false;            // Station provides chunked transfer
-  bool m_f_firstmetabyte = false;      // True if first metabyte (counter)
   bool m_f_playing = false;            // valid mp3 stream recognized
   bool m_f_ogg = false;                // OGG stream
   bool m_f_forceMono = false;          // if true stereo -> mono
-  bool m_f_rtsp = false;               // set if RTSP is used (m3u8 stream)
   bool m_f_m3u8data = false;           // used in processM3U8entries
   bool m_f_continue = false;           // next m3u8 chunk is available
   bool m_f_ts = true;                  // transport stream
@@ -820,16 +782,13 @@ private:
   bool m_f_eof = false;           // end of file
   bool m_f_lockInBuffer = false;  // lock inBuffer for manipulation
   bool m_f_audioTaskIsDecoding = false;
-  bool m_f_acceptRanges = false;
   bool m_f_reset_m3u8Codec = true;  // reset codec for m3u8 stream
   bool _need_calc_br = true;
   bool _is_stream_title_updated = false;
-  uint8_t m_f_channelEnabled = 3;  //
   uint32_t m_audioFileDuration = 0;
   float m_audioCurrentTime = 0;
   uint32_t m_audioDataStart = 0;  // in bytes
   size_t m_audioDataSize = 0;     //
-  size_t m_i2s_bytesWritten = 0;  // set in i2s_write() but not used
 
   MP3Decoder mp3_decoder;
   FlacDecoder flac_decoder;
