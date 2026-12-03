@@ -62,6 +62,13 @@ namespace pixeler
      */
     bool readData(void* out_buf, size_t data_size) const;
 
+    CoprocessorManager() = default;
+    CoprocessorManager(const CoprocessorManager&) = delete;
+    CoprocessorManager& operator=(const CoprocessorManager&) = delete;
+
+    CoprocessorManager(CoprocessorManager&&) = delete;
+    CoprocessorManager& operator=(CoprocessorManager&&) = delete;
+
   private:
     bool _is_connected = false;
   };
