@@ -106,6 +106,14 @@ namespace pixeler
       int32_t bottom;
     };
 
+    struct PolygonEdge
+    {
+      float x0;
+      float y0;
+      float x1;
+      float y1;
+    };
+
     void clearBuffers();
     void drawMarker();
     void drawMessage(const char* text);
@@ -128,6 +136,7 @@ namespace pixeler
     const uint8_t* _font{font_unifont};
     LabelRect* _labels{nullptr};
     float* _intersections{nullptr};
+    PolygonEdge* _polygon_edges{nullptr};
     uint32_t _drawn_revision{0};
     uint32_t _drawn_map_revision{0};
     MapGenerator::Result _last_result{MapGenerator::Result::OK};

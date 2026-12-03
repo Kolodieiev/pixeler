@@ -8,6 +8,7 @@
 
 static constexpr float TILE_PIXELS = 256.0f;
 static constexpr uint32_t MAX_INTERSECTIONS = 2048;
+static constexpr uint32_t MAX_POLYGON_EDGES = 8192;
 static constexpr uint8_t PASS_COUNT = 13;
 static constexpr uint16_t MAX_LABELS = 128;
 static constexpr uint32_t WORLD_PIXELS = 1u << 25;
@@ -27,6 +28,8 @@ namespace pixeler
 
   void MapWidget::clearBuffers()
   {
+    free(_polygon_edges);
+    _polygon_edges = nullptr;
     free(_labels);
     _labels = nullptr;
     free(_intersections);
@@ -171,6 +174,7 @@ namespace pixeler
       drawError(_last_result);
       return;
     }
+    _polygon_edges = static_cast<PolygonEdge*>(ps_malloc(MAX_POLYGON_EDGES * sizeof(PolygonEdge)));
     const int32_t tile_count = static_cast<int32_t>(1u << source_zoom);
     const float tile_size = TILE_PIXELS * static_cast<float>(1u << (zoom - source_zoom));
     const uint32_t source_tile_size = 1u << (25 - source_zoom);
@@ -627,6 +631,10 @@ namespace pixeler
     MapVectorTile::Geometry::Command bounds_command;
     int32_t bounds_x = 0, bounds_y = 0;
     float min_x = INFINITY, max_x = -INFINITY, min_y = INFINITY, max_y = -INFINITY;
+    float first_x = 0.0f, first_y = 0.0f, previous_x = 0.0f, previous_y = 0.0f;
+    bool active = false;
+    bool cache_edges = _polygon_edges != nullptr;
+    uint32_t edge_count = 0;
     MapVectorTile::Status bounds_status;
     unsigned long last_yield = millis();
     uint32_t geometry_steps = 0;
@@ -637,14 +645,40 @@ namespace pixeler
         delay(1);
         last_yield = millis();
       }
-      if (bounds_command == MapVectorTile::Geometry::Command::CLOSE_PATH)
-        continue;
-      const float px = tile_x + static_cast<float>(bounds_x) * scale;
-      const float py = tile_y + static_cast<float>(bounds_y) * scale;
-      min_x = fminf(min_x, px);
-      max_x = fmaxf(max_x, px);
-      min_y = fminf(min_y, py);
-      max_y = fmaxf(max_y, py);
+      float px = tile_x + static_cast<float>(bounds_x) * scale;
+      float py = tile_y + static_cast<float>(bounds_y) * scale;
+      if (bounds_command != MapVectorTile::Geometry::Command::CLOSE_PATH)
+      {
+        min_x = fminf(min_x, px);
+        max_x = fmaxf(max_x, px);
+        min_y = fminf(min_y, py);
+        max_y = fmaxf(max_y, py);
+      }
+      if (bounds_command == MapVectorTile::Geometry::Command::MOVE_TO)
+      {
+        first_x = px;
+        first_y = py;
+        active = true;
+      }
+      else if (active)
+      {
+        if (bounds_command == MapVectorTile::Geometry::Command::CLOSE_PATH)
+        {
+          px = first_x;
+          py = first_y;
+        }
+        if (cache_edges && previous_y != py)
+        {
+          if (edge_count == MAX_POLYGON_EDGES)
+            cache_edges = false;
+          else
+            _polygon_edges[edge_count++] = {previous_x, previous_y, px, py};
+        }
+        if (bounds_command == MapVectorTile::Geometry::Command::CLOSE_PATH)
+          active = false;
+      }
+      previous_x = px;
+      previous_y = py;
     }
     if (bounds_status == MapVectorTile::Status::INVALID)
     {
@@ -667,6 +701,50 @@ namespace pixeler
         row_right = right;
       if (row_left > row_right)
         continue;
+      if (cache_edges)
+      {
+        uint32_t count = 0;
+        const float scan = static_cast<float>(row) + 0.5f;
+        for (uint32_t edge_index = 0; edge_index < edge_count; ++edge_index)
+        {
+          const PolygonEdge& edge = _polygon_edges[edge_index];
+          if ((edge.y0 <= scan && edge.y1 > scan) || (edge.y1 <= scan && edge.y0 > scan))
+          {
+            if (count == MAX_INTERSECTIONS)
+            {
+              _last_result = MapGenerator::Result::TOO_LARGE;
+              break;
+            }
+            const float intersection = edge.x0 + (scan - edge.y0) * (edge.x1 - edge.x0) / (edge.y1 - edge.y0);
+            uint32_t index = count++;
+            while (index && intersections[index - 1] > intersection)
+            {
+              intersections[index] = intersections[index - 1];
+              --index;
+            }
+            intersections[index] = intersection;
+          }
+        }
+        if (_last_result != MapGenerator::Result::OK)
+          break;
+        for (uint32_t i = 0; i + 1 < count; i += 2)
+        {
+          const float clipped_left = fmaxf(static_cast<float>(row_left), intersections[i] - 0.5f);
+          const float clipped_right = fminf(static_cast<float>(row_right + 1), intersections[i + 1] - 0.5f);
+          if (clipped_right <= clipped_left)
+            continue;
+          const int32_t x0 = static_cast<int32_t>(ceilf(clipped_left));
+          const int32_t x1 = static_cast<int32_t>(ceilf(clipped_right));
+          if (x1 > x0)
+            _display.fillRect(x0, row, x1 - x0, 1, color);
+        }
+        if (millis() - last_yield >= YIELD_INTERVAL)
+        {
+          delay(1);
+          last_yield = millis();
+        }
+        continue;
+      }
       MapVectorTile::Geometry geometry(feature.geometry);
       MapVectorTile::Geometry::Command command;
       int32_t x = 0, y = 0;
