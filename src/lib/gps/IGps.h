@@ -27,10 +27,13 @@ namespace pixeler
     uint32_t updated_at{0};
     uint32_t activity_updated_at{0};
     uint32_t satellites_updated_at{0};
+    uint32_t satellites_used_updated_at{0};
     GpsDateTime date_time;
     uint8_t satellites_visible{0};
+    uint8_t satellites_used{0};
     bool activity_valid{false};
     bool satellites_valid{false};
+    bool satellites_used_valid{false};
     bool valid{false};
   };
 

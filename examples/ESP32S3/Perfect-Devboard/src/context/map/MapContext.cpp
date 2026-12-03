@@ -122,9 +122,9 @@ void MapContext::pollGps()
   const unsigned long now = millis();
   _gps_active = has_fix && fix.activity_valid && now - fix.activity_updated_at <= GPS_ACTIVITY_MAX_AGE;
   const bool valid_position = has_fix && fix.valid && now - fix.updated_at <= GPS_FIX_MAX_AGE;
-  _satellites_visible = _gps_active && valid_position && fix.satellites_valid &&
-                                now - fix.satellites_updated_at <= GPS_SATELLITES_MAX_AGE
-                            ? fix.satellites_visible
+  _satellites_used = _gps_active && valid_position && fix.satellites_used_valid &&
+                             now - fix.satellites_used_updated_at <= GPS_SATELLITES_MAX_AGE
+                            ? fix.satellites_used
                             : 0;
   updateHeader();
   if (!valid_position)
@@ -225,7 +225,7 @@ void MapContext::updateHeader()
   if (_state_handler != &MapContext::handleMap || !_header || !_zoom_label || !_footer)
     return;
   String satellites = "S";
-  satellites += String(_satellites_visible);
+  satellites += String(_satellites_used);
   if (_satellites_label->getText() != satellites)
     _satellites_label->setText(satellites);
   const uint16_t gps_color = _gps_active ? COLOR_LIME : COLOR_RED;
@@ -416,7 +416,7 @@ void MapContext::handleMenu()
           _gps_enabled = false;
           _gps_fix_active = false;
           _gps_active = false;
-          _satellites_visible = 0;
+          _satellites_used = 0;
           _gps_service.end();
           uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
           if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
@@ -999,7 +999,7 @@ void MapContext::handleCoordinateInput()
     _gps_enabled = false;
     _gps_fix_active = false;
     _gps_active = false;
-    _satellites_visible = 0;
+    _satellites_used = 0;
     _gps_service.end();
     uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
     if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))

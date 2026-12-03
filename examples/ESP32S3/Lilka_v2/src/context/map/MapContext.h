@@ -127,7 +127,7 @@ private:
   uint32_t _new_point_x{0};
   uint32_t _new_point_y{0};
   uint16_t _selected_point{0};
-  uint8_t _satellites_visible{0};
+  uint8_t _satellites_used{0};
   bool _gps_enabled{true};
   bool _gps_active{false};
   bool _editing_longitude{false};

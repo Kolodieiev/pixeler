@@ -227,6 +227,8 @@ namespace pixeler
     }
     const bool rmc = strcmp(fields[0] + 2, "RMC") == 0;
     const bool gga = strcmp(fields[0] + 2, "GGA") == 0;
+    if (gga)
+      _fix.satellites_used_valid = false;
     if ((!rmc && !gga) || field_count < 7)
       return;
     const bool valid = rmc ? strcmp(fields[2], "A") == 0 && (field_count <= 12 || strcmp(fields[12], "N") != 0) : fields[6][0] >= '1' && fields[6][0] <= '8' && fields[6][1] == '\0';
@@ -254,6 +256,26 @@ namespace pixeler
     _fix.longitude = longitude;
     _fix.updated_at = millis();
     _fix.valid = true;
+    if (gga && field_count > 7 && fields[7][0])
+    {
+      uint32_t count = 0;
+      bool valid_count = true;
+      for (const char* digit = fields[7]; *digit; ++digit)
+      {
+        if (*digit < '0' || *digit > '9' || count > 9)
+        {
+          valid_count = false;
+          break;
+        }
+        count = count * 10u + static_cast<uint32_t>(*digit - '0');
+      }
+      if (valid_count)
+      {
+        _fix.satellites_used = static_cast<uint8_t>(count);
+        _fix.satellites_used_updated_at = _fix.updated_at;
+        _fix.satellites_used_valid = true;
+      }
+    }
     if (rmc)
     {
       GpsDateTime date_time;
