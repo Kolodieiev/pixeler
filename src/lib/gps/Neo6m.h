@@ -26,6 +26,7 @@ namespace pixeler
   private:
     void parseSentence();
     bool parseCoordinate(const char* text, const char* hemisphere, bool latitude, float& result) const;
+    bool parseDateTime(const char* date, const char* time, GpsDateTime& result) const;
 
   private:
     HardwareSerial* _serial;

@@ -8,11 +8,24 @@
 
 namespace pixeler
 {
+  struct GpsDateTime
+  {
+    uint32_t updated_at{0};
+    uint16_t year{0};
+    uint8_t month{0};
+    uint8_t day{0};
+    uint8_t hour{0};
+    uint8_t minute{0};
+    uint8_t second{0};
+    bool valid{false};
+  };
+
   struct GpsFix
   {
     float latitude{0.0f};
     float longitude{0.0f};
     uint32_t updated_at{0};
+    GpsDateTime date_time;
     bool valid{false};
   };
 

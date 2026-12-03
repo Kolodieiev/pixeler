@@ -4,6 +4,7 @@
 
 static constexpr uint16_t MAX_BYTES_PER_POLL = 256;
 static constexpr size_t UART_RX_BUFFER_SIZE = 1024;
+static constexpr uint8_t DAYS_IN_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 
 namespace pixeler
 {
@@ -129,6 +130,44 @@ namespace pixeler
     return true;
   }
 
+  bool Neo6m::parseDateTime(const char* date, const char* time, GpsDateTime& result) const
+  {
+    if (strlen(date) != 6 || strlen(time) < 6)
+      return false;
+    for (uint8_t i = 0; i < 6; ++i)
+      if (date[i] < '0' || date[i] > '9' || time[i] < '0' || time[i] > '9')
+        return false;
+    if (time[6])
+    {
+      if (time[6] != '.' || !time[7])
+        return false;
+      for (const char* digit = time + 7; *digit; ++digit)
+        if (*digit < '0' || *digit > '9')
+          return false;
+    }
+    const uint8_t day = (date[0] - '0') * 10 + date[1] - '0';
+    const uint8_t month = (date[2] - '0') * 10 + date[3] - '0';
+    const uint16_t year = 2000u + (date[4] - '0') * 10u + date[5] - '0';
+    const uint8_t hour = (time[0] - '0') * 10 + time[1] - '0';
+    const uint8_t minute = (time[2] - '0') * 10 + time[3] - '0';
+    const uint8_t second = (time[4] - '0') * 10 + time[5] - '0';
+    if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59)
+      return false;
+    const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    const uint8_t max_day = DAYS_IN_MONTH[month - 1] + (month == 2 && leap ? 1 : 0);
+    if (day < 1 || day > max_day)
+      return false;
+    result.year = year;
+    result.month = month;
+    result.day = day;
+    result.hour = hour;
+    result.minute = minute;
+    result.second = second;
+    result.updated_at = millis();
+    result.valid = true;
+    return true;
+  }
+
   void Neo6m::parseSentence()
   {
     char* star = strchr(_sentence, '*');
@@ -176,6 +215,8 @@ namespace pixeler
     if (!valid)
     {
       _fix.valid = false;
+      if (rmc)
+        _fix.date_time.valid = false;
       _fix.updated_at = millis();
       return;
     }
@@ -186,6 +227,8 @@ namespace pixeler
         !parseCoordinate(fields[lon_index], fields[lon_index + 1], false, longitude))
     {
       _fix.valid = false;
+      if (rmc)
+        _fix.date_time.valid = false;
       _fix.updated_at = millis();
       return;
     }
@@ -193,5 +236,13 @@ namespace pixeler
     _fix.longitude = longitude;
     _fix.updated_at = millis();
     _fix.valid = true;
+    if (rmc)
+    {
+      GpsDateTime date_time;
+      if (field_count > 9 && parseDateTime(fields[9], fields[1], date_time))
+        _fix.date_time = date_time;
+      else
+        _fix.date_time.valid = false;
+    }
   }
 }  // namespace pixeler
