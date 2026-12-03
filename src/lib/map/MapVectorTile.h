@@ -27,6 +27,8 @@ namespace pixeler
     {
       Slice data;
       Slice name;
+      const Slice* value_index{nullptr};
+      size_t value_count{0};
       size_t keys_pos{0};
       size_t values_pos{0};
       uint32_t extent{4096};
@@ -98,6 +100,18 @@ namespace pixeler
      * @return Status Результат читання.
      */
     static Status nextFeature(const Layer& layer, size_t& cursor, Feature& feature);
+
+    /**
+     * @brief Створює необов'язковий індекс значень шару в буфері виклику.
+     * Якщо буфер замалий або індекс неможливо побудувати, використовується звичайний пошук.
+     * Буфер і дані тайла повинні залишатися дійсними під час використання шару;
+     * повторне використання буфера робить попередній індекс недійсним.
+     *
+     * @param[in,out] layer Шар тайла.
+     * @param buffer Буфер індексу.
+     * @param capacity Кількість елементів буфера.
+     */
+    static void indexValues(Layer& layer, Slice* buffer, size_t capacity);
 
     /**
      * @brief Знаходить рядковий атрибут об'єкта.

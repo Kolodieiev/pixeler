@@ -156,6 +156,7 @@ namespace pixeler
     float* _intersections{nullptr};
     PolygonEdge* _polygon_edges{nullptr};
     RoadClassCacheEntry* _road_classes{nullptr};
+    MapVectorTile::Slice* _value_index{nullptr};
     uint32_t _drawn_revision{0};
     uint32_t _drawn_map_revision{0};
     MapGenerator::Result _last_result{MapGenerator::Result::OK};

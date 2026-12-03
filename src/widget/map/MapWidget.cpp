@@ -10,6 +10,7 @@ static constexpr float TILE_PIXELS = 256.0f;
 static constexpr uint32_t MAX_INTERSECTIONS = 2048;
 static constexpr uint32_t MAX_POLYGON_EDGES = 8192;
 static constexpr uint32_t ROAD_CLASS_CACHE_SIZE = 8192;
+static constexpr uint32_t VALUE_INDEX_CAPACITY = 8192;
 static constexpr uint8_t PASS_COUNT = 13;
 static constexpr uint16_t MAX_LABELS = 128;
 static constexpr uint32_t WORLD_PIXELS = 1u << 25;
@@ -38,6 +39,8 @@ namespace pixeler
 
   void MapWidget::clearBuffers()
   {
+    free(_value_index);
+    _value_index = nullptr;
     free(_road_classes);
     _road_classes = nullptr;
     free(_polygon_edges);
@@ -200,6 +203,7 @@ namespace pixeler
     _road_classes = static_cast<RoadClassCacheEntry*>(ps_malloc(ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry)));
     if (_road_classes)
       memset(_road_classes, 0, ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry));
+    _value_index = static_cast<MapVectorTile::Slice*>(ps_malloc(VALUE_INDEX_CAPACITY * sizeof(MapVectorTile::Slice)));
     const int32_t tile_count = static_cast<int32_t>(1u << source_zoom);
     const float tile_size = TILE_PIXELS * static_cast<float>(1u << (zoom - source_zoom));
     const uint32_t source_tile_size = 1u << (25 - source_zoom);
@@ -256,7 +260,13 @@ namespace pixeler
             x += tile_count;
           const MapGenerator::Tile* tile = nullptr;
           const unsigned long load_started = micros();
-          const MapGenerator::Result result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
+          MapGenerator::Result result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
+          if (result == MapGenerator::Result::NO_MEMORY && _value_index)
+          {
+            free(_value_index);
+            _value_index = nullptr;
+            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
+          }
           load_time += micros() - load_started;
           if (result == MapGenerator::Result::NOT_FOUND)
             continue;
@@ -502,6 +512,8 @@ namespace pixeler
       }
       if (!selected)
         continue;
+      if (pass >= 10 && _value_index)
+        MapVectorTile::indexValues(layer, _value_index, VALUE_INDEX_CAPACITY);
       size_t feature_pos = 0;
       MapVectorTile::Feature feature;
       while ((status = MapVectorTile::nextFeature(layer, feature_pos, feature)) == MapVectorTile::Status::OK)

@@ -163,6 +163,30 @@ namespace pixeler
     return status;
   }
 
+  void MapVectorTile::indexValues(Layer& layer, Slice* buffer, size_t capacity)
+  {
+    layer.value_index = nullptr;
+    layer.value_count = 0;
+    if (!layer.has_values || !buffer || !capacity)
+      return;
+    size_t pos = layer.values_pos;
+    size_t count = 0;
+    Field item;
+    Status status;
+    while ((status = field(layer.data, pos, item)) == Status::OK)
+    {
+      if (item.id != 4)
+        continue;
+      if (item.wire != 2 || count == capacity)
+        return;
+      buffer[count++] = item.bytes;
+    }
+    if (status != Status::END)
+      return;
+    layer.value_index = buffer;
+    layer.value_count = count;
+  }
+
   MapVectorTile::Status MapVectorTile::attribute(const Layer& layer, const Feature& feature, const char* key, Slice& encoded_value)
   {
     encoded_value = {};
@@ -209,6 +233,13 @@ namespace pixeler
       return Status::END;
     if (!layer.has_values)
       return Status::INVALID;
+    if (layer.value_index)
+    {
+      if (value_index >= layer.value_count)
+        return Status::INVALID;
+      encoded_value = layer.value_index[static_cast<size_t>(value_index)];
+      return Status::OK;
+    }
     pos = layer.values_pos;
     uint64_t index = 0;
     while ((status = field(layer.data, pos, item)) == Status::OK)
