@@ -8,6 +8,8 @@
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
 
+#include <vector>
+
 #include "../IWidget.h"
 #include "lib/map/MapController.h"
 #include "lib/map/MapVectorTile.h"
@@ -17,6 +19,14 @@ namespace pixeler
   class MapWidget final : public IWidget
   {
   public:
+    struct Point
+    {
+      uint32_t x{0};
+      uint32_t y{0};
+      String name;
+      uint8_t id{0};
+    };
+
     /**
      * @brief Створює віджет із зовнішнім контролером мапи.
      * Контролер і його генератор повинні існувати довше за віджет та його копії.
@@ -96,6 +106,22 @@ namespace pixeler
     void setAttributionVisible(bool visible);
 
     /**
+     * @brief Встановлює зовнішній список власних точок у світових координатах Z17.
+     * Список має існувати довше за віджет і його клони. Після зміни списку
+     * повторно викличте цей метод для перемальовування.
+     *
+     * @param points Список або nullptr для вимкнення відображення.
+     */
+    void setPoints(const std::vector<Point>* points);
+
+    /**
+     * @brief Вмикає або вимикає хрестик у центрі viewport.
+     *
+     * @param visible Стан відображення.
+     */
+    void setCenterCrosshairVisible(bool visible);
+
+    /**
      * @brief Повертає результат останнього перемальовування.
      *
      * @return MapGenerator::Result
@@ -155,6 +181,9 @@ namespace pixeler
 
     void clearBuffers();
     void drawMarker();
+    void drawPoints();
+    void drawCenterCrosshair();
+    bool pointToScreen(const Point& point, int32_t& x, int32_t& y) const;
     void drawMessage(const char* text);
     void drawError(MapGenerator::Result result);
     void drawAttribution();
@@ -194,6 +223,7 @@ namespace pixeler
 
   private:
     MapController* _controller;
+    const std::vector<Point>* _points{nullptr};
     const uint8_t* _font{font_unifont};
     const uint8_t* _detail_font{nullptr};
     LabelRect* _labels{nullptr};
@@ -211,6 +241,7 @@ namespace pixeler
     uint8_t _text_size{1};
     bool _has_drawn{false};
     bool _show_attribution{true};
+    bool _show_center_crosshair{false};
   };
 }  // namespace pixeler
 

@@ -76,6 +76,16 @@ namespace pixeler
     void pan(int32_t dx, int32_t dy);
 
     /**
+     * @brief Встановлює центр viewport у світових координатах Z17 та вмикає режим BROWSE.
+     * Позиція GPS-маркера не змінюється.
+     *
+     * @param x Світова координата X.
+     * @param y Світова координата Y.
+     * @return true Якщо координати допустимі.
+     */
+    bool setViewportCenter(uint32_t x, uint32_t y);
+
+    /**
      * @brief Повертає viewport до позиції та вмикає режим FOLLOW.
      *
      * @return true Якщо позицію встановлено. false - інакше.

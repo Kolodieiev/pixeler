@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 
 #include "../WidgetCreator.h"
 #include "context/menu/MenuContext.h"
@@ -12,6 +13,12 @@
 static constexpr char MAP_DIRECTORY[] = "/map";
 static constexpr char MAP_SETTINGS_DIR[] = "map";
 static constexpr char SUMMER_TIME_SETTING[] = "summer_time";
+static constexpr char CROSSHAIR_SETTING[] = "crosshair";
+static constexpr char POINTS_SETTINGS_DIR[] = "map/points";
+static constexpr uint8_t MAX_POINTS = 64;
+static constexpr uint8_t MAX_POINT_NAME_LENGTH = 24;
+static constexpr size_t MAX_POINT_FILE_SIZE = 64;
+static constexpr uint32_t MAP_WORLD_SIZE = 1u << 25;
 static constexpr uint8_t DAYS_IN_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 static constexpr uint8_t UTC_OFFSET_HOURS = 2;
 static constexpr float INITIAL_LATITUDE = 50.25465f;
@@ -52,6 +59,10 @@ MapContext::MapContext()
     return;
   }
   _summer_time = SettingsManager::get(SUMMER_TIME_SETTING, MAP_SETTINGS_DIR) == "1";
+  _crosshair_visible = SettingsManager::get(CROSSHAIR_SETTING, MAP_SETTINGS_DIR) != "0";
+  _points_available = loadPoints();
+  if (!_points_available)
+    showToast("Не вдалося завантажити точки");
   if (!_gps_service.begin())
   {
     _gps_enabled = false;
@@ -122,6 +133,8 @@ void MapContext::showMap()
   _map_widget->setHeight(UI_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT);
   _map_widget->setDetailFont(font_6x12);
   _map_widget->setAttributionVisible(false);
+  _map_widget->setPoints(&_points);
+  _map_widget->setCenterCrosshairVisible(_crosshair_visible);
   layout->addWidget(_map_widget);
 
   _header = new Label(ID_HEADER);
@@ -256,6 +269,9 @@ void MapContext::showMenu()
   addMenuItem(menu, ITEM_LAYERS, "Шари мапи");
   addMenuItem(menu, ITEM_GPS, _gps_enabled ? "GPS: увімкнено" : "GPS: вимкнено");
   addMenuItem(menu, ITEM_TIME, "Дата і час");
+  addMenuItem(menu, ITEM_ADD_POINT, "Додати точку");
+  addMenuItem(menu, ITEM_POINTS, "Мої точки");
+  addMenuItem(menu, ITEM_CROSSHAIR, _crosshair_visible ? "Хрестик: увімкнено" : "Хрестик: вимкнено");
   addMenuItem(menu, ITEM_ABOUT, "Про мапу");
   addMenuItem(menu, ITEM_BACK, "Назад до мапи");
   _state_handler = &MapContext::handleMenu;
@@ -315,6 +331,38 @@ void MapContext::handleMenu()
       case ITEM_TIME:
         showTime();
         break;
+      case ITEM_ADD_POINT:
+        if (!_points_available)
+          showToast("Точки недоступні");
+        else if (_points.size() >= MAX_POINTS)
+          showToast("Досягнуто ліміт точок");
+        else
+        {
+          _new_point_x = _controller.getCenterX();
+          _new_point_y = _controller.getCenterY();
+          showPointInput();
+        }
+        break;
+      case ITEM_POINTS:
+        if (!_points_available)
+          showToast("Точки недоступні");
+        else if (_points.empty())
+          showToast("Немає збережених точок");
+        else
+          showPoints();
+        break;
+      case ITEM_CROSSHAIR:
+      {
+        const uint16_t focus = _menu->getCurrFocusPos();
+        const bool next = !_crosshair_visible;
+        if (SettingsManager::set(CROSSHAIR_SETTING, next ? "1" : "0", MAP_SETTINGS_DIR))
+          _crosshair_visible = next;
+        else
+          showToast("Не вдалося зберегти налаштування");
+        showMenu();
+        _menu->setCurrFocusPos(focus);
+        break;
+      }
       case ITEM_ABOUT:
         showAbout(false);
         break;
@@ -445,6 +493,308 @@ void MapContext::handleLayers()
       showLayers();
       _menu->setCurrFocusPos(focus);
     }
+  }
+}
+
+String MapContext::pointFilename(uint8_t id) const
+{
+  String filename = "point_";
+  filename += String(id);
+  filename += ".txt";
+  return filename;
+}
+
+bool MapContext::loadPoints()
+{
+  const String directory = SettingsManager::getSettingsDirPath(POINTS_SETTINGS_DIR);
+  if (directory.isEmpty())
+    return false;
+  bool invalid_point = false;
+  for (uint8_t id = 0; id < MAX_POINTS; ++id)
+  {
+    String path = directory;
+    path += "/";
+    path += pointFilename(id);
+    if (!_fs.fileExistSilently(path.c_str()))
+      continue;
+    const size_t size = _fs.getFileSize(path.c_str());
+    if (!size || size > MAX_POINT_FILE_SIZE)
+    {
+      invalid_point = true;
+      continue;
+    }
+    const String contents = _fs.readFileToStr(path);
+    if (contents.length() != size || !contents.endsWith("\n"))
+    {
+      invalid_point = true;
+      continue;
+    }
+    const char* data = contents.c_str();
+    if (*data < '0' || *data > '9')
+    {
+      invalid_point = true;
+      continue;
+    }
+    char* end = nullptr;
+    const unsigned long x = strtoul(data, &end, 10);
+    if (*end != ',' || x >= MAP_WORLD_SIZE || end[1] < '0' || end[1] > '9')
+    {
+      invalid_point = true;
+      continue;
+    }
+    data = end + 1;
+    const unsigned long y = strtoul(data, &end, 10);
+    if (*end != ',' || y >= MAP_WORLD_SIZE)
+    {
+      invalid_point = true;
+      continue;
+    }
+    const char* name = end + 1;
+    const size_t name_length = strlen(name);
+    if (name_length < 2 || name_length > MAX_POINT_NAME_LENGTH + 1 || name[name_length - 1] != '\n')
+    {
+      invalid_point = true;
+      continue;
+    }
+    bool valid_name = true;
+    for (size_t i = 0; i + 1 < name_length; ++i)
+      if (!((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= '0' && name[i] <= '9') ||
+            name[i] == '.' || name[i] == '_' || name[i] == '-'))
+      {
+        valid_name = false;
+        break;
+      }
+    if (!valid_name)
+    {
+      invalid_point = true;
+      continue;
+    }
+    MapWidget::Point point;
+    point.x = static_cast<uint32_t>(x);
+    point.y = static_cast<uint32_t>(y);
+    point.name = contents.substring(static_cast<unsigned int>(name - contents.c_str()), contents.length() - 1);
+    point.id = id;
+    _points.push_back(point);
+  }
+  if (invalid_point)
+  {
+    log_e("Деякі файли точок мапи не вдалося прочитати");
+    showToast("Деякі точки не прочитано");
+  }
+  return true;
+}
+
+void MapContext::showPointInput()
+{
+  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+  setLayout(layout);
+  _map_widget = nullptr;
+  _header = nullptr;
+  _zoom_label = nullptr;
+  _footer = nullptr;
+  _menu = nullptr;
+
+  Label* title = new Label(ID_HEADER);
+  title->setWidth(UI_WIDTH);
+  title->setHeight(HEADER_HEIGHT);
+  title->setText("Назва точки (латиниця)");
+  title->setTextColor(COLOR_WHITE);
+  title->setBackColor(COLOR_MAIN_BACK);
+  layout->addWidget(title);
+
+  _input_box = new TextBox(ID_INPUT);
+  _input_box->setPos(4, HEADER_HEIGHT);
+  _input_box->setWidth(UI_WIDTH - 8);
+  _input_box->setHeight(32);
+  _input_box->setBackColor(COLOR_WHITE);
+  _input_box->setTextColor(COLOR_BLACK);
+  _input_box->setHint("Наприклад: home");
+  layout->addWidget(_input_box);
+
+  _keyboard = WidgetCreator::getStandardEnKeyboard(ID_KEYBOARD);
+  _keyboard->setPos(0, HEADER_HEIGHT + 34);
+  layout->addWidget(_keyboard);
+
+  Label* hint = new Label(ID_HINT);
+  hint->setPos(0, UI_HEIGHT - FOOTER_HEIGHT);
+  hint->setWidth(UI_WIDTH);
+  hint->setHeight(FOOTER_HEIGHT);
+  hint->setBackColor(COLOR_MAIN_BACK);
+  hint->setTextColor(COLOR_WHITE);
+  hint->setText("OK: символ, утримати OK: зберегти; BACK: стерти/вихід");
+  hint->setAutoscroll(true);
+  layout->addWidget(hint);
+  _state_handler = &MapContext::handlePointInput;
+}
+
+void MapContext::handlePointInput()
+{
+  if (_input.isPressed(BtnID::BTN_BACK))
+    showMenu();
+  else if (_input.isPressed(BtnID::BTN_OK))
+  {
+    const String name = _input_box->getText();
+    if (name.isEmpty())
+    {
+      showToast("Введіть назву точки");
+      return;
+    }
+    const String directory = SettingsManager::getSettingsDirPath(POINTS_SETTINGS_DIR);
+    if (directory.isEmpty())
+    {
+      showToast("Не вдалося зберегти точку");
+      return;
+    }
+    uint8_t id = 0;
+    for (; id < MAX_POINTS; ++id)
+    {
+      String path = directory;
+      path += "/";
+      path += pointFilename(id);
+      if (!_fs.existsSilently(path.c_str()))
+        break;
+    }
+    if (id == MAX_POINTS)
+    {
+      showToast("Досягнуто ліміт точок");
+      return;
+    }
+    String data = String(_new_point_x);
+    const String y = String(_new_point_y);
+    if (data.isEmpty() || y.isEmpty() || !data.concat(',') || !data.concat(y) || !data.concat(',') ||
+        !data.concat(name) || !data.concat('\n') ||
+        !SettingsManager::set(pointFilename(id), data, POINTS_SETTINGS_DIR))
+    {
+      showToast("Не вдалося зберегти точку");
+      return;
+    }
+    MapWidget::Point point;
+    point.x = _new_point_x;
+    point.y = _new_point_y;
+    point.name = name;
+    point.id = id;
+    _points.push_back(point);
+    showMap();
+    showToast("Точку збережено");
+  }
+  else if (_input.isHolded(BtnID::BTN_UP))
+    _keyboard->focusUp();
+  else if (_input.isHolded(BtnID::BTN_DOWN))
+    _keyboard->focusDown();
+  else if (_input.isHolded(BtnID::BTN_LEFT))
+    _keyboard->focusLeft();
+  else if (_input.isHolded(BtnID::BTN_RIGHT))
+    _keyboard->focusRight();
+  else if (_input.isReleased(BtnID::BTN_BACK))
+    _input_box->removeLastChar();
+  else if (_input.isReleased(BtnID::BTN_OK))
+  {
+    const String value = _keyboard->getCurrBtnTxt();
+    if (_input_box->getText().length() < MAX_POINT_NAME_LENGTH && value.length() == 1 &&
+        ((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= '0' && value[0] <= '9') ||
+         value[0] == '.' || value[0] == '_' || value[0] == '-'))
+      _input_box->addChars(value.c_str());
+  }
+}
+
+void MapContext::showPoints()
+{
+  FixedMenu* menu = createMenu();
+  for (size_t i = 0; i < _points.size(); ++i)
+    addMenuItem(menu, static_cast<uint16_t>(i + 1), _points[i].name);
+  _state_handler = &MapContext::handlePoints;
+}
+
+void MapContext::handlePoints()
+{
+  if (_input.isHolded(BtnID::BTN_UP))
+    _menu->focusUp();
+  else if (_input.isHolded(BtnID::BTN_DOWN))
+    _menu->focusDown();
+  else if (_input.isReleased(BtnID::BTN_BACK))
+    showMenu();
+  else if (_input.isReleased(BtnID::BTN_OK))
+  {
+    const uint16_t id = _menu->getCurrItemID();
+    if (id > 0 && id <= _points.size())
+    {
+      _selected_point = id - 1;
+      showPointActions();
+    }
+  }
+}
+
+void MapContext::showPointActions()
+{
+  FixedMenu* menu = createMenu();
+  addMenuItem(menu, 1, "Перейти до точки");
+  addMenuItem(menu, 2, "Видалити точку");
+  addMenuItem(menu, 3, "Назад");
+  _state_handler = &MapContext::handlePointActions;
+}
+
+void MapContext::handlePointActions()
+{
+  if (_input.isHolded(BtnID::BTN_UP))
+    _menu->focusUp();
+  else if (_input.isHolded(BtnID::BTN_DOWN))
+    _menu->focusDown();
+  else if (_input.isReleased(BtnID::BTN_BACK))
+    showPoints();
+  else if (_input.isReleased(BtnID::BTN_OK))
+  {
+    const uint16_t id = _menu->getCurrItemID();
+    if (id == 1)
+    {
+      const MapWidget::Point& point = _points[_selected_point];
+      if (!_controller.setViewportCenter(point.x, point.y))
+        showToast("Не вдалося перейти до точки");
+      showMap();
+    }
+    else if (id == 2)
+      showPointDeleteConfirmation();
+    else if (id == 3)
+      showPoints();
+  }
+}
+
+void MapContext::showPointDeleteConfirmation()
+{
+  FixedMenu* menu = createMenu();
+  String text = "Видалити: ";
+  text += _points[_selected_point].name;
+  addMenuItem(menu, 1, text);
+  addMenuItem(menu, 2, "Скасувати");
+  menu->setCurrFocusPos(1);
+  _state_handler = &MapContext::handlePointDeleteConfirmation;
+}
+
+void MapContext::handlePointDeleteConfirmation()
+{
+  if (_input.isHolded(BtnID::BTN_UP))
+    _menu->focusUp();
+  else if (_input.isHolded(BtnID::BTN_DOWN))
+    _menu->focusDown();
+  else if (_input.isReleased(BtnID::BTN_BACK))
+    showPointActions();
+  else if (_input.isReleased(BtnID::BTN_OK))
+  {
+    if (_menu->getCurrItemID() == 1)
+    {
+      if (!SettingsManager::remove(pointFilename(_points[_selected_point].id), POINTS_SETTINGS_DIR))
+      {
+        showToast("Не вдалося видалити точку");
+        return;
+      }
+      _points.erase(_points.begin() + _selected_point);
+      if (_points.empty())
+        showMenu();
+      else
+        showPoints();
+      showToast("Точку видалено");
+    }
+    else
+      showPointActions();
   }
 }
 

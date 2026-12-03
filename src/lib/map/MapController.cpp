@@ -85,6 +85,20 @@ namespace pixeler
     ++_revision;
   }
 
+  bool MapController::setViewportCenter(uint32_t x, uint32_t y)
+  {
+    if (!_has_position || x >= WORLD_PIXELS || y >= WORLD_PIXELS)
+      return false;
+    if (_center_x != x || _center_y != y || _mode != Mode::BROWSE)
+    {
+      _center_x = x;
+      _center_y = y;
+      _mode = Mode::BROWSE;
+      ++_revision;
+    }
+    return true;
+  }
+
   bool MapController::followPosition()
   {
     if (!_has_position)

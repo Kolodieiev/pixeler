@@ -64,11 +64,13 @@ namespace pixeler
     IWidget::copyTo(widget);
     MapWidget* clone = static_cast<MapWidget*>(widget);
     clone->_controller = _controller;
+    clone->_points = _points;
     clone->_font = _font;
     clone->_detail_font = _detail_font;
     clone->_marker_radius = _marker_radius;
     clone->_text_size = _text_size;
     clone->_show_attribution = _show_attribution;
+    clone->_show_center_crosshair = _show_center_crosshair;
     clone->_has_drawn = false;
     clone->_last_result = MapGenerator::Result::OK;
   }
@@ -115,6 +117,20 @@ namespace pixeler
     if (_show_attribution == visible)
       return;
     _show_attribution = visible;
+    _is_changed = true;
+  }
+
+  void MapWidget::setPoints(const std::vector<Point>* points)
+  {
+    _points = points;
+    _is_changed = true;
+  }
+
+  void MapWidget::setCenterCrosshairVisible(bool visible)
+  {
+    if (_show_center_crosshair == visible)
+      return;
+    _show_center_crosshair = visible;
     _is_changed = true;
   }
 
@@ -345,11 +361,14 @@ namespace pixeler
         }
       }
     }
-    drawMarker();
     if (coverage == MapController::Coverage::OUTSIDE_BOUNDS)
       drawMessage("Мапа для цих координат відсутня");
     else if (coverage == MapController::Coverage::TILE_MISSING)
       drawMessage("Тайл для цих координат відсутній");
+    drawMarker();
+    drawPoints();
+    if (_show_center_crosshair)
+      drawCenterCrosshair();
     if (_show_attribution)
       drawAttribution();
     if (_has_border)
@@ -360,6 +379,146 @@ namespace pixeler
         _display.drawRect(getXPos(), getYPos(), _width, _height, _border_color);
     }
     clearBuffers();
+  }
+
+  bool MapWidget::pointToScreen(const Point& point, int32_t& x, int32_t& y) const
+  {
+    if (point.x >= WORLD_PIXELS || point.y >= WORLD_PIXELS)
+      return false;
+    int32_t dx = static_cast<int32_t>(point.x) - static_cast<int32_t>(_controller->getCenterX());
+    const int32_t dy = static_cast<int32_t>(point.y) - static_cast<int32_t>(_controller->getCenterY());
+    const int32_t half_world = static_cast<int32_t>(WORLD_PIXELS / 2u);
+    if (dx > half_world)
+      dx -= static_cast<int32_t>(WORLD_PIXELS);
+    else if (dx < -half_world)
+      dx += static_cast<int32_t>(WORLD_PIXELS);
+    const float scale = static_cast<float>(1u << (17 - _controller->getZoom()));
+    const float px = getXPos() + static_cast<float>(_width) * 0.5f + static_cast<float>(dx) / scale;
+    const float py = getYPos() + static_cast<float>(_height) * 0.5f + static_cast<float>(dy) / scale;
+    if (px < getXPos() || px >= getXPos() + _width || py < getYPos() || py >= getYPos() + _height)
+      return false;
+    x = static_cast<int32_t>(floorf(px));
+    y = static_cast<int32_t>(floorf(py));
+    int32_t left = 0, right = 0;
+    return getRowBounds(y, left, right) && x >= left && x <= right;
+  }
+
+  void MapWidget::drawPoints()
+  {
+    if (!_points || _points->empty())
+      return;
+    _label_count = 0;
+    _display.setFont(font_6x13B);
+    _display.setTextSize(1);
+    _display.setTextColor(COLOR_BLACK);
+    for (const Point& point : *_points)
+    {
+      int32_t x = 0, y = 0;
+      if (!pointToScreen(point, x, y) || point.name.isEmpty() || _label_count >= MAX_LABELS)
+        continue;
+      int16_t text_x = 0, text_y = 0;
+      uint16_t text_width = 0, text_height = 0;
+      _display.calcTextBounds(point.name.c_str(), 0, 0, text_x, text_y, text_width, text_height);
+      if (!text_width || !text_height)
+        continue;
+      const int32_t width = static_cast<int32_t>(text_width) + 2;
+      const int32_t height = static_cast<int32_t>(text_height) + 3;
+      for (uint8_t position = 0; position < 4; ++position)
+      {
+        const int32_t left = position == 0 ? x + 5 : position == 1 ? x - width - 5 : x - width / 2;
+        const int32_t top = position < 2 ? y - height / 2 : position == 2 ? y - height - 5 : y + 5;
+        const int32_t right = left + width;
+        const int32_t bottom = top + height;
+        if (left < getXPos() || top < getYPos() || right > getXPos() + _width || bottom > getYPos() + _height)
+          continue;
+        int32_t top_left = 0, top_right = 0, bottom_left = 0, bottom_right = 0;
+        if (!getRowBounds(top, top_left, top_right) || !getRowBounds(bottom - 1, bottom_left, bottom_right) ||
+            left < top_left || left < bottom_left || right - 1 > top_right || right - 1 > bottom_right)
+          continue;
+        bool overlaps = false;
+        for (uint16_t i = 0; i < _label_count; ++i)
+        {
+          const LabelRect& label = _labels[i];
+          if (left < label.right && right > label.left && top < label.bottom && bottom > label.top)
+          {
+            overlaps = true;
+            break;
+          }
+        }
+        if (!overlaps)
+        {
+          for (const Point& other : *_points)
+          {
+            if (&other == &point)
+              continue;
+            int32_t other_x = 0, other_y = 0;
+            if (pointToScreen(other, other_x, other_y) && left < other_x + 4 && right > other_x - 3 &&
+                top < other_y + 4 && bottom > other_y - 3)
+            {
+              overlaps = true;
+              break;
+            }
+          }
+        }
+        if (overlaps)
+          continue;
+        _labels[_label_count++] = {left, top, right, bottom};
+        _display.fillRect(left, top, width, height, COLOR_WHITE);
+        _display.setTextBound(getXPos(), getYPos(), _width, _height);
+        _display.setCursor(static_cast<int16_t>(left + 1 - text_x), static_cast<int16_t>(top + 1 - text_y));
+        _display.print(point.name.c_str());
+        _display.resetTextBound();
+        _display.drawLine(left + 1, bottom - 2, right - 2, bottom - 2, COLOR_BLACK);
+        break;
+      }
+    }
+    for (const Point& point : *_points)
+    {
+      int32_t x = 0, y = 0;
+      if (!pointToScreen(point, x, y))
+        continue;
+      for (int32_t row = -3; row <= 3; ++row)
+      {
+        int32_t left = 0, right = 0;
+        if (!getRowBounds(y + row, left, right))
+          continue;
+        const int32_t x0 = x - 3 < left ? left : x - 3;
+        const int32_t x1 = x + 3 > right ? right : x + 3;
+        if (x0 <= x1)
+          _display.fillRect(x0, y + row, x1 - x0 + 1, 1, COLOR_WHITE);
+        if (row >= -2 && row <= 2)
+        {
+          const int32_t inner_x0 = x - 2 < left ? left : x - 2;
+          const int32_t inner_x1 = x + 2 > right ? right : x + 2;
+          if (inner_x0 <= inner_x1)
+            _display.fillRect(inner_x0, y + row, inner_x1 - inner_x0 + 1, 1, COLOR_RED);
+        }
+      }
+    }
+  }
+
+  void MapWidget::drawCenterCrosshair()
+  {
+    const int32_t center_x = getXPos() + _width / 2;
+    const int32_t center_y = getYPos() + _height / 2;
+    const int32_t left = getXPos();
+    const int32_t top = getYPos();
+    const int32_t right = left + _width - 1;
+    const int32_t bottom = top + _height - 1;
+    const int32_t x0 = center_x - 5 < left ? left : center_x - 5;
+    const int32_t x1 = center_x + 5 > right ? right : center_x + 5;
+    const int32_t y0 = center_y - 5 < top ? top : center_y - 5;
+    const int32_t y1 = center_y + 5 > bottom ? bottom : center_y + 5;
+    if (center_y > top)
+      drawClippedLine(x0, center_y - 1, x1, center_y - 1, COLOR_WHITE);
+    if (center_y < bottom)
+      drawClippedLine(x0, center_y + 1, x1, center_y + 1, COLOR_WHITE);
+    if (center_x > left)
+      drawClippedLine(center_x - 1, y0, center_x - 1, y1, COLOR_WHITE);
+    if (center_x < right)
+      drawClippedLine(center_x + 1, y0, center_x + 1, y1, COLOR_WHITE);
+    drawClippedLine(x0, center_y, x1, center_y, COLOR_BLACK);
+    drawClippedLine(center_x, y0, center_x, y1, COLOR_BLACK);
   }
 
   void MapWidget::drawMarker()

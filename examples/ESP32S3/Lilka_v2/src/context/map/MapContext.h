@@ -55,6 +55,9 @@ private:
     ITEM_LAYERS,
     ITEM_GPS,
     ITEM_TIME,
+    ITEM_ADD_POINT,
+    ITEM_POINTS,
+    ITEM_CROSSHAIR,
     ITEM_ABOUT,
     ITEM_BACK
   };
@@ -77,6 +80,16 @@ private:
   void showTime();
   void handleTime();
   void updateTime();
+  bool loadPoints();
+  String pointFilename(uint8_t id) const;
+  void showPointInput();
+  void handlePointInput();
+  void showPoints();
+  void handlePoints();
+  void showPointActions();
+  void handlePointActions();
+  void showPointDeleteConfirmation();
+  void handlePointDeleteConfirmation();
   void pollGps();
   bool openMap(const char* name);
   bool parseCoordinate(const String& text, float& result) const;
@@ -89,6 +102,7 @@ private:
   pixeler::MapGenerator _generator;
   pixeler::MapController _controller{_generator};
   std::vector<pixeler::FileInfo> _maps;
+  std::vector<pixeler::MapWidget::Point> _points;
   String _map_path;
   String _latitude_input;
   StateHandler _state_handler{nullptr};
@@ -106,10 +120,15 @@ private:
   unsigned long _about_started{0};
   uint32_t _info_revision{0};
   uint32_t _info_map_revision{0};
+  uint32_t _new_point_x{0};
+  uint32_t _new_point_y{0};
+  uint16_t _selected_point{0};
   bool _gps_enabled{true};
   bool _editing_longitude{false};
   bool _gps_fix_active{false};
   bool _summer_time{false};
+  bool _crosshair_visible{true};
+  bool _points_available{false};
   bool _initial_zoom_set{false};
   bool _info_valid{false};
   bool _attribution_shown{false};
