@@ -56,7 +56,11 @@ MapContext::MapContext()
   setCpuFrequency(FREQ_MAX);
 
   uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_MIC_PWR};
-  _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data));
+  if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
+  {
+    _gps_enabled = false;
+    showToast("Не вдалося увімкнути живлення GPS");
+  }
 
   if (!_controller.setPosition(INITIAL_LATITUDE, INITIAL_LONGITUDE))
   {
@@ -73,9 +77,12 @@ MapContext::MapContext()
   _points_available = loadPoints();
   if (!_points_available)
     showToast("Не вдалося завантажити точки");
-  if (!_gps_service.begin())
+  if (_gps_enabled && !_gps_service.begin())
   {
     _gps_enabled = false;
+    ccpu_cmd_data[0] = CCPU_CMD_PIN_OFF;
+    if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
+      log_e("Не вдалося вимкнути живлення GPS");
     log_e("Не вдалося запустити GPS");
     showToast("GPS недоступний");
   }
@@ -89,7 +96,8 @@ MapContext::~MapContext()
   _generator.close();
 
   uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
-  _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data));
+  if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
+    log_e("Не вдалося вимкнути живлення GPS");
 }
 
 bool MapContext::loop()
@@ -257,6 +265,13 @@ void MapContext::updateHeader()
 
 void MapContext::handleMap()
 {
+  if (_input.isPressed(BtnID::BTN_OK))
+  {
+    changeBackLight();
+    return;
+  }
+  if (_backlight_off)
+    return;
   if (_input.isHolded(BtnID::BTN_UP))
     _controller.pan(0, PAN_STEP);
   else if (_input.isHolded(BtnID::BTN_DOWN))
@@ -276,6 +291,39 @@ void MapContext::handleMap()
     return;
   }
   updateHeader();
+}
+
+void MapContext::changeBackLight()
+{
+  if (_backlight_off)
+  {
+    uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_DISPLAY_PWR};
+    if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+    {
+      log_e("Не вдалося увімкнути живлення дисплея");
+      return;
+    }
+    _gui_enabled = true;
+    getLayout()->drawForced();
+    _display.setBrightness(_brightness);
+    _backlight_off = false;
+  }
+  else
+  {
+    _brightness = _display.getBrightness();
+    _display.setBrightness(0);
+    _display.__flush();
+    uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_DISPLAY_PWR};
+    if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+    {
+      _display.setBrightness(_brightness);
+      getLayout()->drawForced();
+      showToast("Не вдалося вимкнути дисплей");
+      return;
+    }
+    _gui_enabled = false;
+    _backlight_off = true;
+  }
 }
 
 FixedMenu* MapContext::createMenu()
@@ -370,11 +418,25 @@ void MapContext::handleMenu()
           _gps_active = false;
           _satellites_visible = 0;
           _gps_service.end();
+          uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
+          if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
+            showToast("Не вдалося вимкнути живлення GPS");
         }
-        else if (_gps_service.begin())
-          _gps_enabled = true;
         else
-          showToast("GPS недоступний");
+        {
+          uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_MIC_PWR};
+          if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
+            showToast("Не вдалося увімкнути живлення GPS");
+          else if (_gps_service.begin())
+            _gps_enabled = true;
+          else
+          {
+            ccpu_cmd_data[0] = CCPU_CMD_PIN_OFF;
+            if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
+              log_e("Не вдалося вимкнути живлення GPS");
+            showToast("GPS недоступний");
+          }
+        }
         _gps_last_poll = millis() - GPS_POLL_INTERVAL;
         showMenu();
         break;
@@ -939,6 +1001,9 @@ void MapContext::handleCoordinateInput()
     _gps_active = false;
     _satellites_visible = 0;
     _gps_service.end();
+    uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
+    if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
+      showToast("Не вдалося вимкнути живлення GPS");
     _controller.followPosition();
     showMap();
   }

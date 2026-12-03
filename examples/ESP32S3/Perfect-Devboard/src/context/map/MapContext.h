@@ -66,6 +66,7 @@ private:
 
   void showMap();
   void handleMap();
+  void changeBackLight();
   void updateHeader();
   void showMenu();
   void handleMenu();
@@ -128,8 +129,10 @@ private:
   uint32_t _new_point_y{0};
   uint16_t _selected_point{0};
   uint8_t _satellites_visible{0};
+  uint8_t _brightness{0};
   bool _gps_enabled{true};
   bool _gps_active{false};
+  bool _backlight_off{false};
   bool _editing_longitude{false};
   bool _gps_fix_active{false};
   bool _summer_time{false};
