@@ -223,6 +223,10 @@ namespace pixeler
     unsigned long pass_times[PASS_COUNT]{};
     _road_class_time = 0;
     _road_line_time = 0;
+    _building_bounds_time = 0;
+    _building_fill_time = 0;
+    _building_count = 0;
+    _building_visible_count = 0;
     unsigned long last_yield = millis();
     for (uint8_t pass = 0; pass < PASS_COUNT; ++pass)
     {
@@ -314,12 +318,14 @@ namespace pixeler
         _display.drawRect(getXPos(), getYPos(), _width, _height, _border_color);
     }
     clearBuffers();
-    log_i("Map profile ms: zoom=%u total=%lu coverage=%lu load=%lu land=%lu water=%lu waterway=%lu boundary=%lu railway=%lu roads=%lu road_class=%lu road_line=%lu buildings=%lu places=%lu road_names=%lu numbers=%lu",
+    log_i("Map profile ms: zoom=%u total=%lu coverage=%lu load=%lu land=%lu water=%lu waterway=%lu boundary=%lu railway=%lu roads=%lu road_class=%lu road_line=%lu buildings=%lu building_bounds=%lu building_fill=%lu building_count=%lu building_visible=%lu places=%lu road_names=%lu numbers=%lu",
           static_cast<unsigned int>(zoom), millis() - frame_started, coverage_time / 1000UL, load_time / 1000UL,
           pass_times[0] / 1000UL, pass_times[1] / 1000UL, pass_times[2] / 1000UL, pass_times[3] / 1000UL,
           pass_times[4] / 1000UL, (pass_times[5] + pass_times[6] + pass_times[7] + pass_times[8]) / 1000UL,
           _road_class_time / 1000UL, _road_line_time / 1000UL,
-          pass_times[9] / 1000UL, pass_times[10] / 1000UL, pass_times[11] / 1000UL, pass_times[12] / 1000UL);
+          pass_times[9] / 1000UL, _building_bounds_time / 1000UL, _building_fill_time / 1000UL,
+          static_cast<unsigned long>(_building_count), static_cast<unsigned long>(_building_visible_count),
+          pass_times[10] / 1000UL, pass_times[11] / 1000UL, pass_times[12] / 1000UL);
   }
 
   void MapWidget::drawMarker()
@@ -546,7 +552,7 @@ namespace pixeler
     if ((pass == 0 || pass == 1 || pass == 9) && feature.type == 3)
     {
       const uint16_t color = pass == 0 ? 0xaed2 : pass == 1 ? 0x9dff : 0xce59;
-      renderPolygon(layer, feature, tile_x, tile_y, tile_size, color);
+      renderPolygon(layer, feature, tile_x, tile_y, tile_size, color, pass == 9);
     }
     else if (feature.type == 2)
     {
@@ -662,6 +668,15 @@ namespace pixeler
           const float offset = static_cast<float>(first_offset + line);
           const float x0 = previous_x + (horizontal ? 0.0f : offset);
           const float y0 = previous_y + (horizontal ? offset : 0.0f);
+          const float x1 = x0 + dx;
+          const float y1 = y0 + dy;
+          if (x0 >= left && x0 <= right && y0 >= top && y0 <= bottom &&
+              x1 >= left && x1 <= right && y1 >= top && y1 <= bottom)
+          {
+            drawClippedLine(static_cast<int16_t>(x0), static_cast<int16_t>(y0),
+                            static_cast<int16_t>(x1), static_cast<int16_t>(y1), color);
+            continue;
+          }
           float low = 0.0f, high = 1.0f;
           const float p[] = {-dx, dx, -dy, dy};
           const float q[] = {x0 - left, right - x0, y0 - top, bottom - y0};
@@ -699,8 +714,10 @@ namespace pixeler
       _last_result = MapGenerator::Result::INVALID_ARCHIVE;
   }
 
-  void MapWidget::renderPolygon(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, uint16_t color)
+  void MapWidget::renderPolygon(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, uint16_t color, bool profile_building)
   {
+    if (profile_building)
+      ++_building_count;
     const float scale = tile_size / static_cast<float>(layer.extent);
     const int32_t left = static_cast<int32_t>(fmaxf(getXPos(), ceilf(tile_x - 0.5f)));
     const int32_t top = static_cast<int32_t>(fmaxf(getYPos(), ceilf(tile_y - 0.5f)));
@@ -708,10 +725,11 @@ namespace pixeler
     const int32_t bottom = static_cast<int32_t>(fminf(getYPos() + _height - 1, ceilf(tile_y + tile_size - 0.5f) - 1.0f));
     if (left > right || top > bottom)
       return;
+    const unsigned long bounds_started = profile_building ? micros() : 0;
     MapVectorTile::Geometry bounds_geometry(feature.geometry);
     MapVectorTile::Geometry::Command bounds_command;
     int32_t bounds_x = 0, bounds_y = 0;
-    float min_x = INFINITY, max_x = -INFINITY, min_y = INFINITY, max_y = -INFINITY;
+    int32_t min_x = INT32_MAX, max_x = INT32_MIN, min_y = INT32_MAX, max_y = INT32_MIN;
     float first_x = 0.0f, first_y = 0.0f, previous_x = 0.0f, previous_y = 0.0f;
     bool active = false;
     bool cache_edges = _polygon_edges != nullptr;
@@ -730,10 +748,14 @@ namespace pixeler
       float py = tile_y + static_cast<float>(bounds_y) * scale;
       if (bounds_command != MapVectorTile::Geometry::Command::CLOSE_PATH)
       {
-        min_x = fminf(min_x, px);
-        max_x = fmaxf(max_x, px);
-        min_y = fminf(min_y, py);
-        max_y = fmaxf(max_y, py);
+        if (bounds_x < min_x)
+          min_x = bounds_x;
+        if (bounds_x > max_x)
+          max_x = bounds_x;
+        if (bounds_y < min_y)
+          min_y = bounds_y;
+        if (bounds_y > max_y)
+          max_y = bounds_y;
       }
       if (bounds_command == MapVectorTile::Geometry::Command::MOVE_TO)
       {
@@ -761,16 +783,27 @@ namespace pixeler
       previous_x = px;
       previous_y = py;
     }
+    if (profile_building)
+      _building_bounds_time += micros() - bounds_started;
     if (bounds_status == MapVectorTile::Status::INVALID)
     {
       _last_result = MapGenerator::Result::INVALID_ARCHIVE;
       return;
     }
-    if (max_x < left || min_x > right || max_y < top || min_y > bottom)
+    if (min_x > max_x || min_y > max_y)
       return;
+    const float screen_min_x = tile_x + static_cast<float>(min_x) * scale;
+    const float screen_max_x = tile_x + static_cast<float>(max_x) * scale;
+    const float screen_min_y = tile_y + static_cast<float>(min_y) * scale;
+    const float screen_max_y = tile_y + static_cast<float>(max_y) * scale;
+    if (screen_max_x < left || screen_min_x > right || screen_max_y < top || screen_min_y > bottom)
+      return;
+    if (profile_building)
+      ++_building_visible_count;
+    const unsigned long fill_started = profile_building ? micros() : 0;
     float* intersections = _intersections;
-    const int32_t first_row = static_cast<int32_t>(fmaxf(static_cast<float>(top), floorf(min_y)));
-    const int32_t last_row = static_cast<int32_t>(fminf(static_cast<float>(bottom), ceilf(max_y)));
+    const int32_t first_row = static_cast<int32_t>(fmaxf(static_cast<float>(top), floorf(screen_min_y)));
+    const int32_t last_row = static_cast<int32_t>(fminf(static_cast<float>(bottom), ceilf(screen_max_y)));
     for (int32_t row = first_row; row <= last_row; ++row)
     {
       int32_t row_left = 0, row_right = 0;
@@ -899,6 +932,8 @@ namespace pixeler
         last_yield = millis();
       }
     }
+    if (profile_building)
+      _building_fill_time += micros() - fill_started;
   }
 
   void MapWidget::renderLabel(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, const char* key)

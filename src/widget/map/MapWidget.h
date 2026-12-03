@@ -144,7 +144,7 @@ namespace pixeler
     void renderLine(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
                     float tile_x, float tile_y, float tile_size, uint16_t color, uint8_t thickness);
     void renderPolygon(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
-                       float tile_x, float tile_y, float tile_size, uint16_t color);
+                       float tile_x, float tile_y, float tile_size, uint16_t color, bool profile_building);
     void renderLabel(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
                      float tile_x, float tile_y, float tile_size, const char* key);
 
@@ -161,6 +161,10 @@ namespace pixeler
     uint32_t _drawn_map_revision{0};
     unsigned long _road_class_time{0};
     unsigned long _road_line_time{0};
+    unsigned long _building_bounds_time{0};
+    unsigned long _building_fill_time{0};
+    uint32_t _building_count{0};
+    uint32_t _building_visible_count{0};
     MapGenerator::Result _last_result{MapGenerator::Result::OK};
     uint16_t _label_count{0};
     uint8_t _marker_radius{5};
