@@ -9,10 +9,20 @@
 static constexpr float TILE_PIXELS = 256.0f;
 static constexpr uint32_t MAX_INTERSECTIONS = 2048;
 static constexpr uint32_t MAX_POLYGON_EDGES = 8192;
+static constexpr uint32_t ROAD_CLASS_CACHE_SIZE = 8192;
 static constexpr uint8_t PASS_COUNT = 13;
 static constexpr uint16_t MAX_LABELS = 128;
 static constexpr uint32_t WORLD_PIXELS = 1u << 25;
 static constexpr unsigned long YIELD_INTERVAL = 25UL;
+
+enum class RoadClass : uint8_t
+{
+  OTHER,
+  MINOR,
+  STREET,
+  SECONDARY,
+  PRIMARY
+};
 
 namespace pixeler
 {
@@ -28,6 +38,8 @@ namespace pixeler
 
   void MapWidget::clearBuffers()
   {
+    free(_road_classes);
+    _road_classes = nullptr;
     free(_polygon_edges);
     _polygon_edges = nullptr;
     free(_labels);
@@ -129,10 +141,13 @@ namespace pixeler
       _last_result = MapGenerator::Result::UNSUPPORTED;
       return;
     }
+    const unsigned long frame_started = millis();
     clear();
     MapGenerator& generator = _controller->getGenerator();
     MapGenerator::Result coverage_error = MapGenerator::Result::OK;
+    const unsigned long coverage_started = micros();
     const MapController::Coverage coverage = _controller->checkCoverage(coverage_error);
+    const unsigned long coverage_time = micros() - coverage_started;
     if (coverage == MapController::Coverage::NO_POSITION)
     {
       drawMessage("Координати не задано");
@@ -182,6 +197,9 @@ namespace pixeler
       return;
     }
     _polygon_edges = static_cast<PolygonEdge*>(ps_malloc(MAX_POLYGON_EDGES * sizeof(PolygonEdge)));
+    _road_classes = static_cast<RoadClassCacheEntry*>(ps_malloc(ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry)));
+    if (_road_classes)
+      memset(_road_classes, 0, ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry));
     const int32_t tile_count = static_cast<int32_t>(1u << source_zoom);
     const float tile_size = TILE_PIXELS * static_cast<float>(1u << (zoom - source_zoom));
     const uint32_t source_tile_size = 1u << (25 - source_zoom);
@@ -197,6 +215,8 @@ namespace pixeler
     const int32_t min_y = static_cast<int32_t>(floorf((static_cast<float>(getYPos()) - origin_screen_y) / tile_size));
     const int32_t max_y = static_cast<int32_t>(floorf((static_cast<float>(getYPos()) + _height - 1 - origin_screen_y) / tile_size));
 
+    unsigned long load_time = 0;
+    unsigned long pass_times[PASS_COUNT]{};
     unsigned long last_yield = millis();
     for (uint8_t pass = 0; pass < PASS_COUNT; ++pass)
     {
@@ -215,7 +235,7 @@ namespace pixeler
         case 11: enabled = _controller->isLayerVisible(MapController::Layer::ROAD); break;
         case 9: enabled = _controller->isLayerVisible(MapController::Layer::BUILDING); break;
         case 10: enabled = _controller->isLayerVisible(MapController::Layer::PLACE); break;
-        case 12: enabled = _controller->isLayerVisible(MapController::Layer::HOUSENUMBER); break;
+        case 12: enabled = zoom >= 15 && _controller->isLayerVisible(MapController::Layer::HOUSENUMBER); break;
       }
       if (!enabled)
         continue;
@@ -235,7 +255,9 @@ namespace pixeler
           if (x < 0)
             x += tile_count;
           const MapGenerator::Tile* tile = nullptr;
+          const unsigned long load_started = micros();
           const MapGenerator::Result result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
+          load_time += micros() - load_started;
           if (result == MapGenerator::Result::NOT_FOUND)
             continue;
           if (result != MapGenerator::Result::OK)
@@ -246,7 +268,9 @@ namespace pixeler
             drawError(_last_result);
             return;
           }
+          const unsigned long pass_started = micros();
           renderTile(*tile, pass, origin_screen_x + ix * tile_size, origin_screen_y + iy * tile_size, tile_size);
+          pass_times[pass] += micros() - pass_started;
           generator.releaseTile();
           if (_last_result != MapGenerator::Result::OK)
           {
@@ -278,6 +302,11 @@ namespace pixeler
         _display.drawRect(getXPos(), getYPos(), _width, _height, _border_color);
     }
     clearBuffers();
+    log_i("Map profile ms: zoom=%u total=%lu coverage=%lu load=%lu land=%lu water=%lu waterway=%lu boundary=%lu railway=%lu roads=%lu buildings=%lu places=%lu road_names=%lu numbers=%lu",
+          static_cast<unsigned int>(zoom), millis() - frame_started, coverage_time / 1000UL, load_time / 1000UL,
+          pass_times[0] / 1000UL, pass_times[1] / 1000UL, pass_times[2] / 1000UL, pass_times[3] / 1000UL,
+          pass_times[4] / 1000UL, (pass_times[5] + pass_times[6] + pass_times[7] + pass_times[8]) / 1000UL,
+          pass_times[9] / 1000UL, pass_times[10] / 1000UL, pass_times[11] / 1000UL, pass_times[12] / 1000UL);
   }
 
   void MapWidget::drawMarker()
@@ -477,7 +506,7 @@ namespace pixeler
       MapVectorTile::Feature feature;
       while ((status = MapVectorTile::nextFeature(layer, feature_pos, feature)) == MapVectorTile::Status::OK)
       {
-        renderFeature(layer, feature, pass, tile_x, tile_y, tile_size);
+        renderFeature(tile, layer, feature, pass, tile_x, tile_y, tile_size);
         if (_last_result != MapGenerator::Result::OK)
           return;
       }
@@ -491,7 +520,7 @@ namespace pixeler
       _last_result = MapGenerator::Result::INVALID_ARCHIVE;
   }
 
-  void MapWidget::renderFeature(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, uint8_t pass, float tile_x, float tile_y, float tile_size)
+  void MapWidget::renderFeature(const MapGenerator::Tile& tile, const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, uint8_t pass, float tile_x, float tile_y, float tile_size)
   {
     if (pass >= 10)
     {
@@ -510,38 +539,60 @@ namespace pixeler
       uint8_t thickness = 1;
       if (pass >= 5 && pass <= 8)
       {
-        MapVectorTile::Slice road_class;
-        const MapVectorTile::Status status = MapVectorTile::getString(layer, feature, "class", road_class);
-        uint8_t road_pass = 5;
-        if (status == MapVectorTile::Status::INVALID)
+        const uint32_t geometry_offset = static_cast<uint32_t>(feature.geometry.data - tile.data);
+        const uint32_t cache_index = (geometry_offset * 2654435761u ^ tile.x * 2246822519u ^ tile.y * 3266489917u) % ROAD_CLASS_CACHE_SIZE;
+        RoadClassCacheEntry* cache_entry = _road_classes ? &_road_classes[cache_index] : nullptr;
+        RoadClass road_class = RoadClass::OTHER;
+        if (cache_entry && cache_entry->valid && cache_entry->geometry_offset == geometry_offset &&
+            cache_entry->tile_x == tile.x && cache_entry->tile_y == tile.y)
         {
-          _last_result = MapGenerator::Result::INVALID_ARCHIVE;
-          return;
+          road_class = static_cast<RoadClass>(cache_entry->road_class);
         }
-        if (status == MapVectorTile::Status::OK)
+        else
         {
-          if (MapVectorTile::equals(road_class, "motorway") || MapVectorTile::equals(road_class, "primary"))
+          MapVectorTile::Slice class_name;
+          const MapVectorTile::Status status = MapVectorTile::getString(layer, feature, "class", class_name);
+          if (status == MapVectorTile::Status::INVALID)
           {
-            road_pass = 8;
-            color = 0xfd20;
-            thickness = _controller->getZoom() >= 12 ? 3 : _controller->getZoom() >= 8 ? 2 : 1;
+            _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+            return;
           }
-          else if (MapVectorTile::equals(road_class, "secondary") || MapVectorTile::equals(road_class, "tertiary"))
+          if (status == MapVectorTile::Status::OK)
           {
-            road_pass = 7;
-            color = 0xffb2;
-            thickness = _controller->getZoom() >= 13 ? 3 : _controller->getZoom() >= 10 ? 2 : 1;
+            if (MapVectorTile::equals(class_name, "motorway") || MapVectorTile::equals(class_name, "primary"))
+              road_class = RoadClass::PRIMARY;
+            else if (MapVectorTile::equals(class_name, "secondary") || MapVectorTile::equals(class_name, "tertiary"))
+              road_class = RoadClass::SECONDARY;
+            else if (MapVectorTile::equals(class_name, "street"))
+              road_class = RoadClass::STREET;
+            else if (MapVectorTile::equals(class_name, "minor"))
+              road_class = RoadClass::MINOR;
           }
-          else if (MapVectorTile::equals(road_class, "street"))
-          {
-            road_pass = 6;
-            thickness = _controller->getZoom() >= 16 ? 3 : _controller->getZoom() >= 14 ? 2 : 1;
-          }
-          else if (MapVectorTile::equals(road_class, "minor"))
-          {
-            color = 0xbdf7;
-            thickness = _controller->getZoom() >= 17 ? 2 : 1;
-          }
+          if (cache_entry)
+            *cache_entry = {geometry_offset, static_cast<uint16_t>(tile.x), static_cast<uint16_t>(tile.y), static_cast<uint8_t>(road_class), true};
+        }
+        uint8_t road_pass = 5;
+        if (road_class == RoadClass::PRIMARY)
+        {
+          road_pass = 8;
+          color = 0xfd20;
+          thickness = _controller->getZoom() >= 12 ? 3 : _controller->getZoom() >= 8 ? 2 : 1;
+        }
+        else if (road_class == RoadClass::SECONDARY)
+        {
+          road_pass = 7;
+          color = 0xffb2;
+          thickness = _controller->getZoom() >= 13 ? 3 : _controller->getZoom() >= 10 ? 2 : 1;
+        }
+        else if (road_class == RoadClass::STREET)
+        {
+          road_pass = 6;
+          thickness = _controller->getZoom() >= 16 ? 3 : _controller->getZoom() >= 14 ? 2 : 1;
+        }
+        else if (road_class == RoadClass::MINOR)
+        {
+          color = 0xbdf7;
+          thickness = _controller->getZoom() >= 17 ? 2 : 1;
         }
         if (pass != road_pass)
           return;

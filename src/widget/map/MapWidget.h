@@ -122,6 +122,15 @@ namespace pixeler
       float y1;
     };
 
+    struct RoadClassCacheEntry
+    {
+      uint32_t geometry_offset;
+      uint16_t tile_x;
+      uint16_t tile_y;
+      uint8_t road_class;
+      bool valid;
+    };
+
     void clearBuffers();
     void drawMarker();
     void drawMessage(const char* text);
@@ -130,7 +139,7 @@ namespace pixeler
     bool getRowBounds(int32_t y, int32_t& left, int32_t& right) const;
     void drawClippedLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color);
     void renderTile(const MapGenerator::Tile& tile, uint8_t pass, float tile_x, float tile_y, float tile_size);
-    void renderFeature(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
+    void renderFeature(const MapGenerator::Tile& tile, const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
                        uint8_t pass, float tile_x, float tile_y, float tile_size);
     void renderLine(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature,
                     float tile_x, float tile_y, float tile_size, uint16_t color, uint8_t thickness);
@@ -146,6 +155,7 @@ namespace pixeler
     LabelRect* _labels{nullptr};
     float* _intersections{nullptr};
     PolygonEdge* _polygon_edges{nullptr};
+    RoadClassCacheEntry* _road_classes{nullptr};
     uint32_t _drawn_revision{0};
     uint32_t _drawn_map_revision{0};
     MapGenerator::Result _last_result{MapGenerator::Result::OK};
