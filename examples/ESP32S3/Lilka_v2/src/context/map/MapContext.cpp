@@ -173,7 +173,7 @@ void MapContext::handleMap()
     showMenu();
     return;
   }
-  else if (_input.isReleased(BtnID::BTN_BACK))
+  else if (_input.isPressed(BtnID::BTN_BACK))
   {
     openContext(new MenuContext());
     return;
