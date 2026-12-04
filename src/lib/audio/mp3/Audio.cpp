@@ -328,7 +328,7 @@ uint32_t AudioBuffer::getReadPos()
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Audio::Audio()
 {
-  mutex_playAudioData = xSemaphoreCreateMutex();
+  mutex_playAudioData = xSemaphoreCreateRecursiveMutex();
 }
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -556,7 +556,11 @@ bool Audio::connecttohost(const char* host, const char* user, const char* pwd)
   //        |   |                                     |    |                              |             (query string)
   //    ssl?|   |<-----host without extension-------->|port|<----- --extension----------->|<-first parameter->|<-second parameter->.......
 
-  xSemaphoreTakeRecursive(mutex_playAudioData, 0.3 * configTICK_RATE_HZ);
+  if (xSemaphoreTakeRecursive(mutex_playAudioData, pdMS_TO_TICKS(300)) != pdTRUE)
+  {
+    log_e("Failed to lock audio mutex");
+    return false;
+  }
 
   // optional basic authorization
   if (user && pwd)
@@ -1011,7 +1015,11 @@ bool Audio::connecttoFS(const char* path, int32_t fileStartPos)
     return false;
   }
 
-  xSemaphoreTakeRecursive(mutex_playAudioData, 0.3 * configTICK_RATE_HZ);
+  if (xSemaphoreTakeRecursive(mutex_playAudioData, pdMS_TO_TICKS(300)) != pdTRUE)
+  {
+    log_e("Failed to lock audio mutex");
+    return false;
+  }
   bool res = false;
   int16_t dotPos;
   m_fileStartPos = fileStartPos;
@@ -1624,10 +1632,10 @@ int Audio::read_FLAC_Header(uint8_t* data, size_t len)
   if (m_controlCounter == FLAC_SINFO)
   { /* Stream info block */
     size_t l = bigEndian(data, 3);
-    vTaskDelay(2);
+    delay(2);
     m_flacMaxBlockSize = bigEndian(data + 5, 2);
     log_i("FLAC maxBlockSize: %u", m_flacMaxBlockSize);
-    vTaskDelay(2);
+    delay(2);
     m_flacMaxFrameSize = bigEndian(data + 10, 3);
     if (m_flacMaxFrameSize)
     {
@@ -1643,15 +1651,14 @@ int Audio::read_FLAC_Header(uint8_t* data, size_t len)
       stopSong();
       return -1;
     }
-    //        InBuff.changeMaxBlockSize(m_flacMaxFrameSize);
-    vTaskDelay(2);
+    delay(2);
     uint32_t nextval = bigEndian(data + 13, 3);
     m_flacSampleRate = nextval >> 4;
     log_i("FLAC sampleRate: %lu", (long unsigned int)m_flacSampleRate);
-    vTaskDelay(2);
+    delay(2);
     m_flacNumChannels = ((nextval & 0x06) >> 1) + 1;
     log_i("FLAC numChannels: %u", m_flacNumChannels);
-    vTaskDelay(2);
+    delay(2);
     uint8_t bps = (nextval & 0x01) << 4;
     bps += (*(data + 16) >> 4) + 1;
     m_flacBitsPerSample = bps;
@@ -2047,7 +2054,6 @@ int Audio::read_ID3_Header(uint8_t* data, size_t len)
   if (m_controlCounter == 99)
   {  //  exist another ID3tag?
     m_audioDataStart += id3Size;
-    //    vTaskDelay(30);
     if ((*(data + 0) == 'I') && (*(data + 1) == 'D') && (*(data + 2) == '3'))
     {
       m_controlCounter = 0;
@@ -2653,14 +2659,15 @@ void Audio::loop()
   if (!m_f_running)
     return;
 
-  xSemaphoreTake(mutex_playAudioData, portMAX_DELAY);
+  if (xSemaphoreTakeRecursive(mutex_playAudioData, portMAX_DELAY) != pdTRUE)
+    return;
   while (m_validSamples)
   {
     delay(10);
     playChunk();
   }  // I2S buffer full
   playAudioData();
-  xSemaphoreGive(mutex_playAudioData);
+  xSemaphoreGiveRecursive(mutex_playAudioData);
 
   if (m_playlistFormat != FORMAT_M3U8)
   {  // normal process
