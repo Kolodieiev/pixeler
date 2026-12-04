@@ -12,7 +12,7 @@ namespace pixeler
   static constexpr uint32_t ACK_RETRY_INTERVAL{50U};
 
 #ifndef GAME_SERVER_PORT
-#define GAME_SERVER_PORT 777
+#define GAME_SERVER_PORT 7777
 #endif  // #ifndef GAME_SERVER_PORT
 
 #ifndef SERVER_PACKS_QUEUE_SIZE

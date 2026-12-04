@@ -5,7 +5,7 @@
 namespace pixeler
 {
 #ifndef GAME_SERVER_PORT
-#define GAME_SERVER_PORT 777
+#define GAME_SERVER_PORT 7777
 #endif  // #ifndef GAME_SERVER_PORT
 
 #ifndef CLIENT_PACKS_QUEUE_SIZE
@@ -13,7 +13,7 @@ namespace pixeler
 #endif  // #ifndef CLIENT_PACKS_QUEUE_SIZE
 
 #ifndef GAME_CLIENT_PORT
-#define GAME_CLIENT_PORT 333
+#define GAME_CLIENT_PORT 3333
 #endif  // #ifndef GAME_CLIENT_PORT
 
   static constexpr uint32_t MAX_PING_TIME{4000U};
