@@ -99,8 +99,9 @@ namespace pixeler
     return *this;
   }
 
-  UdpPacket::UdpPacket(AsyncUDPPacket& packet) : DataStream(packet.length() < PACKET_EXTRA_SIZE ? PACKET_EXTRA_SIZE : packet.length())
+  UdpPacket::UdpPacket(AsyncUDPPacket& packet) : DataStream(packet.length())
   {
+    // Викликач перевіряє, що довжина пакета перебуває в допустимих межах.
     _data_length = _length - PACKET_EXTRA_SIZE;
     _index = PACKET_EXTRA_SIZE;
 
