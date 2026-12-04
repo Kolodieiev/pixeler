@@ -122,5 +122,7 @@ namespace pixeler
     unsigned long _last_act_time{0};
     uint16_t _port{0};
     bool _is_accepted{false};
+    bool _in_use{false};
+    bool _is_removed{false};
   };
 }  // namespace pixeler
