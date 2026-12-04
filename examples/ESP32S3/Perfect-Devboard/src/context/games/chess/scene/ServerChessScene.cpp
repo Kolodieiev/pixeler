@@ -169,41 +169,38 @@ namespace chess
 
   void ServerChessScene::moveUp()
   {
-    if (!_server.isAllAcked())
-      return;
-
-    broadcastAction(SUBTYPE_MOVE_U);
-    moveCursorUp();
+    if (broadcastAction(SUBTYPE_MOVE_U))
+      moveCursorUp();
   }
 
   void ServerChessScene::moveDown()
   {
-    broadcastAction(SUBTYPE_MOVE_D);
-    moveCursorDown();
+    if (broadcastAction(SUBTYPE_MOVE_D))
+      moveCursorDown();
   }
 
   void ServerChessScene::moveLeft()
   {
-    broadcastAction(SUBTYPE_MOVE_L);
-    moveCursorLeft();
+    if (broadcastAction(SUBTYPE_MOVE_L))
+      moveCursorLeft();
   }
 
   void ServerChessScene::moveRight()
   {
-    broadcastAction(SUBTYPE_MOVE_R);
-    moveCursorRight();
+    if (broadcastAction(SUBTYPE_MOVE_R))
+      moveCursorRight();
   }
 
   void ServerChessScene::moveOk()
   {
-    broadcastAction(SUBTYPE_MOVE_OK);
-    handleOkClick();
+    if (broadcastAction(SUBTYPE_MOVE_OK))
+      handleOkClick();
   }
 
   void ServerChessScene::clearSelect()
   {
-    broadcastAction(SUBTYPE_CLEAR_SELECT);
-    clearCurrSelect();
+    if (broadcastAction(SUBTYPE_CLEAR_SELECT))
+      clearCurrSelect();
   }
 
   //----------------------------------------------------------------------------------------------------------
@@ -262,9 +259,9 @@ namespace chess
       clearSelect();
   }
 
-  void ServerChessScene::broadcastAction(uint8_t subtype)
+  bool ServerChessScene::broadcastAction(uint8_t subtype)
   {
-    _server.broadcast(UdpPacket::TYPE_GAME_DATA, subtype);
+    return _server.broadcast(UdpPacket::TYPE_GAME_DATA, subtype);
   }
 
   //----------------------------------------------------------------------------------------------------------

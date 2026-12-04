@@ -39,7 +39,7 @@ namespace chess
     void waitFirstConnect();
     void handleGameInput();
 
-    void broadcastAction(uint8_t subtype);
+    bool broadcastAction(uint8_t subtype);
 
   private:
     GameServer& _server;
