@@ -5363,9 +5363,9 @@ void Audio::setDecoderItems()
     setBitsPerSample(mp3_decoder.getBitsPerSample());
     setBitrate(mp3_decoder.getBitrate());
     log_i("MPEG-%s, Layer %s",
-          (mp3_decoder.getVersion() == 0) ? "2.5" : (mp3_decoder.getVersion() == 2) ? "2" :
-                                                                                      "1",
-          (mp3_decoder.getLayer() == 1) ? "III" : (mp3_decoder.getLayer() == 2) ? "II" :
+          (mp3_decoder.getVersion() == 0) ? "1" : (mp3_decoder.getVersion() == 1) ? "2" :
+                                                                                    "2.5",
+          (mp3_decoder.getLayer() == 3) ? "III" : (mp3_decoder.getLayer() == 2) ? "II" :
                                                                                   "I");
   }
   if (m_codec == CODEC_AAC || m_codec == CODEC_M4A)
@@ -5456,7 +5456,6 @@ int Audio::sendBytes(uint8_t* data, size_t len)
       stopSong();
     }
   }
-
   // m_decodeError - possible values are:
   //                   0: okay, no error
   //                 100: the decoder needs more data
