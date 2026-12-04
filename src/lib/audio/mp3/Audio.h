@@ -144,6 +144,7 @@ private:
   void processWebStreamHLS();
   void playAudioData();
   bool readPlayListData();
+  bool appendPlaylistLine();
   const char* parsePlaylist_M3U();
   const char* parsePlaylist_PLS();
   const char* parsePlaylist_ASX();
@@ -191,7 +192,7 @@ private:
   //+++ W E B S T R E A M  -  H E L P   F U N C T I O N S +++
   uint16_t readMetadata(uint16_t b, bool first = false);
   size_t readChunkSize(uint8_t* bytes);
-  bool readChunkSizeNonBlocking(uint32_t& size);
+  bool readChunkSizeNonBlocking(uint32_t& size, uint16_t* budget = nullptr);
   bool readID3V1Tag();
   boolean streamDetection(uint32_t bytesAvail);
   void seek_m4a_stsz();
@@ -609,6 +610,15 @@ private:
   std::vector<char*> m_playlistContent;  // m3u8 playlist buffer
   std::vector<char*> m_playlistURL;      // m3u8 streamURLs buffer
   std::vector<uint32_t> m_hashQueue;
+  char _playlist_line[512]{};
+  uint32_t _playlist_bytes_read{0};
+  uint32_t _playlist_chunk_remaining{0};
+  uint32_t _playlist_last_activity{0};
+  uint16_t _playlist_line_length{0};
+  uint16_t _playlist_trailer_length{0};
+  bool _playlist_reading_trailers{false};
+  bool _playlist_trailer_cr{false};
+  bool _playlist_trailer_has_data{false};
 
   const size_t m_frameSizeWav = 4096;
   const size_t m_frameSizeMP3 = 1600;

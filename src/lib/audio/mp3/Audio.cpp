@@ -31,6 +31,8 @@ static constexpr float EQUALIZER_MAX_GAIN_DB = 12.0f;
 static constexpr float EQUALIZER_TWO_PI = 6.28318530717958647692f;
 static constexpr uint16_t CHUNK_HEADER_MAX_LENGTH = 1024;
 static constexpr uint32_t CHUNK_HEADER_TIMEOUT_MS = 2000;
+static constexpr uint32_t PLAYLIST_TIMEOUT_MS = 2000;
+static constexpr uint16_t PLAYLIST_READ_BUDGET = 1024;
 
 enum : uint8_t
 {
@@ -2786,136 +2788,146 @@ bool Audio::readPlayListData()
 {
   if (m_dataMode != AUDIO_PLAYLISTINIT)
     return false;
-  if (_client->available() == 0)
-    return false;
 
-  uint32_t chunksize = 0;
-  uint8_t readedBytes = 0;
-  if (m_f_chunked)
-    chunksize = readChunkSize(&readedBytes);
-
-  // reads the content of the playlist and stores it in the vector m_contentlength
-  // m_contentlength is a table of pointers to the lines
-  char pl[512] = {0};  // playlistLine
-  uint32_t ctl = 0;
-  // delete all memory in m_playlistContent
-  vector_clear_and_shrink(m_playlistContent);
-  while (true)
-  {  // outer while
-
-    uint32_t ctime = millis();
-    uint32_t timeout = 2000;  // ms
-
-    while (true)
-    {  // inner while
-      uint16_t pos = 0;
-      while (_client->available())
-      {  // super inner while :-))
-        pl[pos] = _client->read();
-        ctl++;
-        if (pl[pos] == '\n')
-        {
-          pl[pos] = '\0';
-          pos++;
-          break;
-        }
-        //    if(pl[pos] == '&' ) {pl[pos] = '\0'; pos++; break;}
-        if (pl[pos] == '\r')
-        {
-          pl[pos] = '\0';
-          pos++;
-          continue;
-          ;
-        }
-        pos++;
-        if (pos == 510)
-        {
-          pos--;
-          continue;
-        }
-        if (pos == 509)
-        {
-          pl[pos] = '\0';
-        }
-        if (ctl == chunksize)
-        {
-          pl[pos] = '\0';
-          break;
-        }
-        if (ctl == m_contentlength)
-        {
-          pl[pos] = '\0';
-          break;
-        }
-      }
-      if (ctl == chunksize)
-        break;
-      if (ctl == m_contentlength)
-        break;
-      if (pos)
+  uint16_t budget = PLAYLIST_READ_BUDGET;
+  bool complete = false;
+  while (budget && _client->available() > 0)
+  {
+    if (m_f_chunked && !_playlist_reading_trailers && !_playlist_chunk_remaining)
+    {
+      const uint16_t previous_budget = budget;
+      if (!readChunkSizeNonBlocking(_playlist_chunk_remaining, &budget))
       {
-        pl[pos] = '\0';
+        if (!m_f_running)
+          return false;
+        if (budget < previous_budget)
+          _playlist_last_activity = millis();
         break;
       }
+      _playlist_last_activity = millis();
+      if (!_playlist_chunk_remaining)
+        _playlist_reading_trailers = true;
+      continue;
+    }
 
-      if (ctime + timeout < millis())
+    const int value = _client->read();
+    if (value < 0)
+      break;
+    budget--;
+    _playlist_last_activity = millis();
+
+    if (_playlist_reading_trailers)
+    {
+      if (++_playlist_trailer_length > CHUNK_HEADER_MAX_LENGTH)
       {
-        log_e("timeout");
-        for (int i = 0; i < m_playlistContent.size(); i++)
-          log_e("pl%i = %s", i, m_playlistContent[i]);
-        goto exit;
+        log_e("playlist trailers too long");
+        goto error;
       }
-    }  // inner while
+      if (_playlist_trailer_cr)
+      {
+        if (value != '\n')
+        {
+          log_e("invalid playlist trailer");
+          goto error;
+        }
+        _playlist_trailer_cr = false;
+        if (!_playlist_trailer_has_data)
+        {
+          complete = true;
+          break;
+        }
+        _playlist_trailer_has_data = false;
+      }
+      else if (value == '\r')
+        _playlist_trailer_cr = true;
+      else if (value == '\n')
+      {
+        log_e("invalid playlist trailer");
+        goto error;
+      }
+      else
+        _playlist_trailer_has_data = true;
+      continue;
+    }
 
-    if (startsWith(pl, "<!DOCTYPE"))
-    {
-      log_i("url is a webpage!");
-      goto exit;
-    }
-    if (startsWith(pl, "<html"))
-    {
-      log_i("url is a webpage!");
-      goto exit;
-    }
-    if (strlen(pl) > 0)
-      m_playlistContent.push_back(x_ps_strdup(pl));
-    if (!m_f_psramFound && m_playlistContent.size() == 101)
-    {
-      log_i("the number of lines in playlist > 100, for bigger playlist use PSRAM!");
-      break;
-    }
-    if (m_playlistContent.size() && m_playlistContent.size() % 1000 == 0)
-    {
-      log_i("current playlist line: %lu", (long unsigned)m_playlistContent.size());
-    }
-    // termination conditions
-    // 1. The http response header returns a value for contentLength -> read chars until contentLength is reached
-    // 2. no contentLength, but Transfer-Encoding:chunked -> compute chunksize and read until chunksize is reached
-    // 3. no chunksize and no contentlengt, but Connection: close -> read all available chars
-    if (ctl == m_contentlength)
-    {
-      while (_client->available())
-        _client->read();
-      break;
-    }  // read '\n\n' if exists
-    if (ctl == chunksize)
-    {
-      while (_client->available())
-        _client->read();
-      break;
-    }
-    if (!_client->connected() && _client->available() == 0)
-      break;
+    _playlist_bytes_read++;
+    if (m_f_chunked)
+      _playlist_chunk_remaining--;
 
-  }  // outer while
+    if (value == '\n')
+    {
+      if (!appendPlaylistLine())
+        goto error;
+    }
+    else if (value != '\r')
+    {
+      if (_playlist_line_length >= sizeof(_playlist_line) - 1)
+      {
+        log_e("playlist line too long");
+        goto error;
+      }
+      _playlist_line[_playlist_line_length++] = value;
+    }
+
+    if (!m_f_chunked && m_contentlength && _playlist_bytes_read == m_contentlength)
+    {
+      complete = true;
+      break;
+    }
+  }
+
+  if (!complete && !_client->connected() && _client->available() == 0)
+  {
+    if (m_f_chunked || (m_contentlength && _playlist_bytes_read < m_contentlength))
+    {
+      log_e("playlist connection closed before completion");
+      goto error;
+    }
+    complete = true;
+  }
+
+  if (!complete)
+  {
+    if (millis() - _playlist_last_activity > PLAYLIST_TIMEOUT_MS)
+    {
+      log_e("playlist timeout");
+      goto error;
+    }
+    return true;
+  }
+
+  if (!appendPlaylistLine())
+    goto error;
   m_dataMode = AUDIO_PLAYLISTDATA;
   return true;
 
-exit:
+error:
   vector_clear_and_shrink(m_playlistContent);
-  m_f_running = false;
-  m_dataMode = AUDIO_NONE;
+  stopSong();
   return false;
+}
+
+bool Audio::appendPlaylistLine()
+{
+  if (!_playlist_line_length)
+    return true;
+  _playlist_line[_playlist_line_length] = '\0';
+  _playlist_line_length = 0;
+  if (startsWith(_playlist_line, "<!DOCTYPE") || startsWith(_playlist_line, "<html"))
+  {
+    log_i("url is a webpage!");
+    return false;
+  }
+  if (!m_f_psramFound && m_playlistContent.size() >= 100)
+  {
+    log_e("playlist exceeds 100 lines without PSRAM");
+    return false;
+  }
+  char* line = x_ps_strdup(_playlist_line);
+  if (!line)
+    return false;
+  m_playlistContent.push_back(line);
+  return true;
 }
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 const char* Audio::parsePlaylist_M3U()
@@ -4808,6 +4820,20 @@ lastToDo:
   }
   else if (m_playlistFormat != FORMAT_NONE)
   {
+    vector_clear_and_shrink(m_playlistContent);
+    _playlist_bytes_read = 0;
+    _playlist_chunk_remaining = 0;
+    _playlist_last_activity = millis();
+    _playlist_line_length = 0;
+    _playlist_trailer_length = 0;
+    _playlist_reading_trailers = false;
+    _playlist_trailer_cr = false;
+    _playlist_trailer_has_data = false;
+    _chunk_header_size = 0;
+    _chunk_header_length = 0;
+    _chunk_header_state = CHUNK_SIZE;
+    _chunk_header_has_digits = false;
+    _chunk_header_waiting = false;
     m_dataMode = AUDIO_PLAYLISTINIT;  // playlist expected
 
     log_i("now parse playlist");
@@ -6474,13 +6500,15 @@ uint16_t Audio::readMetadata(uint16_t maxBytes, bool first)
   return res;
 }
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-bool Audio::readChunkSizeNonBlocking(uint32_t& size)
+bool Audio::readChunkSizeNonBlocking(uint32_t& size, uint16_t* budget)
 {
-  while (_client->available() > 0)
+  while ((!budget || *budget) && _client->available() > 0)
   {
     const int value = _client->read();
     if (value < 0)
       return false;
+    if (budget)
+      --*budget;
 
     if (!_chunk_header_waiting)
     {
