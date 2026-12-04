@@ -42,33 +42,31 @@ bool FlacDecoder::allocateBuffers(void)
   if (!FLACFrameHeader || !FLACMetadataBlock || !s_flacStreamTitle)
   {
     log_e("not enough memory to allocate flacdecoder buffers");
+    freeBuffers();
     return false;
   }
 
-  if (psramFound())
+  if (psramInit())
+    s_samplesBuffer = (int32_t**)ps_calloc(FLAC_MAX_CHANNELS, sizeof(int32_t*));
+  if (!s_samplesBuffer)
+    s_samplesBuffer = (int32_t**)calloc(FLAC_MAX_CHANNELS, sizeof(int32_t*));
+  if (!s_samplesBuffer)
   {
-    s_samplesBuffer = (int32_t**)ps_malloc(FLAC_MAX_CHANNELS * sizeof(int32_t*));
-    for (int32_t i = 0; i < FLAC_MAX_CHANNELS; i++)
-    {
-      s_samplesBuffer[i] = (int32_t*)ps_malloc(s_maxBlocksize * sizeof(int32_t));
-      if (!s_samplesBuffer[i])
-      {
-        log_e("not enough memory to allocate flacdecoder buffers");
-        return false;
-      }
-    }
+    log_e("not enough memory to allocate flacdecoder buffers");
+    freeBuffers();
+    return false;
   }
-  else
+  for (int32_t i = 0; i < FLAC_MAX_CHANNELS; i++)
   {
-    s_samplesBuffer = (int32_t**)malloc(FLAC_MAX_CHANNELS * sizeof(int32_t*));
-    for (int32_t i = 0; i < FLAC_MAX_CHANNELS; i++)
+    if (psramInit())
+      s_samplesBuffer[i] = (int32_t*)ps_malloc((size_t)s_maxBlocksize * sizeof(int32_t));
+    if (!s_samplesBuffer[i])
+      s_samplesBuffer[i] = (int32_t*)malloc((size_t)s_maxBlocksize * sizeof(int32_t));
+    if (!s_samplesBuffer[i])
     {
-      s_samplesBuffer[i] = (int32_t*)malloc(s_maxBlocksize * sizeof(int32_t));
-      if (!s_samplesBuffer[i])
-      {
-        log_e("not enough memory to allocate flacdecoder buffers");
-        return false;
-      }
+      log_e("not enough memory to allocate flacdecoder buffers");
+      freeBuffers();
+      return false;
     }
   }
 

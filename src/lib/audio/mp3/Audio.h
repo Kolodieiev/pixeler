@@ -39,6 +39,7 @@ public:
   int32_t getBufsize();
   void setBufsize(size_t mbs);            // default is m_buffSizePSRAM for psram, and m_buffSizeRAM without psram
   void changeMaxBlockSize(uint16_t mbs);  // is default 1600 for mp3 and aac, set 16384 for FLAC
+  bool ensureMaxBlockSize(uint16_t mbs);
   uint16_t getMaxBlockSize();             // returns maxBlockSize
   size_t freeSpace();                     // number of free bytes to overwrite
   size_t writeSpace();                    // space fom writepointer to bufferend
@@ -61,6 +62,7 @@ protected:
   size_t m_dataLength = 0;
   size_t m_resBuffSizeRAM = 4096;        // reserved buffspace, >= one wav  frame
   size_t m_resBuffSizePSRAM = 4096 * 6;  // reserved buffspace, >= one flac frame
+  size_t m_reservedSize = 0;
   size_t m_maxBlockSize = 1600;
   uint8_t* m_buffer = NULL;
   uint8_t* m_writePtr = NULL;
@@ -131,8 +133,8 @@ private:
 
   bool latinToUTF8(char* buff, size_t bufflen, bool UTF8check = true);
   void htmlToUTF8(char* str);
-  void setDefaults();  // free buffers and set defaults
-  void initInBuff();
+  bool setDefaults(bool initialize_buffer = true);  // free buffers and set defaults
+  bool initInBuff();
   bool httpPrint(const char* host);
   bool httpRange(const char* host, uint32_t range);
   void processLocalFile();
@@ -300,13 +302,9 @@ private:
   {
     char* ps_str = NULL;
     if (psramInit())
-    {
       ps_str = (char*)ps_malloc(len);
-    }
-    else
-    {
+    if (!ps_str)
       ps_str = (char*)malloc(len);
-    }
     if (!ps_str)
       log_e("oom");
     return ps_str;
@@ -316,13 +314,9 @@ private:
   {
     char* ps_str = NULL;
     if (psramInit())
-    {
       ps_str = (char*)ps_calloc(len, size);
-    }
-    else
-    {
+    if (!ps_str)
       ps_str = (char*)calloc(len, size);
-    }
     if (!ps_str)
       log_e("oom");
     return ps_str;
@@ -332,13 +326,9 @@ private:
   {
     char* ps_str = NULL;
     if (psramInit())
-    {
       ps_str = (char*)ps_realloc(ptr, len);
-    }
-    else
-    {
+    if (!ps_str)
       ps_str = (char*)realloc(ptr, len);
-    }
     if (!ps_str)
       log_e("oom");
     return ps_str;
@@ -353,13 +343,9 @@ private:
     };
     char* ps_str = NULL;
     if (psramInit())
-    {
       ps_str = (char*)ps_malloc(strlen(str) + 1);
-    }
-    else
-    {
+    if (!ps_str)
       ps_str = (char*)malloc(strlen(str) + 1);
-    }
     if (!ps_str)
     {
       log_e("oom");
@@ -528,6 +514,7 @@ private:
   uint32_t _equalizer_applied_generation{0};
   bool _equalizer_enabled{false};
   bool _equalizer_applied_enabled{false};
+  bool _is_initialized{false};
 
   enum : int
   {

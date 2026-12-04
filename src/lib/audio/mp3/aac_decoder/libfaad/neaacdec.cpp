@@ -223,15 +223,15 @@ int8_t can_decode_ot(const uint8_t object_type) {
 //——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void* faad_malloc(size_t size) {
     char* ps_str = NULL;
-    if(psramFound()){ps_str = (char*) ps_malloc(size);}
-    else             {ps_str = (char*)    malloc(size);}
+    if(psramInit()){ps_str = (char*) ps_malloc(size);}
+    if(!ps_str){ps_str = (char*)malloc(size);}
     return ps_str;
 }
 //——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void* faad_calloc(size_t len, size_t size) {
     char* ps_str = NULL;
-    if(psramFound()){ps_str = (char*) ps_calloc(len, size);}
-    else            {ps_str = (char*)    calloc(len, size);}
+    if(psramInit()){ps_str = (char*) ps_calloc(len, size);}
+    if(!ps_str){ps_str = (char*)calloc(len, size);}
     return ps_str;
 }
 //——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -567,6 +567,10 @@ NeAACDecHandle      NeAACDecOpen(void) {
     for(i = 0; i < MAX_SYNTAX_ELEMENTS; i++) { hDecoder->sbr[i] = NULL; }
 #endif
     hDecoder->drc = drc_init(REAL_CONST(1.0), REAL_CONST(1.0));
+    if (!hDecoder->drc) {
+        faad_free(&hDecoder);
+        return NULL;
+    }
     return hDecoder;
 }
 //——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -2454,6 +2458,7 @@ void cfftu(cfft_info* cfft) {
 //——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 drc_info* drc_init(real_t cut, real_t boost) {
     drc_info* drc = (drc_info*)faad_malloc(sizeof(drc_info));
+    if (!drc) return NULL;
     memset(drc, 0, sizeof(drc_info));
     drc->ctrl1 = cut;
     drc->ctrl2 = boost;
@@ -3970,7 +3975,12 @@ void faad_imdct(mdct_info* mdct, real_t* X_in, real_t* X_out) {
     #endif
 #endif
     // complex_t Z1[512];
-    complex_t* Z1 = (complex_t*)ps_malloc(512 * sizeof(complex_t));
+    complex_t* Z1 = (complex_t*)faad_malloc(512 * sizeof(complex_t));
+    if (!Z1) {
+        log_e("AAC IMDCT allocation failed");
+        memset(X_out, 0, mdct->N * sizeof(real_t));
+        return;
+    }
     complex_t*      sincos = mdct->sincos;
     uint16_t N = mdct->N;
     uint16_t N2 = N >> 1;
@@ -4047,7 +4057,12 @@ void faad_mdct(mdct_info* mdct, real_t* X_in, real_t* X_out) {
     uint16_t k;
     complex_t       x;
     // complex_t Z1[512];
-    complex_t* Z1 = (complex_t*)ps_malloc(512 * sizeof(complex_t));
+    complex_t* Z1 = (complex_t*)faad_malloc(512 * sizeof(complex_t));
+    if (!Z1) {
+        log_e("AAC MDCT allocation failed");
+        memset(X_out, 0, mdct->N * sizeof(real_t));
+        return;
+    }
     complex_t*      sincos = mdct->sincos;
     uint16_t N = mdct->N;
     uint16_t N2 = N >> 1;
@@ -4494,8 +4509,8 @@ uint8_t reordered_spectral_data(NeAACDecStruct* hDecoder, ic_stream* ics, bitfil
     uint16_t numberOfSegments, numberOfSets, numberOfCodewords;
     // codeword_t codeword[512];
     // bits_t     segment[512];
-    codeword_t* codeword = (codeword_t*)ps_malloc(sizeof(codeword_t) * 512);
-    bits_t* segment = (bits_t*)ps_malloc(sizeof(bits_t) * 512);
+    codeword_t* codeword = (codeword_t*)faad_malloc(sizeof(codeword_t) * 512);
+    bits_t* segment = (bits_t*)faad_malloc(sizeof(bits_t) * 512);
     uint16_t sp_offset[8];
     uint16_t g, i, sortloop, set, bitsread;
     /*uint16_t bitsleft, codewordsleft*/;
@@ -4503,6 +4518,11 @@ uint8_t reordered_spectral_data(NeAACDecStruct* hDecoder, ic_stream* ics, bitfil
     const uint16_t nshort = hDecoder->frameLength / 8;
     const uint16_t sp_data_len = ics->length_of_reordered_spectral_data;
     const uint8_t* PreSortCb;
+    if (!codeword || !segment) {
+        log_e("AAC spectral buffer allocation failed");
+        ret = 10;
+        goto exit;
+    }
     /* no data (e.g. silence) */
     if(sp_data_len == 0) {ret = 0; goto exit;}
     /* since there is spectral data, at least one codeword has nonzero length */

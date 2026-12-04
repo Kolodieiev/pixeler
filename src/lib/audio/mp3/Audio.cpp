@@ -88,14 +88,20 @@ size_t AudioBuffer::init()
   if (m_buffer)
     free(m_buffer);
   m_buffer = NULL;
-  if (psramInit() && m_buffSizePSRAM > 0)
+  m_f_init = false;
+  m_f_psramFound = false;
+  m_buffSize = 0;
+  m_reservedSize = 0;
+  if (psramInit() && m_buffSizePSRAM > m_resBuffSizePSRAM &&
+      m_buffSizePSRAM - m_resBuffSizePSRAM >= m_maxBlockSize)
   {  // PSRAM found, AudioBuffer will be allocated in PSRAM
     m_f_psramFound = true;
     m_buffSize = m_buffSizePSRAM;
     m_buffer = (uint8_t*)ps_calloc(m_buffSize, sizeof(uint8_t));
     m_buffSize = m_buffSizePSRAM - m_resBuffSizePSRAM;
   }
-  if (m_buffer == NULL)
+  if (m_buffer == NULL && m_buffSizeRAM > m_resBuffSizeRAM &&
+      m_buffSizeRAM - m_resBuffSizeRAM >= m_maxBlockSize)
   {  // PSRAM not found, not configured or not enough available
     m_f_psramFound = false;
     m_buffer = (uint8_t*)calloc(m_buffSizeRAM, sizeof(uint8_t));
@@ -105,6 +111,7 @@ size_t AudioBuffer::init()
   if (!m_buffer)
     return 0;
 
+  m_reservedSize = m_f_psramFound ? m_resBuffSizePSRAM : m_resBuffSizeRAM;
   m_f_init = true;
   resetBuffer();
   return m_buffSize;
@@ -119,6 +126,44 @@ void AudioBuffer::changeMaxBlockSize(uint16_t mbs)
 {
   m_maxBlockSize = mbs;
   return;
+}
+
+bool AudioBuffer::ensureMaxBlockSize(uint16_t mbs)
+{
+  if (m_reservedSize >= mbs && m_buffSize > mbs)
+  {
+    m_maxBlockSize = mbs;
+    return true;
+  }
+
+  const size_t filled = bufferFilled();
+  const size_t buffer_size = max(m_buffSize, (size_t)mbs + 1);
+  uint8_t* buffer = nullptr;
+  bool in_psram = false;
+  if (psramInit())
+  {
+    buffer = (uint8_t*)ps_malloc(buffer_size + mbs);
+    in_psram = buffer != nullptr;
+  }
+  if (!buffer)
+    buffer = (uint8_t*)malloc(buffer_size + mbs);
+  if (!buffer)
+    return false;
+
+  const size_t first_part = min(filled, (size_t)(m_endPtr - m_readPtr));
+  memcpy(buffer, m_readPtr, first_part);
+  memcpy(buffer + first_part, m_buffer, filled - first_part);
+  free(m_buffer);
+  m_buffer = buffer;
+  m_buffSize = buffer_size;
+  m_reservedSize = mbs;
+  m_maxBlockSize = mbs;
+  m_readPtr = m_buffer;
+  m_endPtr = m_buffer + m_buffSize;
+  m_writePtr = filled == m_buffSize ? m_buffer : m_buffer + filled;
+  m_f_isEmpty = filled == 0;
+  m_f_psramFound = in_psram;
+  return true;
 }
 
 uint16_t AudioBuffer::getMaxBlockSize()
@@ -278,29 +323,38 @@ bool Audio::begin()
 {
   clientsecure.setInsecure();
 
+  _is_initialized = false;
+  if (!mutex_playAudioData)
+  {
+    log_e("Failed to create audio mutex");
+    return false;
+  }
   m_f_psramFound = psramInit();
 
-  if (m_f_psramFound)
-  {  // shift mem in psram
-    m_chbufSize = 4096;
-    m_ibuffSize = 4096;
+  m_chbufSize = 4096;
+  m_ibuffSize = 4096;
+  x_ps_free(&m_chbuf);
+  x_ps_free(&m_ibuff);
+  x_ps_free(&m_outBuff);
+  x_ps_free(&m_lastHost);
+  m_outBuff = (int16_t*)x_ps_malloc(m_outbuffSize * sizeof(int16_t));
+  m_chbuf = (char*)x_ps_malloc(m_chbufSize);
+  m_ibuff = (char*)x_ps_malloc(m_ibuffSize);
+
+  if (!m_chbuf || !m_outBuff || !m_ibuff)
+  {
     x_ps_free(&m_chbuf);
     x_ps_free(&m_ibuff);
     x_ps_free(&m_outBuff);
-    x_ps_free(&m_lastHost);
-    m_outBuff = (int16_t*)x_ps_malloc(m_outbuffSize * sizeof(int16_t));
-    m_chbuf = (char*)x_ps_malloc(m_chbufSize);
-    m_ibuff = (char*)x_ps_malloc(m_ibuffSize);
-
-    if (!m_chbuf || !m_outBuff || !m_ibuff)
-      log_e("oom");
+    return false;
   }
 
   m_sampleRate = 44100;
 
   computeLimit();  // first init, vol = 21, vol_steps = 21
 
-  return _i2s_out.init(m_sampleRate);
+  _is_initialized = _i2s_out.init(m_sampleRate);
+  return _is_initialized;
 }
 
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -308,7 +362,7 @@ Audio::~Audio()
 {
   _i2s_out.deinit();
 
-  setDefaults();
+  setDefaults(false);
 
   x_ps_free(&m_playlistBuff);
   x_ps_free(&m_chbuf);
@@ -318,12 +372,13 @@ Audio::~Audio()
   x_ps_free(&m_lastM3U8host);
   x_ps_free(&hsl_ID3Buff);
 
-  vSemaphoreDelete(mutex_playAudioData);
+  if (mutex_playAudioData)
+    vSemaphoreDelete(mutex_playAudioData);
 
   _fs.closeFile(_audio_file);
 }
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-void Audio::initInBuff()
+bool Audio::initInBuff()
 {
   if (!InBuff.isInitialized())
   {
@@ -332,8 +387,11 @@ void Audio::initInBuff()
     {
       log_i("PSRAM %sfound, inputBufferSize: %u bytes", psramInit() ? "" : "not ", size - 1);
     }
+    else
+      return false;
   }
   changeMaxBlockSize(1600);  // default size mp3 or aac
+  return true;
 }
 
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -350,14 +408,15 @@ void Audio::I2Sstop()
 }
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-void Audio::setDefaults()
+bool Audio::setDefaults(bool initialize_buffer)
 {
   stopSong();
   portENTER_CRITICAL(&_equalizer_lock);
   _equalizer_generation++;
   portEXIT_CRITICAL(&_equalizer_lock);
-  initInBuff();  // initialize InputBuffer if not already done
-  InBuff.resetBuffer();
+  const bool buffer_ready = !initialize_buffer || initInBuff();
+  if (InBuff.isInitialized())
+    InBuff.resetBuffer();
   mp3_decoder.freeBuffers();
   flac_decoder.freeBuffers();
   aac_decoder.freeBuffers();
@@ -435,6 +494,7 @@ void Audio::setDefaults()
     m_m3u8Codec = CODEC_AAC;
   }  // reset to default
   m_f_reset_m3u8Codec = true;
+  return buffer_ready;
 }
 
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -449,6 +509,12 @@ void Audio::setConnectionTimeout(uint16_t timeout_ms, uint16_t timeout_ms_ssl)
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 bool Audio::connecttohost(const char* host, const char* user, const char* pwd)
 {  // user and pwd for authentification only, can be empty
+
+  if (!_is_initialized)
+  {
+    log_e("Audio is not initialized");
+    return false;
+  }
 
   if (!_wifi.isEnabled() || !_wifi.isConnected())
   {
@@ -506,7 +572,11 @@ bool Audio::connecttohost(const char* host, const char* user, const char* pwd)
   }  // max length in Chrome DevTools
 
   c_host = x_ps_strdup(host);  // make a copy
+  if (!c_host)
+    goto exit;
   h_host = urlencode(c_host, true);
+  if (!h_host)
+    goto exit;
 
   trim(h_host);  // remove leading and trailing spaces
   lenHost = strlen(h_host);
@@ -545,7 +615,11 @@ bool Audio::connecttohost(const char* host, const char* user, const char* pwd)
     port = atoi(c_host + pos_colon + 1);  // Get portnumber as integer
     h_host[pos_colon] = '\0';
   }
-  setDefaults();
+  if (!setDefaults())
+  {
+    log_e("Failed to initialize input buffer");
+    goto exit;
+  }
   rqh = x_ps_calloc(lenHost + strlen(authorization) + 330, 1);  // http request header
   if (!rqh)
   {
@@ -917,6 +991,12 @@ bool Audio::httpRange(const char* host, uint32_t range)
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 bool Audio::connecttoFS(const char* path, int32_t fileStartPos)
 {
+  if (!_is_initialized)
+  {
+    log_e("Audio is not initialized");
+    return false;
+  }
+
   xSemaphoreTakeRecursive(mutex_playAudioData, 0.3 * configTICK_RATE_HZ);
   bool res = false;
   int16_t dotPos;
@@ -936,7 +1016,11 @@ bool Audio::connecttoFS(const char* path, int32_t fileStartPos)
     goto exit;
   }  // guard
 
-  setDefaults();  // free buffers an set defaults
+  if (!setDefaults())
+  {
+    log_e("Failed to initialize input buffer");
+    goto exit;
+  }
 
   if (endsWith(path, ".mp3"))
     codec = CODEC_MP3;
@@ -981,9 +1065,11 @@ bool Audio::connecttoFS(const char* path, int32_t fileStartPos)
   m_dataMode = AUDIO_LOCALFILE;
 
   res = initializeDecoder(codec);
-  m_codec = codec;
   if (res)
+  {
+    m_codec = codec;
     m_f_running = true;
+  }
   else
     _fs.closeFile(_audio_file);
 
@@ -2702,10 +2788,6 @@ bool Audio::readPlayListData()
   char pl[512] = {0};  // playlistLine
   uint32_t ctl = 0;
   // delete all memory in m_playlistContent
-  if (m_playlistFormat == FORMAT_M3U8 && !m_f_psramFound)
-  {
-    log_e("m3u8 playlists requires PSRAM enabled!");
-  }
   vector_clear_and_shrink(m_playlistContent);
   while (true)
   {  // outer while
@@ -3641,7 +3723,8 @@ void Audio::processLocalFile()
       uint8_t codec = determineOggCodec(InBuff.getReadPtr(), maxFrameSize);
       if (codec == CODEC_FLAC)
       {
-        initializeDecoder(codec);
+        if (!initializeDecoder(codec))
+          return;
         m_codec = CODEC_FLAC;
         return;
       }
@@ -3818,7 +3901,8 @@ void Audio::processWebStream()
       uint8_t codec = determineOggCodec(InBuff.getReadPtr(), maxFrameSize);
       if (codec == CODEC_FLAC)
       {
-        initializeDecoder(codec);
+        if (!initializeDecoder(codec))
+          return;
         m_codec = codec;
       }
     }
@@ -3965,7 +4049,8 @@ void Audio::processWebFile()
     uint8_t codec = determineOggCodec(InBuff.getReadPtr(), maxFrameSize);
     if (codec == CODEC_FLAC)
     {
-      initializeDecoder(codec);
+      if (!initializeDecoder(codec))
+        return;
       m_codec = codec;
       return;
     }
@@ -4784,9 +4869,9 @@ bool Audio::initializeDecoder(uint8_t codec)
       }
       break;
     case CODEC_FLAC:
-      if (!m_f_psramFound)
+      if (!InBuff.ensureMaxBlockSize(m_frameSizeFLAC))
       {
-        log_i("FLAC works only with PSRAM!");
+        log_e("Not enough memory for FLAC input buffer");
         goto exit;
       }
       if (!flac_decoder.allocateBuffers())
@@ -4796,7 +4881,6 @@ bool Audio::initializeDecoder(uint8_t codec)
       }
       gfH = ESP.getFreeHeap();
       hWM = uxTaskGetStackHighWaterMark(NULL);
-      InBuff.changeMaxBlockSize(m_frameSizeFLAC);
       log_i("FLACDecoder has been initialized, free Heap: %lu bytes , free stack %lu DWORDs", (long unsigned int)gfH, (long unsigned int)hWM);
       break;
     case CODEC_WAV:
