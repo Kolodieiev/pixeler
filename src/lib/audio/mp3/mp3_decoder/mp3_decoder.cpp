@@ -2276,7 +2276,7 @@ int32_t MP3Decoder::DecodeHuffmanPairs(int32_t* xy, int32_t nVals, int32_t tabId
 
   if (tabType == oneShot)
   {
-    maxBits = static_cast<int32_t>((pgm_read_word(&tBase[0]) >> 0) & 0x000f);
+    maxBits = static_cast<int32_t>((tBase[0] >> 0) & 0x000f);
     if (maxBits <= 0)
       return -1;
     tBase++;
@@ -2308,7 +2308,7 @@ int32_t MP3Decoder::DecodeHuffmanPairs(int32_t* xy, int32_t nVals, int32_t tabId
 
       while (nVals > 0 && cachedBits >= 11)
       {
-        cw = pgm_read_word(&tBase[cache >> (32 - maxBits)]);
+        cw = tBase[cache >> (32 - maxBits)];
 
         len = static_cast<int32_t>((cw >> 12) & 0x000f);
         cachedBits -= len;
@@ -2372,10 +2372,10 @@ int32_t MP3Decoder::DecodeHuffmanPairs(int32_t* xy, int32_t nVals, int32_t tabId
 
       while (nVals > 0 && cachedBits >= 11)
       {
-        maxBits = static_cast<int32_t>((pgm_read_word(&tCurr[0]) >> 0) & 0x000f);
+        maxBits = static_cast<int32_t>((tCurr[0] >> 0) & 0x000f);
         if (maxBits <= 0)
           return -1;
-        cw = pgm_read_word(&tCurr[(cache >> (32 - maxBits)) + 1]);
+        cw = tCurr[(cache >> (32 - maxBits)) + 1];
         len = static_cast<int32_t>((cw >> 12) & 0x000f);
         if (!len)
         {
@@ -2539,7 +2539,7 @@ int32_t MP3Decoder::DecodeHuffmanQuads(int32_t* vwxy, int32_t nVals, int32_t tab
 
     while (i < (nVals - 3) && cachedBits >= 10)
     {
-      cw = pgm_read_byte(&tBase[cache >> (32 - maxBits)]);
+      cw = tBase[cache >> (32 - maxBits)];
       len = static_cast<int32_t>((cw >> 4) & 0x0f);
       cachedBits -= len;
       cache <<= len;
