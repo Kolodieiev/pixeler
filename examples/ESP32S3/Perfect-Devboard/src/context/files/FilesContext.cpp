@@ -562,7 +562,11 @@ void FilesContext::removeFile()
   if (!_fs.startRemoving(filename.c_str()))
     showResultToast(false);
   else
+  {
+    _remove_pos = _files_list->getCurrItemID() - 1;
+    _removal_pending = true;
     showRemovingTmpl();
+  }
 }
 
 //-------------------------------------------------------------------------------------------
@@ -801,6 +805,7 @@ void FilesContext::openNextLevel()
   if (!_fs.dirExistSilently(next_dir_path.c_str()))
     return;
 
+  _dir_positions.push_back(_files_list->getCurrItemID() - 1);
   _breadcrumbs.push_back(next_dir);
   indexCurDir();
   fillFilesTmpl();
@@ -810,9 +815,20 @@ void FilesContext::openPrevlevel()
 {
   if (_breadcrumbs.size() > 0)
   {
+    const String previous_dir = _breadcrumbs.back().substring(1);
+    uint16_t file_pos = _dir_positions.back();
+    _dir_positions.pop_back();
     _breadcrumbs.pop_back();
     indexCurDir();
-    fillFilesTmpl();
+    for (size_t i = 0; i < _files.size(); ++i)
+    {
+      if (_files[i].isDir() && previous_dir == _files[i].getName())
+      {
+        file_pos = i;
+        break;
+      }
+    }
+    fillFilesTmpl(file_pos);
   }
   else
   {
@@ -826,19 +842,29 @@ void FilesContext::indexCurDir()
   _files = _fs.indexAll(dir_path.c_str());
 }
 
-void FilesContext::fillFilesTmpl()
+void FilesContext::fillFilesTmpl(uint16_t file_pos)
 {
   _files_list->delWidgets();
 
   std::vector<MenuItem*> items;
 
-  makeMenuFilesItems(items, 0, _files_list->getItemsPerPage());
+  if (_files.empty())
+    file_pos = 0;
+  else if (file_pos >= _files.size())
+    file_pos = _files.size() - 1;
+
+  const uint16_t page_size = _files_list->getItemsPerPage();
+  const uint16_t page_start = page_size ? (file_pos / page_size) * page_size : 0;
+  makeMenuFilesItems(items, page_start, page_size);
 
   for (size_t i = 0; i < items.size(); ++i)
     _files_list->addItem(items[i]);
 
-  _scrollbar->setValue(0);
+  for (uint16_t i = page_start; i < file_pos; ++i)
+    _files_list->focusDown();
+
   _scrollbar->setMax(_files.size());
+  _scrollbar->setValue(file_pos);
 
   updateFileInfo();
 }
@@ -892,9 +918,18 @@ void FilesContext::finishTaskState(bool result)
 {
   showResultToast(result);
 
+  uint16_t file_pos = 0;
+  if (_removal_pending)
+  {
+    file_pos = _remove_pos;
+    if (result && file_pos > 0)
+      --file_pos;
+    _removal_pending = false;
+  }
+
   indexCurDir();
   showFilesTmpl();
-  fillFilesTmpl();
+  fillFilesTmpl(file_pos);
 }
 
 void FilesContext::taskDoneHandler(bool result, void* arg)

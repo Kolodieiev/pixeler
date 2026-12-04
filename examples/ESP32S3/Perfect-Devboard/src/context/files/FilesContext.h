@@ -106,7 +106,7 @@ private:
   void openPrevlevel();
   //
   void indexCurDir();
-  void fillFilesTmpl();
+  void fillFilesTmpl(uint16_t file_pos = 0);
   void saveDialogResult();
 
   void makeMenuFilesItems(std::vector<MenuItem*>& items, uint16_t file_pos, uint8_t size);
@@ -143,6 +143,7 @@ private:
   String _old_name;
   std::vector<FileInfo> _files;
   std::vector<String> _breadcrumbs;
+  std::vector<uint16_t> _dir_positions;
 
   LuaContext* _lua_context{nullptr};
   Notification* _notification{nullptr};
@@ -162,6 +163,7 @@ private:
 
   unsigned long _upd_msg_time{0};
   uint16_t _qr_width{0};
+  uint16_t _remove_pos{0};
 
   Mode _mode{MODE_NAVIGATION};
   uint8_t _upd_counter{0};
@@ -169,4 +171,5 @@ private:
   bool _has_moving_file{false};
   bool _has_copying_file{false};
   bool _dialog_success_res{false};
+  bool _removal_pending{false};
 };
