@@ -11,7 +11,7 @@ void push_get_resp_to_lua(const String& url, HTTPClient& http, int http_code, lu
 {
   if (http_code != HTTP_CODE_OK)
   {
-    log_e("Отримали помилку за запитом: %s", url.c_str());
+    log_e("Отримали помилку за запитом: %s: %d", url.c_str(), http_code);
     lua_pushstring(L, emptyString.c_str());
   }
   else
@@ -25,7 +25,7 @@ void push_post_resp_to_lua(const String& url, const String& req_data, HTTPClient
 {
   if (http_code != HTTP_CODE_OK)
   {
-    log_e("Отримали помилку за запитом: %s\n З даними: ", url.c_str(), req_data.c_str());
+    log_e("Отримали помилку за запитом: %s: %d\n З даними: %s", url.c_str(), http_code, req_data.c_str());
     lua_pushstring(L, emptyString.c_str());
   }
   else
