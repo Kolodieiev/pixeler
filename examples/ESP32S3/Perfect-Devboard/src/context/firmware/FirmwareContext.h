@@ -1,7 +1,14 @@
 #pragma once
-#include <stdint.h>
+
+#include <esp_ota_ops.h>
+#include <stdio.h>
+
+#include <vector>
 
 #include "context/IContext.h"
+#include "manager/file/FileInfo.h"
+#include "widget/menu/FixedMenu.h"
+#include "widget/progress/ProgressBar.h"
 
 using namespace pixeler;
 
@@ -9,20 +16,41 @@ class FirmwareContext : public IContext
 {
 public:
   FirmwareContext();
-  virtual ~FirmwareContext() {}
+  ~FirmwareContext() override;
 
 protected:
-  virtual bool loop() override;
-  virtual void update() override;
+  bool loop() override;
+  void update() override;
 
 private:
-  enum Widget_ID : uint8_t
+  enum Mode : uint8_t
   {
-    ID_NAVBAR = 1,
-    ID_TITLE,
-    ID_AUTHOR,
-    ID_VERSION,
+    MODE_FILES,
+    MODE_INSTALL,
+    MODE_WRITING,
   };
 
-  void showUpdating();
+  void showFiles();
+  void showInstallMenu();
+  void showProgress();
+  void startWriting(bool primary);
+  void writeChunk();
+  void finishWriting();
+  void bootAlternative();
+  bool loadAlternative();
+
+  std::vector<FileInfo> _files;
+  String _selected_name;
+  String _alternative_name;
+  FixedMenu* _menu{nullptr};
+  ProgressBar* _progress{nullptr};
+  FILE* _file{nullptr};
+  const esp_partition_t* _target{nullptr};
+  esp_ota_handle_t _ota_handle{0};
+  uint8_t* _buffer{nullptr};
+  uint32_t _file_size{0};
+  uint32_t _written{0};
+  Mode _mode{MODE_FILES};
+  bool _ota_active{false};
+  bool _primary{false};
 };
