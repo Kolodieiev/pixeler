@@ -191,6 +191,7 @@ private:
   //+++ W E B S T R E A M  -  H E L P   F U N C T I O N S +++
   uint16_t readMetadata(uint16_t b, bool first = false);
   size_t readChunkSize(uint8_t* bytes);
+  bool readChunkSizeNonBlocking(uint32_t& size);
   bool readID3V1Tag();
   boolean streamDetection(uint32_t bytesAvail);
   void seek_m4a_stsz();
@@ -677,7 +678,12 @@ private:
   bool loc_audioHeaderFound{false};
 
   uint32_t web_chunkSize{0};  // chunkcount read from stream
-  bool web_f_skipCRLF{false};
+  uint32_t _chunk_header_size{0};
+  uint32_t _chunk_header_started_at{0};
+  uint16_t _chunk_header_length{0};
+  uint8_t _chunk_header_state{0};
+  bool _chunk_header_has_digits{false};
+  bool _chunk_header_waiting{false};
 
   uint32_t web_byteCounter{0};          // count received data
   bool web_f_waitingForPayload{false};  // waiting for payload

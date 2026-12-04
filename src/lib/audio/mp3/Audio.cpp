@@ -29,6 +29,17 @@ static constexpr float EQUALIZER_LOW_FREQUENCY = 250.0f;
 static constexpr float EQUALIZER_HIGH_FREQUENCY = 4000.0f;
 static constexpr float EQUALIZER_MAX_GAIN_DB = 12.0f;
 static constexpr float EQUALIZER_TWO_PI = 6.28318530717958647692f;
+static constexpr uint16_t CHUNK_HEADER_MAX_LENGTH = 1024;
+static constexpr uint32_t CHUNK_HEADER_TIMEOUT_MS = 2000;
+
+enum : uint8_t
+{
+  CHUNK_SIZE,
+  CHUNK_EXTENSION,
+  CHUNK_SIZE_LF,
+  CHUNK_DATA_CR,
+  CHUNK_DATA_LF
+};
 
 typedef struct
 {
@@ -3811,7 +3822,11 @@ void Audio::processWebStream()
     m_f_stream = false;
     web_chunkSize = 0;
     m_metacount = m_metaint;
-    web_f_skipCRLF = false;
+    _chunk_header_size = 0;
+    _chunk_header_length = 0;
+    _chunk_header_state = CHUNK_SIZE;
+    _chunk_header_has_digits = false;
+    _chunk_header_waiting = false;
     m_f_allDataReceived = false;
     readMetadata(0, true);  // reset all static vars
   }
@@ -3819,38 +3834,26 @@ void Audio::processWebStream()
     availableBytes = _client->available();  // available from stream
 
   // chunked data tramsfer - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  if (m_f_chunked && availableBytes)
+  if (m_f_chunked && !m_f_allDataReceived)
   {
-    uint8_t readedBytes = 0;
     if (!web_chunkSize)
     {
-      if (web_f_skipCRLF)
+      if (!readChunkSizeNonBlocking(web_chunkSize))
       {
-        if (_client->available() < 2)
-        {  // avoid getting out of sync
-          log_i("webstream chunked: not enough bytes available for skipCRLF");
-          return;
-        }
-        int a = _client->read();
-        if (a != 0x0D)
-          log_e("chunk count error, expected: 0x0D, received: 0x%02X", a);  // skipCR
-        int b = _client->read();
-        if (b != 0x0A)
-          log_e("chunk count error, expected: 0x0A, received: 0x%02X", b);  // skipLF
-        web_f_skipCRLF = false;
+        if (m_f_running && m_f_stream)
+          streamDetection(0);
+        return;
       }
-      if (_client->available())
+      if (!web_chunkSize)
       {
-        web_chunkSize = readChunkSize(&readedBytes);
-        if (web_chunkSize > 0)
-        {
-          web_f_skipCRLF = true;  // skip next CRLF
-        }
-        // log_e("chunk size: %d", chunkSize);
+        m_f_allDataReceived = true;
+        return;
       }
     }
-    availableBytes = min(availableBytes, web_chunkSize);
+    availableBytes = min((uint32_t)_client->available(), web_chunkSize);
   }
+  else if (m_f_chunked)
+    availableBytes = 0;
 
   // we have metadata  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   if (m_f_metadata && availableBytes)
@@ -3941,6 +3944,11 @@ void Audio::processWebFile()
     m_t0 = millis();
     web_byteCounter = 0;
     web_chunkSize = 0;
+    _chunk_header_size = 0;
+    _chunk_header_length = 0;
+    _chunk_header_state = CHUNK_SIZE;
+    _chunk_header_has_digits = false;
+    _chunk_header_waiting = false;
     m_f_stream = false;
     m_audioDataSize = m_contentlength;
     m_webFilePos = 0;
@@ -3975,34 +3983,26 @@ void Audio::processWebFile()
   }
 
   // chunked data tramsfer - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  if (m_f_chunked && availableBytes)
+  if (m_f_chunked && !m_f_allDataReceived)
   {
-    uint8_t readedBytes = 0;
-    if (m_f_chunked && m_contentlength == web_byteCounter)
+    if (m_contentlength == web_byteCounter)
     {
-      if (web_chunkSize > 0)
+      if (!readChunkSizeNonBlocking(web_chunkSize))
       {
-        if (_client->available() < 2)
-        {  // avoid getting out of sync
-          log_i("webfile chunked: not enough bytes available for skipCRLF");
-          return;
-        }
-        int a = _client->read();
-        if (a != 0x0D)
-          log_e("chunk count error, expected: 0x0D, received: 0x%02X", a);  // skipCR
-        int b = _client->read();
-        if (b != 0x0A)
-          log_e("chunk count error, expected: 0x0A, received: 0x%02X", b);  // skipLF
+        if (m_f_running && m_f_stream)
+          streamDetection(0);
+        return;
       }
-      web_chunkSize = readChunkSize(&readedBytes);
       if (web_chunkSize == 0)
         m_f_allDataReceived = true;  // last chunk
       // log_e("chunk size: %d", chunkSize);
       m_contentlength += web_chunkSize;
       m_audioDataSize += web_chunkSize;
     }
-    availableBytes = min(availableBytes, m_contentlength - web_byteCounter);
+    availableBytes = min((uint32_t)_client->available(), m_contentlength - web_byteCounter);
   }
+  else if (m_f_chunked)
+    availableBytes = 0;
   if (!m_f_chunked && web_byteCounter >= m_audioDataSize)
   {
     m_f_allDataReceived = true;
@@ -6474,6 +6474,105 @@ uint16_t Audio::readMetadata(uint16_t maxBytes, bool first)
   return res;
 }
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+bool Audio::readChunkSizeNonBlocking(uint32_t& size)
+{
+  while (_client->available() > 0)
+  {
+    const int value = _client->read();
+    if (value < 0)
+      return false;
+
+    if (!_chunk_header_waiting)
+    {
+      _chunk_header_started_at = millis();
+      _chunk_header_waiting = true;
+    }
+
+    if (_chunk_header_state == CHUNK_DATA_CR)
+    {
+      if (value != '\r')
+        goto invalid;
+      _chunk_header_state = CHUNK_DATA_LF;
+      continue;
+    }
+    if (_chunk_header_state == CHUNK_DATA_LF)
+    {
+      if (value != '\n')
+        goto invalid;
+      _chunk_header_state = CHUNK_SIZE;
+      continue;
+    }
+
+    if (++_chunk_header_length > CHUNK_HEADER_MAX_LENGTH)
+      goto invalid;
+
+    if (_chunk_header_state == CHUNK_SIZE_LF)
+    {
+      if (value != '\n')
+        goto invalid;
+      size = _chunk_header_size;
+      _chunk_header_size = 0;
+      _chunk_header_length = 0;
+      _chunk_header_has_digits = false;
+      _chunk_header_waiting = false;
+      _chunk_header_state = size ? CHUNK_DATA_CR : CHUNK_SIZE;
+      return true;
+    }
+
+    if (value == '\r')
+    {
+      if (!_chunk_header_has_digits)
+        goto invalid;
+      _chunk_header_state = CHUNK_SIZE_LF;
+      continue;
+    }
+
+    if (_chunk_header_state == CHUNK_EXTENSION)
+    {
+      if (value < 0x20 && value != '\t')
+        goto invalid;
+      continue;
+    }
+
+    uint32_t digit;
+    if (value >= '0' && value <= '9')
+      digit = value - '0';
+    else if (value >= 'a' && value <= 'f')
+      digit = value - 'a' + 10;
+    else if (value >= 'A' && value <= 'F')
+      digit = value - 'A' + 10;
+    else if (_chunk_header_has_digits && (value == ';' || value == ' ' || value == '\t'))
+    {
+      _chunk_header_state = CHUNK_EXTENSION;
+      continue;
+    }
+    else
+      goto invalid;
+
+    if (_chunk_header_size > (UINT32_MAX - digit) / 16)
+      goto invalid;
+    _chunk_header_size = _chunk_header_size * 16 + digit;
+    _chunk_header_has_digits = true;
+  }
+
+  if (!_client->connected() && _client->available() == 0)
+  {
+    log_e("connection lost while reading chunk header");
+    stopSong();
+  }
+  else if (_chunk_header_waiting && millis() - _chunk_header_started_at > CHUNK_HEADER_TIMEOUT_MS)
+  {
+    log_e("chunkedDataTransfer: timeout");
+    stopSong();
+  }
+  return false;
+
+invalid:
+  log_e("invalid chunk header");
+  stopSong();
+  return false;
+}
+
 size_t Audio::readChunkSize(uint8_t* bytes)
 {
   uint8_t byteCounter = 0;
