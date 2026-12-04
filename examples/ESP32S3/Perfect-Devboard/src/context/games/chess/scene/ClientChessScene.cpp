@@ -121,6 +121,9 @@ namespace chess
 
   void ClientChessScene::stopGame()
   {
+    if (_is_released)
+      return;
+
     unsubscribeClientHandlers();
     _is_released = true;
   }

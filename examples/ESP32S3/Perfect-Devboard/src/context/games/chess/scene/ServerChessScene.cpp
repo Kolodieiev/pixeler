@@ -60,6 +60,9 @@ namespace chess
 
   void ServerChessScene::stopGame()
   {
+    if (_is_released)
+      return;
+
     unsubscribeServerHandlers();
     _server.broadcastStopGame();  // Запрошуємо спостерігачів до лоббі
     _is_released = true;
