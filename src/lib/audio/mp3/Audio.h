@@ -191,8 +191,9 @@ private:
 private:
   //+++ W E B S T R E A M  -  H E L P   F U N C T I O N S +++
   uint16_t readMetadata(uint16_t b, bool first = false);
-  size_t readChunkSize(uint8_t* bytes);
   bool readChunkSizeNonBlocking(uint32_t& size, uint16_t* budget = nullptr);
+  void resetHlsChunkState();
+  bool prepareHlsChunk();
   bool readID3V1Tag();
   boolean streamDetection(uint32_t bytesAvail);
   void seek_m4a_stsz();
@@ -704,12 +705,17 @@ private:
   uint32_t webts_byteCounter{0};         // count received data
   uint8_t ts_packet[TS_PACKET_SIZE]{0};  // m3u8 transport stream is always 188 bytes long
   uint8_t ts_packetPtr{0};
-  size_t webts_chunkSize{0};
 
   bool hsl_firstBytes{true};
   bool hsl_f_chunkFinished{false};
   uint32_t hsl_byteCounter{0};  // count received data
-  size_t hsl_chunkSize{0};
+  uint32_t _hls_chunk_remaining{0};
+  uint32_t _hls_trailer_started_at{0};
+  uint16_t _hls_trailer_length{0};
+  bool _hls_reading_trailers{false};
+  bool _hls_trailer_cr{false};
+  bool _hls_trailer_has_data{false};
+  bool _hls_body_complete{false};
   uint16_t hsl_ID3WritePtr{0};
   uint16_t hsl_ID3ReadPtr{0};
   uint8_t* hsl_ID3Buff{nullptr};
@@ -722,7 +728,10 @@ private:
   uint8_t parsepack_fillData{0};
 
   uint32_t parse_header_stime{0};
-  bool parse_heaser_f_time{false};
+  char _http_header_line[512]{};
+  uint16_t _http_header_line_length{0};
+  bool _http_header_active{false};
+  bool _http_content_type_seen{false};
 
   uint16_t meta_pos_ml{0};  // determines the current position in metaline
   uint16_t meta_metalen{0};

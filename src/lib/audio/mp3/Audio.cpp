@@ -450,6 +450,7 @@ bool Audio::setDefaults(bool initialize_buffer)
   log_i("buffers freed, free Heap: %lu bytes", (long unsigned int)ESP.getFreeHeap());
 
   m_f_timeout = false;
+  _http_header_active = false;
   m_f_chunked = false;  // Assume not chunked
   m_f_playing = false;
   //    m_f_ssl = false;
@@ -4098,9 +4099,10 @@ void Audio::processWebFile()
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void Audio::processWebStreamTS()
 {
-  uint32_t availableBytes;  // available bytes in stream
+  uint32_t availableBytes = 0;  // available bytes in stream
   uint8_t ts_packetStart = 0;
   uint8_t ts_packetLength = 0;
+  uint8_t packet_budget = 8;
   const uint32_t start_threshold = min(60000U, (uint32_t)InBuff.getBufsize() / 2);
 
   // first call, set some values to default ———————————————————————————————————
@@ -4112,7 +4114,7 @@ void Audio::processWebStreamTS()
     web_f_chunkFinished = false;
     web_f_nextRound = false;
     webts_byteCounter = 0;
-    webts_chunkSize = 0;
+    resetHlsChunkState();
     m_t0 = millis();
     ts_packetPtr = 0;
   }  // —————————————————————————————————————————————————————————————————————————
@@ -4124,32 +4126,37 @@ nextRound:
   web_f_nextRound = false;
   if (InBuff.freeSpace() < TS_PACKET_SIZE)
     return;
+  if (m_f_chunked && !prepareHlsChunk())
+  {
+    if (!m_f_running)
+      return;
+    goto processState;
+  }
+  if (_hls_body_complete)
+  {
+    web_f_chunkFinished = true;
+    goto processState;
+  }
   availableBytes = _client->available();
   if (availableBytes)
   {
-    /* If the m3u8 stream uses 'chunked data transfer' no content length is supplied. Then the chunk size determines the audio data to be processed.
-       However, the chunk size in some streams is limited to 32768 bytes, although the chunk can be larger. Then the chunk size is
-       calculated again. The data used to calculate (here readedBytes) the chunk size is not part of it.
-    */
-    uint8_t readedBytes = 0;
-    uint32_t minAvBytes = 0;
-    if (m_f_chunked && webts_chunkSize == webts_byteCounter)
-    {
-      webts_chunkSize += readChunkSize(&readedBytes);
-      goto exit;
-    }
-    if (webts_chunkSize)
-      minAvBytes = min3(availableBytes, TS_PACKET_SIZE - ts_packetPtr, webts_chunkSize - webts_byteCounter);
-    else
-      minAvBytes = min(availableBytes, (uint32_t)(TS_PACKET_SIZE - ts_packetPtr));
+    uint32_t minAvBytes = min(availableBytes, (uint32_t)(TS_PACKET_SIZE - ts_packetPtr));
+    if (m_f_chunked)
+      minAvBytes = min(minAvBytes, _hls_chunk_remaining);
+    else if (m_contentlength)
+      minAvBytes = min(minAvBytes, m_contentlength - webts_byteCounter);
 
     int res = _client->read(ts_packet + ts_packetPtr, minAvBytes);
     if (res > 0)
     {
       ts_packetPtr += res;
       webts_byteCounter += res;
+      if (m_f_chunked)
+        _hls_chunk_remaining -= res;
+      else if (m_contentlength && webts_byteCounter == m_contentlength)
+        _hls_body_complete = true;
       if (ts_packetPtr < TS_PACKET_SIZE)
-        return;  // not enough data yet, the process must be repeated if the packet size (TS_PACKET_SIZE bytes) is not reached
+        goto processState;
       ts_packetPtr = 0;
       if (web_f_firstPacket)
       {  // search for ID3 Header in the first packet
@@ -4193,39 +4200,33 @@ nextRound:
           InBuff.bytesWritten(ts_packetLength - ws);
         }
       }
-      if (webts_byteCounter == m_contentlength || webts_byteCounter == webts_chunkSize)
-      {
-        web_f_chunkFinished = true;
-        web_f_nextRound = false;
-        webts_byteCounter = 0;
-        int av = _client->available();
-        if (av == 7)
-          for (int i = 0; i < av; i++)
-            _client->read();  // waste last chunksize: 0x0D 0x0A 0x30 0x0D 0x0A 0x0D 0x0A (==0, end of chunked data transfer)
-      }
-      if (m_contentlength && webts_byteCounter > m_contentlength)
-      {
-        log_e("byteCounter overflow, byteCounter: %d, contentlength: %d", webts_byteCounter, m_contentlength);
-        return;
-      }
-      if (webts_chunkSize && webts_byteCounter > webts_chunkSize)
-      {
-        log_e("byteCounter overflow, byteCounter: %d, chunkSize: %d", webts_byteCounter, webts_chunkSize);
-        return;
-      }
     }
+  }
+  else if (!m_f_chunked && !_client->connected())
+  {
+    if (m_contentlength && webts_byteCounter < m_contentlength)
+    {
+      log_e("HLS segment ended early");
+      stopSong();
+      return;
+    }
+    _hls_body_complete = true;
+  }
+processState:
+  if (_hls_body_complete)
+  {
+    if (ts_packetPtr)
+    {
+      log_e("incomplete TS packet");
+      stopSong();
+      return;
+    }
+    web_f_chunkFinished = true;
+    web_f_nextRound = false;
   }
   if (web_f_chunkFinished)
   {
-    if (m_f_psramFound)
-    {
-      if (InBuff.bufferFilled() < 60000)
-      {
-        web_f_chunkFinished = false;
-        m_f_continue = true;
-      }
-    }
-    else
+    if (InBuff.bufferFilled() < start_threshold)
     {
       web_f_chunkFinished = false;
       m_f_continue = true;
@@ -4233,7 +4234,7 @@ nextRound:
   }
 
   // if the buffer is often almost empty issue a warning - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  if (m_f_stream)
+  if (m_f_stream && !_hls_body_complete)
   {
     if (streamDetection(availableBytes))
       goto exit;
@@ -4247,7 +4248,7 @@ nextRound:
     log_i("stream ready");
     log_i("buffer filled in %d ms", filltime);
   }
-  if (web_f_nextRound)
+  if (web_f_nextRound && --packet_budget)
   {
     goto nextRound;
   }
@@ -4261,7 +4262,7 @@ void Audio::processWebStreamHLS()
   uint16_t ID3BuffSize = 1024;
   if (m_f_psramFound)
     ID3BuffSize = 4096;
-  uint32_t availableBytes;  // available bytes in stream
+  uint32_t availableBytes = 0;
 
   // first call, set some values to default - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   if (m_f_firstCall)
@@ -4270,11 +4271,12 @@ void Audio::processWebStreamHLS()
     m_f_m3u8data = true;
     hsl_f_chunkFinished = false;
     hsl_byteCounter = 0;
-    hsl_chunkSize = 0;
+    resetHlsChunkState();
     hsl_ID3WritePtr = 0;
     hsl_ID3ReadPtr = 0;
     m_t0 = millis();
     hsl_firstBytes = true;
+    x_ps_free(&hsl_ID3Buff);
     hsl_ID3Buff = (uint8_t*)malloc(ID3BuffSize);
     if (!hsl_ID3Buff)
     {
@@ -4288,102 +4290,120 @@ void Audio::processWebStreamHLS()
   if (m_dataMode != AUDIO_DATA)
     return;  // guard
 
-  availableBytes = _client->available();
-  if (availableBytes)
-  {  // an ID3 header could come here
-    uint8_t readedBytes = 0;
+  if (!_hls_body_complete && (!m_f_chunked || prepareHlsChunk()))
+  {
+    availableBytes = _client->available();
+    if (m_f_chunked)
+      availableBytes = min(availableBytes, _hls_chunk_remaining);
+    else if (m_contentlength)
+      availableBytes = min(availableBytes, m_contentlength - hsl_byteCounter);
 
-    if (m_f_chunked && !hsl_chunkSize)
+    if (availableBytes)
     {
-      hsl_chunkSize = readChunkSize(&readedBytes);
-      hsl_byteCounter += readedBytes;
-    }
-
-    if (hsl_firstBytes)
-    {
-      if (hsl_ID3WritePtr < ID3BuffSize)
+      size_t to_read;
+      uint8_t* destination;
+      if (hsl_firstBytes)
       {
-        const uint32_t available = _client->available();
-        const size_t to_read = min((size_t)available, (size_t)(ID3BuffSize - hsl_ID3WritePtr));
-        if (to_read)
-        {
-          const int read = _client->read(&hsl_ID3Buff[hsl_ID3WritePtr], to_read);
-          if (read > 0)
-            hsl_ID3WritePtr += read;
-        }
-        return;
-      }
-      if (m_controlCounter < 100)
-      {
-        int res = read_ID3_Header(&hsl_ID3Buff[hsl_ID3ReadPtr], ID3BuffSize - hsl_ID3ReadPtr);
-        if (res >= 0)
-          hsl_ID3ReadPtr += res;
-        if (hsl_ID3ReadPtr > ID3BuffSize)
-        {
-          log_e("buffer overflow");
-          stopSong();
-          return;
-        }
-        return;
-      }
-      if (m_controlCounter != 100)
-        return;
-
-      if (InBuff.freeSpace() < ID3BuffSize - hsl_ID3ReadPtr)
-        return;
-      size_t ws = InBuff.writeSpace();
-      if (ws >= ID3BuffSize - hsl_ID3ReadPtr)
-      {
-        memcpy(InBuff.getWritePtr(), &hsl_ID3Buff[hsl_ID3ReadPtr], ID3BuffSize - hsl_ID3ReadPtr);
-        InBuff.bytesWritten(ID3BuffSize - hsl_ID3ReadPtr);
+        to_read = min((size_t)availableBytes, (size_t)(ID3BuffSize - hsl_ID3WritePtr));
+        destination = hsl_ID3Buff + hsl_ID3WritePtr;
       }
       else
       {
-        memcpy(InBuff.getWritePtr(), &hsl_ID3Buff[hsl_ID3ReadPtr], ws);
-        InBuff.bytesWritten(ws);
-        memcpy(InBuff.getWritePtr(), &hsl_ID3Buff[ws + hsl_ID3ReadPtr], ID3BuffSize - (hsl_ID3ReadPtr + ws));
-        InBuff.bytesWritten(ID3BuffSize - (hsl_ID3ReadPtr + ws));
+        to_read = min((size_t)availableBytes, InBuff.writeSpace());
+        destination = InBuff.getWritePtr();
       }
-      x_ps_free(&hsl_ID3Buff);
-      hsl_byteCounter += ID3BuffSize;
-      hsl_ID3Buff = NULL;
-      hsl_firstBytes = false;
+      if (to_read)
+      {
+        const int read = _client->read(destination, to_read);
+        if (read > 0)
+        {
+          if (hsl_firstBytes)
+            hsl_ID3WritePtr += read;
+          else
+            InBuff.bytesWritten(read);
+          hsl_byteCounter += read;
+          if (m_f_chunked)
+            _hls_chunk_remaining -= read;
+          else if (m_contentlength && hsl_byteCounter == m_contentlength)
+            _hls_body_complete = true;
+        }
+      }
     }
-
-    int bytesWasWritten = 0;
-    if (InBuff.writeSpace() >= availableBytes)
+    else if (!m_f_chunked && !_client->connected())
     {
-      //    if(availableBytes > 1024) availableBytes = 1024; // 1K throttle
-      bytesWasWritten = _client->read(InBuff.getWritePtr(), availableBytes);
-    }
-    else
-    {
-      bytesWasWritten = _client->read(InBuff.getWritePtr(), InBuff.writeSpace());
-    }
-    if (bytesWasWritten > 0)
-    {
-      InBuff.bytesWritten(bytesWasWritten);
-      hsl_byteCounter += bytesWasWritten;
-    }
-
-    if (hsl_byteCounter == m_contentlength || hsl_byteCounter == hsl_chunkSize)
-    {
-      hsl_f_chunkFinished = true;
-      hsl_byteCounter = 0;
+      if (m_contentlength && hsl_byteCounter < m_contentlength)
+      {
+        log_e("HLS segment ended early");
+        stopSong();
+        return;
+      }
+      _hls_body_complete = true;
     }
   }
+  if (!m_f_running)
+    return;
 
-  if (hsl_f_chunkFinished)
+  if (hsl_firstBytes && (hsl_ID3WritePtr >= 10 || _hls_body_complete))
   {
-    if (m_f_psramFound)
+    const bool has_id3 = hsl_ID3WritePtr >= 3 && memcmp(hsl_ID3Buff, "ID3", 3) == 0;
+    if (has_id3)
     {
-      if (InBuff.bufferFilled() < 50000)
+      if (hsl_ID3WritePtr < 10)
       {
-        hsl_f_chunkFinished = false;
-        m_f_continue = true;
+        log_e("incomplete HLS ID3 header");
+        stopSong();
+        return;
       }
+      const size_t tag_size = 10 + bigEndian(hsl_ID3Buff + 6, 4, 7);
+      if (tag_size > ID3BuffSize || (_hls_body_complete && tag_size > hsl_ID3WritePtr))
+      {
+        log_e("HLS ID3 header exceeds buffer or segment");
+        stopSong();
+        return;
+      }
+      if (hsl_ID3WritePtr < tag_size)
+        goto processHlsState;
+      if (m_controlCounter < 100 && hsl_ID3ReadPtr < tag_size)
+      {
+        const int res = read_ID3_Header(&hsl_ID3Buff[hsl_ID3ReadPtr], tag_size - hsl_ID3ReadPtr);
+        if (res < 0 || (size_t)res > tag_size - hsl_ID3ReadPtr)
+        {
+          log_e("invalid HLS ID3 header");
+          stopSong();
+          return;
+        }
+        hsl_ID3ReadPtr += res;
+        if (m_controlCounter < 100 && hsl_ID3ReadPtr < tag_size)
+          goto processHlsState;
+      }
+      hsl_ID3ReadPtr = tag_size;
     }
     else
+      hsl_ID3ReadPtr = 0;
+    m_controlCounter = 100;
+
+    const size_t remaining = hsl_ID3WritePtr - hsl_ID3ReadPtr;
+    if (InBuff.freeSpace() < remaining)
+      goto processHlsState;
+    const size_t first = min(remaining, InBuff.writeSpace());
+    memcpy(InBuff.getWritePtr(), hsl_ID3Buff + hsl_ID3ReadPtr, first);
+    InBuff.bytesWritten(first);
+    if (remaining > first)
+    {
+      memcpy(InBuff.getWritePtr(), hsl_ID3Buff + hsl_ID3ReadPtr + first, remaining - first);
+      InBuff.bytesWritten(remaining - first);
+    }
+    x_ps_free(&hsl_ID3Buff);
+    hsl_firstBytes = false;
+  }
+
+processHlsState:
+  if (_hls_body_complete && !hsl_firstBytes)
+    hsl_f_chunkFinished = true;
+  if (hsl_f_chunkFinished)
+  {
+    const uint32_t threshold = min(50000U, (uint32_t)InBuff.getBufsize() / 2);
+    if (InBuff.bufferFilled() < threshold)
     {
       hsl_f_chunkFinished = false;
       m_f_continue = true;
@@ -4391,7 +4411,7 @@ void Audio::processWebStreamHLS()
   }
 
   // if the buffer is often almost empty issue a warning or try a new connection - - - - - - - - - - - - - - - - - - -
-  if (m_f_stream)
+  if (m_f_stream && !_hls_body_complete)
   {
     if (streamDetection(availableBytes))
       return;
@@ -4544,78 +4564,49 @@ bool Audio::parseHttpResponseHeader()
     return false;
   }
 
-  uint32_t ctime = millis();
-  uint32_t timeout = 4500;  // ms
-
-  if (_client->available() == 0)
+  if (!_http_header_active)
   {
-    if (!parse_heaser_f_time)
-    {
-      parse_header_stime = millis();
-      parse_heaser_f_time = true;
-    }
-
-    if ((millis() - parse_header_stime) > timeout)
-    {
-      log_e("timeout");
-      parse_heaser_f_time = false;
-      return false;
-    }
+    _http_header_active = true;
+    _http_header_line_length = 0;
+    _http_content_type_seen = false;
+    parse_header_stime = millis();
   }
-  parse_heaser_f_time = false;
 
-  char rhl[512] = {0};  // responseHeaderline
-  bool ct_seen = false;
+  char* rhl = _http_header_line;
+  uint16_t budget = PLAYLIST_READ_BUDGET;
+  if (millis() - parse_header_stime > 4500)
+  {
+    log_e("timeout");
+    m_f_timeout = true;
+    goto exit;
+  }
 
-  while (true)
-  {  // outer while
-    uint16_t pos = 0;
-    if ((millis() - ctime) > timeout)
+  while (budget && _client->available() > 0)
+  {
+    const int b = _client->read();
+    if (b < 0)
+      break;
+    budget--;
+    if (b != '\n')
     {
-      log_e("timeout");
-      m_f_timeout = true;
-      goto exit;
-    }
-    while (_client->available())
-    {
-      uint8_t b = _client->read();
-      if (b == '\n')
-      {
-        if (!pos)
-        {  // empty line received, is the last line of this responseHeader
-          if (ct_seen)
-            goto lastToDo;
-          else
-          {
-            if (!_client->available())
-              goto exit;
-          }
-        }
-        break;
-      }
-      if (b == '\r')
-        rhl[pos] = 0;
       if (b < 0x20)
         continue;
-      rhl[pos] = b;
-      pos++;
-      if (pos == 511)
+      if (_http_header_line_length >= sizeof(_http_header_line) - 1)
       {
-        pos = 510;
-        continue;
+        log_e("responseHeaderline overflow");
+        goto exit;
       }
-      if (pos == 510)
-      {
-        rhl[pos] = '\0';
-        log_i("responseHeaderline overflow");
-      }
-    }  // inner while
-
-    if (!pos)
-    {
-      delay(5);
+      rhl[_http_header_line_length++] = b;
       continue;
     }
+    if (!_http_header_line_length)
+    {
+      if (_http_content_type_seen)
+        goto lastToDo;
+      goto exit;
+    }
+    rhl[_http_header_line_length] = '\0';
+    _http_header_line_length = 0;
 
     int16_t posColon = indexOf(rhl, ":", 0);  // lowercase all letters up to the colon
     if (posColon >= 0)
@@ -4647,7 +4638,7 @@ bool Audio::parseHttpResponseHeader()
       if (idx > 0)
         rhl[13 + idx] = '\0';
       if (parseContentType(rhl + 13))
-        ct_seen = true;
+        _http_content_type_seen = true;
       else
       {
         log_e("unknown contentType %s", rhl + 13);
@@ -4675,16 +4666,15 @@ bool Audio::parseHttpResponseHeader()
                 m_lastHost = x_ps_strdup(c_host);
                 m_f_m3u8data = true;
               }
-              httpPrint(c_host);
-              while (_client->available())
-                _client->read();  // empty client buffer
-              return true;
+              _http_header_active = false;
+              _client->stop();
+              return httpPrint(c_host);
             }
           }
           log_i("redirect to new host \"%s\"", c_host);
           m_f_reset_m3u8Codec = false;
-          connecttohost(c_host);
-          return true;
+          _http_header_active = false;
+          return connecttohost(c_host);
         }
       }
     }
@@ -4759,7 +4749,7 @@ bool Audio::parseHttpResponseHeader()
       const char* c_idesc = (rhl + 16);
       while (c_idesc[0] == ' ')
         c_idesc++;
-      latinToUTF8(rhl, sizeof(rhl));  // if already UTF-8 do nothing, otherwise convert to UTF-8
+      latinToUTF8(rhl, sizeof(_http_header_line));  // if already UTF-8 do nothing, otherwise convert to UTF-8
       if (strlen(c_idesc) > 0 && specialIndexOf((uint8_t*)c_idesc, "24bit", 0) > 0)
       {
         log_i("icy-description: %s has to be 8 or 16", c_idesc);
@@ -4791,14 +4781,22 @@ bool Audio::parseHttpResponseHeader()
     {
       ;
     }
-  }  // outer while
+  }
+  if (!_client->connected() && _client->available() == 0)
+  {
+    log_e("connection closed while reading HTTP header");
+    goto exit;
+  }
+  return false;
 
 exit:  // termination condition
+  _http_header_active = false;
   m_dataMode = AUDIO_NONE;
   stopSong();
   return false;
 
 lastToDo:
+  _http_header_active = false;
   m_streamType = ST_WEBSTREAM;
   if (m_contentlength > 0)
     m_streamType = ST_WEBFILE;
@@ -6601,62 +6599,74 @@ invalid:
   return false;
 }
 
-size_t Audio::readChunkSize(uint8_t* bytes)
+void Audio::resetHlsChunkState()
 {
-  uint8_t byteCounter = 0;
-  size_t chunksize = 0;
-  // bool     parsingChunkSize = true;
-  int b = 0;
-  std::string chunkLine;
-  uint32_t ctime = millis();
-  uint32_t timeout = 2000;  // ms
+  _chunk_header_size = 0;
+  _chunk_header_length = 0;
+  _chunk_header_state = CHUNK_SIZE;
+  _chunk_header_has_digits = false;
+  _chunk_header_waiting = false;
+  _hls_chunk_remaining = 0;
+  _hls_trailer_started_at = 0;
+  _hls_trailer_length = 0;
+  _hls_reading_trailers = false;
+  _hls_trailer_cr = false;
+  _hls_trailer_has_data = false;
+  _hls_body_complete = false;
+}
 
-  while (true)
+bool Audio::prepareHlsChunk()
+{
+  if (!m_f_chunked || _hls_body_complete || _hls_chunk_remaining)
+    return true;
+
+  if (!_hls_reading_trailers)
   {
-    if ((millis() - ctime) > timeout)
-    {
-      log_e("chunkedDataTransfer: timeout");
-      stopSong();
-      return 0;
-    }
-    if (!_client->available())
-      continue;  // no data available yet
-    b = _client->read();
-    if (b < 0)
-      continue;  // -1 = no data
-
-    byteCounter++;
-    if (b == '\n')
-      break;  // End of chunk-size line
-    if (b == '\r')
-      continue;
-
-    chunkLine += static_cast<char>(b);
+    if (!readChunkSizeNonBlocking(_hls_chunk_remaining))
+      return false;
+    if (_hls_chunk_remaining)
+      return true;
+    _hls_reading_trailers = true;
+    _hls_trailer_started_at = millis();
   }
 
-  // chunkLine z.B.: "2A", oder "2A;foo=bar"
-  size_t semicolonPos = chunkLine.find(';');
-  std::string hexSize = (semicolonPos != std::string::npos) ? chunkLine.substr(0, semicolonPos) : chunkLine;
-
-  // Converted hex number
-  chunksize = strtoul(hexSize.c_str(), nullptr, 16);
-  *bytes = byteCounter;
-
-  if (chunksize == 0)
-  {  // Special case: Last chunk recognized (0) => Next read and reject "\ r \ n"
-    // Reading to complete "\ r \ n" was received
-    uint8_t idx = 0;
-    ctime = millis();
-    while (idx < 2 && (millis() - ctime) < timeout)
+  uint16_t budget = PLAYLIST_READ_BUDGET;
+  while (budget && _client->available() > 0)
+  {
+    const int value = _client->read();
+    if (value < 0)
+      break;
+    budget--;
+    if (++_hls_trailer_length > CHUNK_HEADER_MAX_LENGTH)
+      goto error;
+    if (_hls_trailer_cr)
     {
-      int ch = _client->read();
-      if (ch < 0)
-        continue;
-      idx++;
+      if (value != '\n')
+        goto error;
+      _hls_trailer_cr = false;
+      if (!_hls_trailer_has_data)
+      {
+        _hls_body_complete = true;
+        return true;
+      }
+      _hls_trailer_has_data = false;
     }
+    else if (value == '\r')
+      _hls_trailer_cr = true;
+    else if (value == '\n')
+      goto error;
+    else
+      _hls_trailer_has_data = true;
   }
+  if ((!_client->connected() && _client->available() == 0) ||
+      millis() - _hls_trailer_started_at > CHUNK_HEADER_TIMEOUT_MS)
+    goto error;
+  return false;
 
-  return chunksize;
+error:
+  log_e("invalid or incomplete HLS chunk trailer");
+  stopSong();
+  return false;
 }
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 bool Audio::readID3V1Tag()
