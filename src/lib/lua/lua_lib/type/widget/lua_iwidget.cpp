@@ -288,9 +288,9 @@ int lua_iwgt_remove_focus(lua_State* L)
 int lua_iwgt_set_visibility(lua_State* L)
 {
   IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
-  uint16_t raw_value = luaL_checkinteger(L, 2);
-  if (raw_value > IWidget::INVISIBLE)
-    return luaL_error(L, "Invalid visibility value: %d", raw_value);
+  const lua_Integer raw_value = luaL_checkinteger(L, 2);
+  if (raw_value < IWidget::VISIBLE || raw_value > IWidget::INVISIBLE)
+    return luaL_argerror(L, 2, "invalid visibility value");
 
   IWidget::Visibility visibility = static_cast<IWidget::Visibility>(raw_value);
   widget->setVisibility(visibility);
@@ -313,6 +313,113 @@ int lua_iwgt_set_back_color(lua_State* L)
   return 0;
 }
 
+int lua_iwgt_set_touchable(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  widget->setTouchable(lua_toboolean(L, 2));
+  return 0;
+}
+
+int lua_iwgt_is_touchable(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushboolean(L, widget->isTouchable());
+  return 1;
+}
+
+int lua_iwgt_hit_test(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  const uint16_t x = luaL_checkinteger(L, 2);
+  const uint16_t y = luaL_checkinteger(L, 3);
+  lua_pushboolean(L, widget->hitTest(x, y));
+  return 1;
+}
+
+int lua_iwgt_get_x_pos_loc(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getXPosLoc());
+  return 1;
+}
+
+int lua_iwgt_get_y_pos_loc(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getYPosLoc());
+  return 1;
+}
+
+int lua_iwgt_get_bottom_y_pos(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getBottomYPos());
+  return 1;
+}
+
+int lua_iwgt_get_right_x_pos(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getRightXPos());
+  return 1;
+}
+
+int lua_iwgt_get_corner_radius(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getCornerRadius());
+  return 1;
+}
+
+int lua_iwgt_get_back_color(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getBackColor());
+  return 1;
+}
+
+int lua_iwgt_get_border_color(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getBorderColor());
+  return 1;
+}
+
+int lua_iwgt_has_border(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushboolean(L, widget->hasBorder());
+  return 1;
+}
+
+int lua_iwgt_get_focus_border_color(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getFocusBorderColor());
+  return 1;
+}
+
+int lua_iwgt_get_focus_back_color(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getFocusBackColor());
+  return 1;
+}
+
+int lua_iwgt_get_visibility(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushinteger(L, widget->getVisibility());
+  return 1;
+}
+
+int lua_iwgt_is_transparent(lua_State* L)
+{
+  IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET));
+  lua_pushboolean(L, widget->isTransparent());
+  return 1;
+}
+
 int lua_iwgt_unload(lua_State* L)
 {
   lua_pushnil(L);
@@ -333,15 +440,30 @@ const struct luaL_Reg TYPE_METH_IWIDGET[] = {
     {"setBorderColor", lua_iwgt_set_border_color},
     {"getXPos", lua_iwgt_get_x_pos},
     {"getYPos", lua_iwgt_get_y_pos},
+    {"getXPosLoc", lua_iwgt_get_x_pos_loc},
+    {"getYPosLoc", lua_iwgt_get_y_pos_loc},
+    {"getBottomYPos", lua_iwgt_get_bottom_y_pos},
+    {"getRightXPos", lua_iwgt_get_right_x_pos},
+    {"getCornerRadius", lua_iwgt_get_corner_radius},
+    {"getBackColor", lua_iwgt_get_back_color},
+    {"getBorderColor", lua_iwgt_get_border_color},
+    {"hasBorder", lua_iwgt_has_border},
     {"getID", lua_iwgt_get_id},
     {"setChangingBorder", lua_iwgt_set_changing_border},
     {"setChangingBack", lua_iwgt_set_changing_back},
     {"setFocusBorderColor", lua_iwgt_set_focus_border_color},
     {"setFocusBackColor", lua_iwgt_set_focus_back_color},
+    {"getFocusBorderColor", lua_iwgt_get_focus_border_color},
+    {"getFocusBackColor", lua_iwgt_get_focus_back_color},
     {"setFocus", lua_iwgt_set_focus},
     {"removeFocus", lua_iwgt_remove_focus},
     {"setVisibility", lua_iwgt_set_visibility},
+    {"getVisibility", lua_iwgt_get_visibility},
     {"setTransparent", lua_iwgt_set_transparent},
+    {"isTransparent", lua_iwgt_is_transparent},
+    {"setTouchable", lua_iwgt_set_touchable},
+    {"isTouchable", lua_iwgt_is_touchable},
+    {"hitTest", lua_iwgt_hit_test},
     {STR_LUA_UNLOAD, lua_iwgt_unload},
     {nullptr, nullptr},
 };

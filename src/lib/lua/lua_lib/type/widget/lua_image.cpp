@@ -46,6 +46,9 @@ int lua_image_set_src(lua_State* L)
   if (!raw_res)
     return 0;
 
+  if (raw_res->getType() != IResource::TYPE_IMAGE)
+    return luaL_argerror(L, 2, "очікується ресурс зображення");
+
   const ImageResource* img_res = static_cast<const ImageResource*>(raw_res);
 
   image->setSrc(static_cast<const uint16_t*>(img_res->getData()));

@@ -79,9 +79,9 @@ int lua_toggle_switch_set_off_color(lua_State* L)
 int lua_toggle_switch_set_orientation(lua_State* L)
 {
   ToggleSwitch* toggle_switch = *static_cast<ToggleSwitch**>(luaL_checkudata(L, 1, STR_TYPE_NAME_TOGGLE_SWITCH));
-  uint16_t raw_value = luaL_checkinteger(L, 2);
-  if (raw_value > IWidget::VERTICAL)
-    return luaL_error(L, "Invalid orientation value: %d", raw_value);
+  const lua_Integer raw_value = luaL_checkinteger(L, 2);
+  if (raw_value < IWidget::HORIZONTAL || raw_value > IWidget::VERTICAL)
+    return luaL_argerror(L, 2, "invalid orientation value");
 
   IWidget::Orientation orient = static_cast<IWidget::Orientation>(raw_value);
   toggle_switch->setOrientation(orient);

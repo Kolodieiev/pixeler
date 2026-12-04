@@ -47,6 +47,48 @@ int lua_menu_focus_down(lua_State* L)
   return 1;
 }
 
+int lua_menu_page_up(lua_State* L)
+{
+  FixedMenu* menu = *static_cast<FixedMenu**>(luaL_checkudata(L, 1, STR_TYPE_NAME_MENU));
+  lua_pushboolean(L, menu->pageUp());
+  return 1;
+}
+
+int lua_menu_page_down(lua_State* L)
+{
+  FixedMenu* menu = *static_cast<FixedMenu**>(luaL_checkudata(L, 1, STR_TYPE_NAME_MENU));
+  lua_pushboolean(L, menu->pageDown());
+  return 1;
+}
+
+int lua_menu_get_orientation(lua_State* L)
+{
+  FixedMenu* menu = *static_cast<FixedMenu**>(luaL_checkudata(L, 1, STR_TYPE_NAME_MENU));
+  lua_pushinteger(L, menu->getOrientation());
+  return 1;
+}
+
+int lua_menu_get_items_spacing(lua_State* L)
+{
+  FixedMenu* menu = *static_cast<FixedMenu**>(luaL_checkudata(L, 1, STR_TYPE_NAME_MENU));
+  lua_pushinteger(L, menu->getItemsSpacing());
+  return 1;
+}
+
+int lua_menu_get_items_per_page(lua_State* L)
+{
+  FixedMenu* menu = *static_cast<FixedMenu**>(luaL_checkudata(L, 1, STR_TYPE_NAME_MENU));
+  lua_pushinteger(L, menu->getItemsPerPage());
+  return 1;
+}
+
+int lua_menu_set_touch_support(lua_State* L)
+{
+  FixedMenu* menu = *static_cast<FixedMenu**>(luaL_checkudata(L, 1, STR_TYPE_NAME_MENU));
+  menu->setTouchSupport(lua_toboolean(L, 2));
+  return 0;
+}
+
 int lua_menu_delete_widgets(lua_State* L)
 {
   FixedMenu* menu = *static_cast<FixedMenu**>(luaL_checkudata(L, 1, STR_TYPE_NAME_MENU));
@@ -81,7 +123,7 @@ int lua_menu_set_item_w(lua_State* L)
 {
   FixedMenu* menu = *static_cast<FixedMenu**>(luaL_checkudata(L, 1, STR_TYPE_NAME_MENU));
   uint16_t w = luaL_checknumber(L, 2);
-  menu->setItemHeight(w);
+  menu->setItemWidth(w);
   return 0;
 }
 
@@ -95,9 +137,9 @@ int lua_menu_get_item_w(lua_State* L)
 int lua_menu_set_orientation(lua_State* L)
 {
   FixedMenu* menu = *static_cast<FixedMenu**>(luaL_checkudata(L, 1, STR_TYPE_NAME_MENU));
-  uint16_t raw_value = luaL_checkinteger(L, 2);
-  if (raw_value > IWidget::VERTICAL)
-    return luaL_error(L, "Invalid orientation value: %d", raw_value);
+  const lua_Integer raw_value = luaL_checkinteger(L, 2);
+  if (raw_value < IWidget::HORIZONTAL || raw_value > IWidget::VERTICAL)
+    return luaL_argerror(L, 2, "invalid orientation value");
 
   IWidget::Orientation orient = static_cast<IWidget::Orientation>(raw_value);
   menu->setOrientation(orient);
@@ -167,6 +209,8 @@ int lua_menu_unload(lua_State* L)
 const struct luaL_Reg TYPE_METH_MENU[] = {
     {"focusUp", lua_menu_focus_up},
     {"focusDown", lua_menu_focus_down},
+    {"pageUp", lua_menu_page_up},
+    {"pageDown", lua_menu_page_down},
     {"delWidgets", lua_menu_delete_widgets},
     {"delWidgetByID", lua_menu_delete_widget_by_id},
     {"setItemHeight", lua_menu_set_item_h},
@@ -174,10 +218,14 @@ const struct luaL_Reg TYPE_METH_MENU[] = {
     {"setItemWidth", lua_menu_set_item_w},
     {"getItemWidth", lua_menu_get_item_w},
     {"setOrientation", lua_menu_set_orientation},
+    {"getOrientation", lua_menu_get_orientation},
     {"getCurrItemID", lua_menu_get_curr_item_id},
     {"getCurrFocusPos", lua_menu_get_curr_focus_pos},
     {"getCurrItemText", lua_menu_get_curr_item_text},
     {"setItemsSpacing", lua_menu_set_item_spacing},
+    {"getItemsSpacing", lua_menu_get_items_spacing},
+    {"getItemsPerPage", lua_menu_get_items_per_page},
+    {"setTouchSupport", lua_menu_set_touch_support},
     {"addItem", lua_menu_add_item},
     {"setLooped", lua_menu_set_loop_state},
     {"setCurrFocusPos", lua_menu_set_curr_focus_pos},

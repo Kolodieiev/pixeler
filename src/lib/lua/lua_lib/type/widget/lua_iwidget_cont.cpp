@@ -2,6 +2,22 @@
 
 #include "./lua_iwidget.h"
 #include "./lua_widget_helper.h"
+#include "./lua_combo_item.h"
+#include "./lua_empty_layout.h"
+#include "./lua_image.h"
+#include "./lua_keyboard.h"
+#include "./lua_keyboard_row.h"
+#include "./lua_label.h"
+#include "./lua_menu.h"
+#include "./lua_menu_item.h"
+#include "./lua_notification.h"
+#include "./lua_progress.h"
+#include "./lua_scrollbar.h"
+#include "./lua_spin_item.h"
+#include "./lua_spinbox.h"
+#include "./lua_textbox.h"
+#include "./lua_toggle_item.h"
+#include "./lua_toggle_switch.h"
 #include "lib/lua/res/lua_strs.h"
 #include "widget/IWidgetContainer.h"
 #include "vector"
@@ -18,7 +34,33 @@ void lua_push_widget_or_nil(lua_State* L, IWidget* widget)
   {
     IWidget** r_widget = static_cast<IWidget**>(lua_newuserdata(L, sizeof(IWidget*)));
     *r_widget = widget;
-    luaL_getmetatable(L, STR_TYPE_NAME_IWIDGET);
+    const char* type_name = STR_TYPE_NAME_IWIDGET;
+    switch (widget->getTypeID())
+    {
+      case IWidget::TYPE_IMAGE: type_name = STR_TYPE_NAME_IMAGE; break;
+      case IWidget::TYPE_KEYBOARD: type_name = STR_TYPE_NAME_KEYBOARD; break;
+      case IWidget::TYPE_KB_ROW: type_name = STR_TYPE_NAME_KEYBOARD_ROW; break;
+      case IWidget::TYPE_EMPTY_LAYOUT: type_name = STR_TYPE_NAME_EMPTY_LAYOUT; break;
+      case IWidget::TYPE_MENU_ITEM: type_name = STR_TYPE_NAME_MENU_ITEM; break;
+      case IWidget::TYPE_TOGGLE_ITEM: type_name = STR_TYPE_NAME_TOGGLE_ITEM; break;
+      case IWidget::TYPE_SPIN_ITEM: type_name = STR_TYPE_NAME_SPIN_ITEM; break;
+      case IWidget::TYPE_COMBO_ITEM: type_name = STR_TYPE_NAME_COMBO_ITEM; break;
+      case IWidget::TYPE_FIX_MENU: type_name = STR_TYPE_NAME_MENU; break;
+      case IWidget::TYPE_NOTIFICATION: type_name = STR_TYPE_NAME_NOTIFICATION; break;
+      case IWidget::TYPE_PROGRESSBAR: type_name = STR_TYPE_NAME_PROGRESS; break;
+      case IWidget::TYPE_SCROLLBAR: type_name = STR_TYPE_NAME_SCROLLBAR; break;
+      case IWidget::TYPE_SPINBOX: type_name = STR_TYPE_NAME_SPINBOX; break;
+      case IWidget::TYPE_LABEL: type_name = STR_TYPE_NAME_LABEL; break;
+      case IWidget::TYPE_TEXTBOX: type_name = STR_TYPE_NAME_TEXTBOX; break;
+      case IWidget::TYPE_TOGGLE_SWITCH: type_name = STR_TYPE_NAME_TOGGLE_SWITCH; break;
+      default: break;
+    }
+    luaL_getmetatable(L, type_name);
+    if (lua_isnil(L, -1))
+    {
+      lua_pop(L, 1);
+      luaL_getmetatable(L, STR_TYPE_NAME_IWIDGET);
+    }
     lua_setmetatable(L, -2);
   }
 }
@@ -27,6 +69,16 @@ int lua_cont_add_widget(lua_State* L)
 {
   IWidgetContainer* container = *static_cast<IWidgetContainer**>(lua_check_instance(L, 1, STR_TYPE_NAME_IWIDGET_CONT));
   IWidget* widget = *static_cast<IWidget**>(lua_check_instance(L, 2, STR_TYPE_NAME_IWIDGET));
+  if (container->getTypeID() == IWidget::TYPE_KEYBOARD && widget->getTypeID() != IWidget::TYPE_KB_ROW)
+    return luaL_argerror(L, 2, "для клавіатури потрібен KeyboardRow");
+  if (container->getTypeID() == IWidget::TYPE_KB_ROW && widget->getTypeID() != IWidget::TYPE_LABEL)
+    return luaL_argerror(L, 2, "для рядка клавіатури потрібен Label");
+  if (container->getTypeID() == IWidget::TYPE_FIX_MENU &&
+      widget->getTypeID() != IWidget::TYPE_MENU_ITEM &&
+      widget->getTypeID() != IWidget::TYPE_TOGGLE_ITEM &&
+      widget->getTypeID() != IWidget::TYPE_SPIN_ITEM &&
+      widget->getTypeID() != IWidget::TYPE_COMBO_ITEM)
+    return luaL_argerror(L, 2, "для меню потрібен MenuItem");
   container->addWidget(widget);
   return 0;
 }

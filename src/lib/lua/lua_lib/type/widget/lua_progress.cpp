@@ -73,9 +73,9 @@ int lua_progress_set_progress_color(lua_State* L)
 int lua_progress_set_orientation(lua_State* L)
 {
   ProgressBar* progress = *static_cast<ProgressBar**>(luaL_checkudata(L, 1, STR_TYPE_NAME_PROGRESS));
-  uint16_t raw_value = luaL_checkinteger(L, 2);
-  if (raw_value > IWidget::VERTICAL)
-    return luaL_error(L, "Invalid orientation value: %d", raw_value);
+  const lua_Integer raw_value = luaL_checkinteger(L, 2);
+  if (raw_value < IWidget::HORIZONTAL || raw_value > IWidget::VERTICAL)
+    return luaL_argerror(L, 2, "invalid orientation value");
 
   IWidget::Orientation orient = static_cast<IWidget::Orientation>(raw_value);
   progress->setOrientation(orient);

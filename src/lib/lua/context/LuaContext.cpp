@@ -17,14 +17,22 @@
 #include "../lua_lib/require/lua_web.h"
 #include "../lua_lib/require/lua_wifi.h"
 //---------------------------------------------------------------------------------- Реєстрація користувацьких типів
+#include "../lua_lib/type/widget/lua_combo_item.h"
 #include "../lua_lib/type/widget/lua_empty_layout.h"
 #include "../lua_lib/type/widget/lua_image.h"
 #include "../lua_lib/type/widget/lua_iwidget.h"
 #include "../lua_lib/type/widget/lua_iwidget_cont.h"
+#include "../lua_lib/type/widget/lua_keyboard.h"
+#include "../lua_lib/type/widget/lua_keyboard_row.h"
 #include "../lua_lib/type/widget/lua_label.h"
 #include "../lua_lib/type/widget/lua_menu.h"
 #include "../lua_lib/type/widget/lua_menu_item.h"
+#include "../lua_lib/type/widget/lua_notification.h"
 #include "../lua_lib/type/widget/lua_progress.h"
+#include "../lua_lib/type/widget/lua_scrollbar.h"
+#include "../lua_lib/type/widget/lua_spin_item.h"
+#include "../lua_lib/type/widget/lua_spinbox.h"
+#include "../lua_lib/type/widget/lua_textbox.h"
 #include "../lua_lib/type/widget/lua_toggle_item.h"
 #include "../lua_lib/type/widget/lua_toggle_switch.h"
 //
@@ -86,14 +94,22 @@ namespace pixeler
   const LuaContext::LuaCustomType LuaContext::LIB_CUSTOM_TYPE[] = {
       {STR_TYPE_NAME_IWIDGET, {}, lua_init_iwidget},
       {STR_TYPE_NAME_IWIDGET_CONT, {STR_TYPE_NAME_IWIDGET}, lua_init_iwidget_cont},
-      {STR_TYPE_NAME_LABEL, {STR_TYPE_NAME_IWIDGET}, lua_init_label},
+      {STR_TYPE_NAME_KEYBOARD, {STR_TYPE_NAME_IWIDGET_CONT, STR_TYPE_NAME_KEYBOARD_ROW}, lua_init_keyboard},
+      {STR_TYPE_NAME_KEYBOARD_ROW, {STR_TYPE_NAME_IWIDGET_CONT}, lua_init_keyboard_row},
+      {STR_TYPE_NAME_LABEL, {STR_TYPE_NAME_IWIDGET, STR_TYPE_NAME_IMAGE}, lua_init_label},
       {STR_TYPE_NAME_IMAGE, {STR_TYPE_NAME_IWIDGET}, lua_init_image},
       {STR_TYPE_NAME_EMPTY_LAYOUT, {STR_TYPE_NAME_IWIDGET, STR_TYPE_NAME_IWIDGET_CONT}, lua_init_empty_layout},
       {STR_TYPE_NAME_MENU, {STR_TYPE_NAME_IWIDGET_CONT}, lua_init_menu},
       {STR_TYPE_NAME_MENU_ITEM, {STR_TYPE_NAME_LABEL, STR_TYPE_NAME_IMAGE}, lua_init_menu_item},
+      {STR_TYPE_NAME_NOTIFICATION, {STR_TYPE_NAME_LABEL}, lua_init_notification},
+      {STR_TYPE_NAME_COMBO_ITEM, {STR_TYPE_NAME_MENU_ITEM}, lua_init_combo_item},
       {STR_TYPE_NAME_TOGGLE_ITEM, {STR_TYPE_NAME_MENU_ITEM, STR_TYPE_NAME_TOGGLE_SWITCH}, lua_init_toggle_item},
       {STR_TYPE_NAME_TOGGLE_SWITCH, {STR_TYPE_NAME_IWIDGET}, lua_init_toggle_switch},
       {STR_TYPE_NAME_PROGRESS, {STR_TYPE_NAME_IWIDGET}, lua_init_progress},
+      {STR_TYPE_NAME_SCROLLBAR, {STR_TYPE_NAME_IWIDGET}, lua_init_scrollbar},
+      {STR_TYPE_NAME_SPINBOX, {STR_TYPE_NAME_LABEL}, lua_init_spinbox},
+      {STR_TYPE_NAME_SPIN_ITEM, {STR_TYPE_NAME_MENU_ITEM, STR_TYPE_NAME_SPINBOX}, lua_init_spin_item},
+      {STR_TYPE_NAME_TEXTBOX, {STR_TYPE_NAME_LABEL}, lua_init_textbox},
       {nullptr, {}, nullptr},
   };
 
