@@ -398,6 +398,12 @@ namespace pixeler
     }
 
     _server_ip += _wifi.getIP();
+    if (SERVER_PORT != 80u)
+    {
+      _server_ip += ":";
+      _server_ip += String(SERVER_PORT);
+    }
+    _server_ip += "/";
     log_i("File server addr: %s", _server_ip.c_str());
 
     _must_work.store(true);
