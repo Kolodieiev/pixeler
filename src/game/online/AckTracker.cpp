@@ -28,11 +28,11 @@ namespace pixeler
 
   bool AckTracker::addClient(const IPAddress& ip)
   {
-    if (_clients_num >= _max_client_num)
-      return false;
-
     if (findClientIndex(ip) != -1)
       return true;
+
+    if (_clients_num >= _max_client_num)
+      return false;
 
     _clients[_clients_num] = ip;
     _active_mask |= (1UL << _clients_num);
