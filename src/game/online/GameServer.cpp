@@ -9,6 +9,7 @@ namespace pixeler
 {
   static const uint8_t MAX_RESEND_COUNT{20};
   static const uint8_t MAX_CLIENT_NAME_LEN{40};
+  static constexpr uint32_t ACK_RETRY_INTERVAL{50U};
 
 #ifndef GAME_SERVER_PORT
 #define GAME_SERVER_PORT 777
@@ -282,17 +283,31 @@ namespace pixeler
   void GameServer::broadcastStartGame()
   {
     close();
-    broadcast(UdpPacket::TYPE_SERVICE_DATA, UdpPacket::SUBTYPE_START_GAME);
-    log_i("Повідомлення про ПОЧАТОК гри розіслано");
+    if (broadcastGameEvent(UdpPacket::SUBTYPE_START_GAME))
+      log_i("Повідомлення про ПОЧАТОК гри розіслано");
   }
 
   void GameServer::broadcastStopGame()
   {
-    broadcast(UdpPacket::TYPE_SERVICE_DATA, UdpPacket::SUBTYPE_STOP_GAME);
-    log_i("Повідомлення про ЗАВЕРШЕННЯ гри розіслано");
+    if (broadcastGameEvent(UdpPacket::SUBTYPE_STOP_GAME))
+      log_i("Повідомлення про ЗАВЕРШЕННЯ гри розіслано");
   }
 
   // ------------------------------------------------------------------------------------------------------------------------------
+
+  bool GameServer::broadcastGameEvent(uint8_t subtype)
+  {
+    while (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
+    {
+      if (broadcast(UdpPacket::TYPE_SERVICE_DATA, subtype))
+        return true;
+
+      requestAcks();
+      delay(ACK_RETRY_INTERVAL);
+    }
+
+    return false;
+  }
 
   bool GameServer::broadcast(UdpPacket::PacketType type, uint8_t subtype, size_t data_size, const void* data)
   {

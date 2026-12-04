@@ -264,6 +264,7 @@ namespace pixeler
     //
   protected:
     bool broadcast(UdpPacket&& packet);
+    bool broadcastGameEvent(uint8_t subtype);
     bool send(const IPAddress& remote_ip, UdpPacket&& packet);
     bool send(const ClientSession& session, UdpPacket&& packet);
     void sendUnacked(const UdpPacket& packet, const IPAddress& remote_ip);
