@@ -5,17 +5,11 @@
 
 #pragma once
 #include <Arduino.h>
-#include <FFat.h>
 #include <NetworkClient.h>
 #include <NetworkClientSecure.h>
-#include <SD.h>
-#include <SD_MMC.h>
-#include <SPIFFS.h>
 #include <WiFi.h>
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
-#include <driver/i2s_std.h>
-#include <esp32-hal-log.h>
 #include <libb64/cencode.h>
 
 #include <atomic>
@@ -40,18 +34,18 @@ public:
   void setBufsize(size_t mbs);            // default is m_buffSizePSRAM for psram, and m_buffSizeRAM without psram
   void changeMaxBlockSize(uint16_t mbs);  // is default 1600 for mp3 and aac, set 16384 for FLAC
   bool ensureMaxBlockSize(uint16_t mbs);
-  uint16_t getMaxBlockSize();             // returns maxBlockSize
-  size_t freeSpace();                     // number of free bytes to overwrite
-  size_t writeSpace();                    // space fom writepointer to bufferend
-  size_t bufferFilled();                  // returns the number of filled bytes
-  size_t getMaxAvailableBytes();          // max readable bytes in one block
-  void bytesWritten(size_t bw);           // update writepointer
-  void bytesWasRead(size_t br);           // update readpointer
-  uint8_t* getWritePtr();                 // returns the current writepointer
-  uint8_t* getReadPtr();                  // returns the current readpointer
-  uint32_t getWritePos();                 // write position relative to the beginning
-  uint32_t getReadPos();                  // read position relative to the beginning
-  void resetBuffer();                     // restore defaults
+  uint16_t getMaxBlockSize();     // returns maxBlockSize
+  size_t freeSpace();             // number of free bytes to overwrite
+  size_t writeSpace();            // space fom writepointer to bufferend
+  size_t bufferFilled();          // returns the number of filled bytes
+  size_t getMaxAvailableBytes();  // max readable bytes in one block
+  void bytesWritten(size_t bw);   // update writepointer
+  void bytesWasRead(size_t br);   // update readpointer
+  uint8_t* getWritePtr();         // returns the current writepointer
+  uint8_t* getReadPtr();          // returns the current readpointer
+  uint32_t getWritePos();         // write position relative to the beginning
+  uint32_t getReadPos();          // read position relative to the beginning
+  void resetBuffer();             // restore defaults
 
 protected:
   size_t m_buffSizePSRAM = UINT16_MAX * 10;  // most webstreams limit the advance to 100...300Kbytes
@@ -195,7 +189,7 @@ private:
   void resetHlsChunkState();
   bool prepareHlsChunk();
   bool readID3V1Tag();
-  boolean streamDetection(uint32_t bytesAvail);
+  bool streamDetection(uint32_t bytesAvail);
   void seek_m4a_stsz();
   void seek_m4a_ilst();
   uint32_t m4a_correctResumeFilePos();
@@ -681,7 +675,7 @@ private:
   uint8_t http_resp_count{0};
 
   uint64_t xMedSeq{0};
-  boolean f_mediaSeq_found{false};
+  bool f_mediaSeq_found{false};
   bool _media_seq_checked{false};
 
   uint32_t loc_file_ctime{0};
@@ -742,7 +736,7 @@ private:
   uint16_t m_ibuffSize = 0;  // will set in constructor (depending on PSRAM)
   char* m_lastHost = NULL;   // Store the last URL to a webstream
   char* m_lastM3U8host = NULL;
-  char* m_playlistBuff = NULL;             // stores playlistdata
+  char* m_playlistBuff = NULL;  // stores playlistdata
   uint32_t m_sampleRate = 16000;
   uint32_t m_bitRate = 0;        // current bitrate given fom decoder
   uint32_t m_avr_bitrate = 0;    // average bitrate, median computed by VBR
@@ -762,15 +756,15 @@ private:
   uint8_t m_expectedCodec = CODEC_NONE;    // set in connecttohost (e.g. http://url.mp3 -> CODEC_MP3)
   uint8_t m_expectedPlsFmt = FORMAT_NONE;  // set in connecttohost (e.g. streaming01.m3u) -> FORMAT_M3U)
   uint8_t m_streamType = ST_NONE;
-  uint8_t m_vulvl = 0;    // average value of samples, left channel
+  uint8_t m_vulvl = 0;  // average value of samples, left channel
   float lp_left = 0;
   float lp_right = 0;
   const float alpha_vu_filter = 0.03f;
-  uint8_t m_M4A_objectType = 0;   // set in read_M4A_Header
-  uint8_t m_M4A_chConfig = 0;     // set in read_M4A_Header
-  uint16_t m_M4A_sampleRate = 0;  // set in read_M4A_Header
-  int16_t* m_outBuff = NULL;      // Interleaved L/R
-  int16_t m_validSamples = {0};   // #144
+  uint8_t m_M4A_objectType = 0;    // set in read_M4A_Header
+  uint8_t m_M4A_chConfig = 0;      // set in read_M4A_Header
+  uint16_t m_M4A_sampleRate = 0;   // set in read_M4A_Header
+  int16_t* m_outBuff = NULL;       // Interleaved L/R
+  int16_t m_validSamples = {0};    // #144
   uint16_t m_dataMode{0};          // Statemaschine
   int16_t m_decodeError = 0;       // Stores the return value of the decoder
   uint16_t m_streamTitleHash = 0;  // remember streamtitle, ignore multiple occurence in metadata

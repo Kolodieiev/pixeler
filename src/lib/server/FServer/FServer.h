@@ -128,9 +128,9 @@ namespace pixeler
     void send_P(int code, PGM_P content_type, PGM_P content);
     void send_P(int code, PGM_P content_type, PGM_P content, size_t contentLength);
 
-    void enableDelay(boolean value);
-    void enableCORS(boolean value = true);
-    void enableCrossOrigin(boolean value = true);
+    void enableDelay(bool value);
+    void enableCORS(bool value = true);
+    void enableCrossOrigin(bool value = true);
 
     void setContentLength(const size_t contentLength);
     void sendHeader(const String& name, const String& value, bool first = false);
@@ -192,7 +192,7 @@ namespace pixeler
       RequestArgument* next;
     };
 
-    boolean _corsEnabled = false;
+    bool _corsEnabled = false;
     NetworkServer _server;
 
     NetworkClient _currentClient;
@@ -201,7 +201,7 @@ namespace pixeler
     uint8_t _currentVersion = 0;
     HTTPClientStatus _currentStatus = HC_NONE;
     unsigned long _statusChange = 0;
-    boolean _nullDelay = true;
+    bool _nullDelay = true;
 
     ReqHandler* _currentHandler = nullptr;
     ReqHandler* _firstHandler = nullptr;

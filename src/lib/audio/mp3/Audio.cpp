@@ -481,9 +481,9 @@ bool Audio::setDefaults(bool initialize_buffer)
   m_audioFileDuration = 0;
   m_audioDataStart = 0;
   m_audioDataSize = 0;
-  m_avr_bitrate = 0;      // the same as m_bitrate if CBR, median if VBR
-  m_bitRate = 0;          // Bitrate still unknown
-  m_contentlength = 0;    // If Content-Length is known, count it
+  m_avr_bitrate = 0;     // the same as m_bitrate if CBR, median if VBR
+  m_bitRate = 0;         // Bitrate still unknown
+  m_contentlength = 0;   // If Content-Length is known, count it
   m_metaint = 0;         // No metaint yet
   m_controlCounter = 0;  // Status within readID3data() and readWaveHeader()
   m_channels = 2;        // assume stereo #209
@@ -548,7 +548,7 @@ bool Audio::connecttohost(const char* host, const char* user, const char* pwd)
   uint16_t hostwoext_begin = 0;
 
   // char*    authorization = NULL;  // authorization
-  char* rqh = NULL;       // request header
+  char* rqh = NULL;  // request header
   char* h_host = NULL;
 
   //    https://edge.live.mp3.mdn.newmedia.nacamar.net:8000/ps-charivariwb/livestream.mp3;&user=ps-charivariwb;&pwd=ps-charivariwb-------
@@ -2940,7 +2940,7 @@ const char* Audio::parsePlaylist_M3U()
   for (int i = 0; i < lines; i++)
   {
     if (indexOf(m_playlistContent[i], "#EXTINF:") >= 0)
-    {                                            // Info?
+    {  // Info?
       continue;
     }
     if (startsWith(m_playlistContent[i], "#"))
@@ -3095,7 +3095,7 @@ const char* Audio::parsePlaylist_M3U8()
     return NULL;
   }  // guard
 
-  boolean f_EXTINF_found = false;
+  bool f_EXTINF_found = false;
   char llasc[21];  // uint64_t max = 18,446,744,073,709,551,615  thats 20 chars + \0
   if (m_f_firstM3U8call)
   {
@@ -5264,7 +5264,7 @@ void Audio::showstreamtitle(char* ml)
       sAdv = strndup(ml + idx1, len + 1);
       sAdv[len] = '\0';
       log_i("%s", sAdv);
-        x_ps_free(&sAdv);
+      x_ps_free(&sAdv);
     }
   }
 }
@@ -5477,7 +5477,7 @@ int Audio::sendBytes(uint8_t* data, size_t len)
 
     printDecodeError(m_decodeError);
     m_f_playing = false;  // seek for new syncword
-    return 1;  // skip one byte and seek for the next sync word
+    return 1;             // skip one byte and seek for the next sync word
   }
   bytesDecoded = len - bytesLeft;
 
@@ -6163,7 +6163,7 @@ uint8_t Audio::getVolume()
 }
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 void Audio::computeLimit()
-{                            // is calculated when the volume or balance changes
+{  // is calculated when the volume or balance changes
   float l = 1.0f, r = 1.0f, v = 1.0f;
 
   /* balance is left -16...+16 right */
@@ -6782,7 +6782,7 @@ bool Audio::readID3V1Tag()
   // [2] https://en.wikipedia.org/wiki/ID3#ID3v1_and_ID3v1.1[5]
 }
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-boolean Audio::streamDetection(uint32_t bytesAvail)
+bool Audio::streamDetection(uint32_t bytesAvail)
 {
   if (!m_lastHost)
   {
@@ -6987,7 +6987,7 @@ void Audio::seek_m4a_stsz()
 
   uint32_t stsdPos = 0;
   uint16_t stsdSize = 0;
-  boolean found = false;
+  bool found = false;
   uint32_t seekpos = 0;
   uint32_t filesize = getFileSize();
   char name[6][5] = {"moov", "trak", "mdia", "minf", "stbl", "stsz"};
@@ -7141,7 +7141,7 @@ int32_t Audio::mp3_correctResumeFilePos()
   // of a new MP3 frame. Therefore, the following byte is parsed. If the bitrate and sample rate match the one currently being played,
   // the beginning of a new MP3 frame is likely.
 
-  const int16_t bitrateTab[3][3][15] PROGMEM = {
+  static constexpr int16_t bitrateTab[3][3][15] = {
       {
           /* MPEG-1 */
           {0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448}, /* Layer 1 */

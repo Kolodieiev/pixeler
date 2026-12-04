@@ -369,17 +369,17 @@ namespace pixeler
     _contentLength = contentLength;
   }
 
-  void FServer::enableDelay(boolean value)
+  void FServer::enableDelay(bool value)
   {
     _nullDelay = value;
   }
 
-  void FServer::enableCORS(boolean value)
+  void FServer::enableCORS(bool value)
   {
     _corsEnabled = value;
   }
 
-  void FServer::enableCrossOrigin(boolean value)
+  void FServer::enableCrossOrigin(bool value)
   {
     enableCORS(value);
   }

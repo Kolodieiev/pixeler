@@ -162,7 +162,7 @@ public:
   } FLACFrameHeader_t;
 
   int32_t findSyncWord(unsigned char* buf, int32_t nBytes);
-  boolean findMagicWord(unsigned char* buf, int32_t nBytes);
+  bool findMagicWord(unsigned char* buf, int32_t nBytes);
   char* getStreamTitle();
   int32_t parseOGG(uint8_t* inbuf, int32_t* bytesLeft);
   vector<uint32_t> getMetadataBlockPicture();

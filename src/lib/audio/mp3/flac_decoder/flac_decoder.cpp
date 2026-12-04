@@ -272,13 +272,13 @@ int32_t FlacDecoder::findSyncWord(unsigned char* buf, int32_t nBytes)
   return -1;
 }
 //----------------------------------------------------------------------------------------------------------------------
-boolean FlacDecoder::findMagicWord(unsigned char* buf, int32_t nBytes)
+bool FlacDecoder::findMagicWord(unsigned char* buf, int32_t nBytes)
 {
   int32_t idx = specialIndexOf(buf, "fLaC", nBytes);
   if (idx > 0)
   {  // Metadatablock follows
     idx += 4;
-    boolean lmdbf = ((buf[idx + 1] & 0x80) == 0x80);                            // Last-metadata-block flag
+    bool lmdbf = ((buf[idx + 1] & 0x80) == 0x80);                            // Last-metadata-block flag
     uint8_t bt = (buf[idx + 1] & 0x7F);                                         // block type
     uint32_t lomd = (buf[idx + 2] << 16) + (buf[idx + 3] << 8) + buf[idx + 4];  // Length of metadata to follow
 
