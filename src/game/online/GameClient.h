@@ -195,6 +195,7 @@ namespace pixeler
     String _game_id;
 
     mutable SemaphoreHandle_t _udp_mutex{nullptr};
+    portMUX_TYPE _activity_lock = portMUX_INITIALIZER_UNLOCKED;
 
     QueueHandle_t _packet_queue{nullptr};
 

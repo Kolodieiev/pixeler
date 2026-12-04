@@ -41,6 +41,12 @@ namespace pixeler
 
   bool GameServer::begin(const String& game_ID, const String& server_name, const String& pwd, uint8_t max_connection, bool is_local, uint8_t wifi_chan)
   {
+    if (!_is_freed)
+    {
+      log_e("Сервер вже запущено");
+      return false;
+    }
+
     _game_id = game_ID;
     _max_clients = std::clamp<uint8_t>(max_connection, 1, MAX_WIFI_CONNECTION);
     _ack_tracker.init(_max_clients);
@@ -96,7 +102,12 @@ namespace pixeler
     _is_freed = false;
 
     _server.onPacket(onPacket, this);
-    _server.listen(GAME_SERVER_PORT);
+    if (!_server.listen(GAME_SERVER_PORT))
+    {
+      log_e("Не вдалося запустити UDP-сервер");
+      stop();
+      return false;
+    }
 
     xTaskCreatePinnedToCore(pingClientsTask, "pingCl", (1024 / 2) * 7, this, 10, &_ping_task_handler, 1);
     xTaskCreatePinnedToCore(packetHandlerTask, "packHndl", (1024 / 2) * 20, this, 10, &_packet_task_handler, 1);
@@ -191,10 +202,11 @@ namespace pixeler
 
     for (auto it = _sessions.begin(), last_it = _sessions.end(); it != last_it;)
     {
-      if (!it->second.isAccepted())
+      if (!it->second._is_removed && !it->second.isAccepted())
       {
-        it = _sessions.erase(it);
-        last_it = _sessions.end();
+        const IPAddress remote_ip = it->second.getIP();
+        ++it;
+        removeSessionUnsafe(remote_ip);
       }
       else
       {
@@ -264,7 +276,7 @@ namespace pixeler
     MutexGuard udp_lock(_udp_mutex);
     for (auto it = _sessions.begin(), last_it = _sessions.end(); it != last_it; ++it)
     {
-      if (it->second.isAccepted())
+      if (!it->second._is_removed && it->second.isAccepted())
         _server.writeTo(_last_packet.raw(), _last_packet.length(), it->second.getIP(), it->second.getPort());
     }
 
@@ -316,10 +328,10 @@ namespace pixeler
 
   bool GameServer::send(const ClientSession& session, UdpPacket&& packet)
   {
-    if (!session.isAccepted())
-      return false;
-
     MutexGuard sess_lock(_sessions_mutex);
+
+    if (session._is_removed || !session.isAccepted())
+      return false;
 
     if (!_ack_tracker.isAllAcked())
       return false;
@@ -338,9 +350,6 @@ namespace pixeler
 
   void GameServer::requestAcks()
   {
-    if (_ack_tracker.isAllAcked())
-      return;
-
     std::vector<IPAddress> clients;
     size_t disconnected_count = 0;
 
@@ -381,6 +390,7 @@ namespace pixeler
 
   bool GameServer::isAllAcked() const
   {
+    MutexGuard sess_lock(_sessions_mutex);
     return _ack_tracker.isAllAcked();
   }
 
@@ -427,7 +437,7 @@ namespace pixeler
 
     for (auto it = _sessions.begin(), last_it = _sessions.end(); it != last_it; ++it)
     {
-      if (it->second.isAccepted() && it->second.hasName(client_name))
+      if (!it->second._is_removed && it->second.isAccepted() && it->second.hasName(client_name))
       {
         IPAddress ip = it->second.getIP();
         return ip;
@@ -447,13 +457,10 @@ namespace pixeler
 
       for (auto it = _sessions.begin(), last_it = _sessions.end(); it != last_it; ++it)
       {
-        if (it->second.isAccepted() && it->second.hasName(client_name))
+        if (!it->second._is_removed && it->second.isAccepted() && it->second.hasName(client_name))
         {
           remote_ip = it->second.getIP();
-          _ack_tracker.removeClient(remote_ip);
-          _sessions.erase(it);
-          --_accepted_sessions_num;
-          is_removed = true;
+          is_removed = removeSessionUnsafe(remote_ip);
           break;
         }
       }
@@ -479,7 +486,7 @@ namespace pixeler
   bool GameServer::removeSessionUnsafe(const IPAddress& remote_ip)
   {
     auto it = _sessions.find(remote_ip);
-    if (it == _sessions.end())
+    if (it == _sessions.end() || it->second._is_removed)
       return false;
 
     bool is_accepted = false;
@@ -490,8 +497,15 @@ namespace pixeler
       --_accepted_sessions_num;
       is_accepted = true;
     }
+    else if (!it->second.getName().isEmpty())
+    {
+      _is_busy = false;
+    }
 
-    _sessions.erase(it);
+    if (it->second._in_use)
+      it->second._is_removed = true;
+    else
+      _sessions.erase(it);
     return is_accepted;
   }
 
@@ -500,7 +514,7 @@ namespace pixeler
   ClientSession* GameServer::findSessionUnsafe(const IPAddress& remote_ip)
   {
     auto it = _sessions.find(remote_ip);
-    if (it != _sessions.end())
+    if (it != _sessions.end() && !it->second._is_removed)
       return &it->second;
 
     return nullptr;
@@ -511,7 +525,7 @@ namespace pixeler
     MutexGuard sess_lock(_sessions_mutex);
 
     for (auto it = _sessions.begin(), last_it = _sessions.end(); it != last_it; ++it)
-      if (it->second.hasName(name))
+      if (!it->second._is_removed && it->second.hasName(name))
         return &it->second;
 
     return nullptr;
@@ -552,8 +566,15 @@ namespace pixeler
 
     if (_is_open && _accepted_sessions_num < _max_clients)
     {
+      auto it = _sessions.find(packet.getIP());
+      if (it != _sessions.end())
+        return !it->second._is_removed;
+
+      if (_sessions.size() >= _max_clients)
+        return false;
+
       _sessions.try_emplace(packet.getIP(), packet.getIP(), packet.getPort());
-      return true;  // Не важливо, якщо не вставили через наявність ключа
+      return true;
     }
     else
     {
@@ -577,7 +598,7 @@ namespace pixeler
     UdpPacket resp_packet;
     resp_packet.setType(UdpPacket::TYPE_CONNECT);
 
-    if (packet.isDataEquals(_game_id.c_str()))
+    if (packet.getDataLen() == _game_id.length() && packet.isDataEquals(_game_id.c_str(), _game_id.length()))
     {
       if (openSession(packet))
       {
@@ -677,7 +698,7 @@ namespace pixeler
         {
           for (auto it = _sessions.begin(), last_it = _sessions.end(); it != last_it; ++it)
           {
-            if (it->second.hasName(client_name))
+            if (!it->second._is_removed && it->second.hasName(client_name))
             {
               name_invalid = true;
               break;
@@ -734,12 +755,31 @@ namespace pixeler
   {
     UdpPacket::PacketType type = packet.getType();
     ClientSession* session = nullptr;
+    bool unauthorized = false;
 
     {
       MutexGuard sess_lock(_sessions_mutex);
       session = findSessionUnsafe(packet.getIP());
       if (session)
+      {
         session->prolong();
+        if (type == UdpPacket::TYPE_GAME_DATA)
+        {
+          if (session->isAccepted())
+            session->_in_use = true;
+          else
+          {
+            removeSessionUnsafe(packet.getIP());
+            unauthorized = true;
+          }
+        }
+      }
+    }
+
+    if (unauthorized) [[unlikely]]
+    {
+      log_e("Неавторизовані ігрові дані");
+      return;
     }
 
     if (!session) [[unlikely]]
@@ -756,6 +796,12 @@ namespace pixeler
     {
       case UdpPacket::TYPE_GAME_DATA:
         invokeDataHandler(*session, packet);
+        {
+          MutexGuard sess_lock(_sessions_mutex);
+          session->_in_use = false;
+          if (session->_is_removed)
+            _sessions.erase(packet.getIP());
+        }
         break;
 
       case UdpPacket::TYPE_CONNECT:
@@ -843,19 +889,19 @@ namespace pixeler
       {
         auto& session = it->second;
 
-        if (!session.isConnected())
+        if (session._is_removed)
         {
+          ++it;
+        }
+        else if (!session.isConnected())
+        {
+          const IPAddress remote_ip = session.getIP();
           if (session.isAccepted())
-          {
-            _ack_tracker.removeClient(session.getIP());
-            --_accepted_sessions_num;
             log_i("Клієнт від'єднався: %s", session.getName().c_str());
 
-            if (disconnect_count < MAX_WIFI_CONNECTION)
-              disconnect_buf[disconnect_count++] = session.getIP();
-          }
-
-          it = _sessions.erase(it);
+          ++it;
+          if (removeSessionUnsafe(remote_ip) && disconnect_count < MAX_WIFI_CONNECTION)
+            disconnect_buf[disconnect_count++] = remote_ip;
         }
         else
         {
@@ -898,7 +944,7 @@ namespace pixeler
 
       for (auto it = _sessions.begin(), last_it = _sessions.end(); it != last_it; ++it)
       {
-        if (!it->second.isAccepted() && it->second.hasName(client_name))
+        if (!it->second._is_removed && !it->second.isAccepted() && it->second.hasName(client_name))
         {
           remote_ip = it->second.getIP();
           port = it->second.getPort();
@@ -968,13 +1014,6 @@ namespace pixeler
 
   void GameServer::invokeDataHandler(const ClientSession& session, const UdpPacket& packet)
   {
-    if (!session.isAccepted()) [[unlikely]]
-    {
-      log_e("Неавторизовані ігрові дані");
-      removeSession(session.getIP());
-      return;
-    }
-
     if (!_data_handler) [[unlikely]]
     {
       log_e("Не встановлено обробник клієнтських даних");
@@ -995,7 +1034,7 @@ namespace pixeler
 
     MutexGuard sess_lock(_sessions_mutex);
 
-    if (isAllAcked())
+    if (_ack_tracker.isAllAcked())
       return;
 
     uint8_t id = packet.getID();

@@ -87,9 +87,14 @@ namespace pixeler
     }
 
     _client.onPacket(onPacket, this);
-    _client.listen(GAME_CLIENT_PORT);
-
     _is_freed = false;
+
+    if (!_client.listen(GAME_CLIENT_PORT))
+    {
+      log_e("Не вдалося запустити UDP-клієнт");
+      disconnect();
+      return false;
+    }
 
     xTaskCreatePinnedToCore(checkConnectTask, "pingCl", (1024 / 2) * 7, this, 10, &_check_task_handler, 1);
     xTaskCreatePinnedToCore(packetHandlerTask, "packHndl", (1024 / 2) * 20, this, 10, &_packet_task_handler, 1);
@@ -218,7 +223,9 @@ namespace pixeler
 
   void GameClient::handlePacket(const UdpPacket& packet)
   {
+    portENTER_CRITICAL(&_activity_lock);
     _last_act_time = millis();
+    portEXIT_CRITICAL(&_activity_lock);
 
     switch (packet.getType())
     {
@@ -391,7 +398,11 @@ namespace pixeler
 
   void GameClient::handleCheckConnect()
   {
-    if (static_cast<int32_t>(millis() - _last_act_time) > static_cast<int32_t>(MAX_PING_TIME)) [[unlikely]]
+    portENTER_CRITICAL(&_activity_lock);
+    const unsigned long last_act_time = _last_act_time;
+    portEXIT_CRITICAL(&_activity_lock);
+
+    if (static_cast<int32_t>(millis() - last_act_time) > static_cast<int32_t>(MAX_PING_TIME)) [[unlikely]]
     {
       log_i("З'єднання з сервером втрачено");
       invokeDisconnectHandler();
