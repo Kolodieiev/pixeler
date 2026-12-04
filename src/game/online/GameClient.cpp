@@ -20,16 +20,35 @@ namespace pixeler
 
   GameClient::GameClient()
   {
+    _udp_mutex = xSemaphoreCreateMutex();
+    _disconnect_mutex = xSemaphoreCreateMutex();
+    if (!_udp_mutex || !_disconnect_mutex)
+    {
+      log_e("Не вдалося створити м'ютекси клієнта");
+      esp_restart();
+    }
+
     // Виправлення помилки assert failed: tcpip_api_call (Invalid mbox)
     _wifi_was_enabled = _wifi.isEnabled();
 
     if (!_wifi_was_enabled)
       _wifi.enable();
+
+    _client.onPacket(onPacket, this);
   }
 
   GameClient::~GameClient()
   {
+    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
+    if (current_task == _check_task_handler || current_task == _packet_task_handler)
+    {
+      log_e("Не можна знищити клієнт із його задачі");
+      esp_restart();
+    }
+
     disconnect();
+    vSemaphoreDelete(_disconnect_mutex);
+    vSemaphoreDelete(_udp_mutex);
 
     if (!_wifi_was_enabled)
       _wifi.disable();
@@ -37,6 +56,13 @@ namespace pixeler
 
   bool GameClient::connect(const String& client_name, const String& game_ID, const String& host_IP)
   {
+    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
+    if (current_task == _check_task_handler || current_task == _packet_task_handler)
+    {
+      log_e("Не можна підключити клієнт із його задачі");
+      return false;
+    }
+
     if (client_name.isEmpty())
     {
       log_e("Не вказано ім'я клієнта");
@@ -49,7 +75,8 @@ namespace pixeler
       return false;
     }
 
-    if (!_server_ip.fromString(host_IP))
+    IPAddress server_ip;
+    if (!server_ip.fromString(host_IP))
     {
       log_e("Некоректний IP сервера: %s", host_IP.c_str());
       return false;
@@ -61,23 +88,27 @@ namespace pixeler
       return false;
     }
 
-    if (!_is_freed)
+    if (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
       disconnect();
 
+    xSemaphoreTake(_disconnect_mutex, portMAX_DELAY);
+    if (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
+    {
+      xSemaphoreGive(_disconnect_mutex);
+      log_e("Клієнт ще не завершив відключення");
+      return false;
+    }
+
+    _server_ip = server_ip;
     _login = client_name;
     _game_id = game_ID;
     _last_packet_id = -1;
 
     log_i("Приєднання до сервера...");
-    _status = STATUS_IDLE;
+    __atomic_store_n(&_status, STATUS_IDLE, __ATOMIC_RELEASE);
+    portENTER_CRITICAL(&_activity_lock);
     _last_act_time = millis();
-
-    _udp_mutex = xSemaphoreCreateMutex();
-    if (!_udp_mutex)
-    {
-      log_e("Не вдалося створити _udp_mutex");
-      esp_restart();
-    }
+    portEXIT_CRITICAL(&_activity_lock);
 
     _packet_queue = xQueueCreate(CLIENT_PACKS_QUEUE_SIZE, sizeof(UdpPacket*));
     if (!_packet_queue)
@@ -86,12 +117,23 @@ namespace pixeler
       esp_restart();
     }
 
-    _client.onPacket(onPacket, this);
-    _is_freed = false;
+    _check_stopped = xSemaphoreCreateBinary();
+    _packet_stopped = xSemaphoreCreateBinary();
+    if (!_check_stopped || !_packet_stopped)
+    {
+      log_e("Не вдалося створити семафори завершення задач клієнта");
+      esp_restart();
+    }
+
+    __atomic_store_n(&_is_freed, false, __ATOMIC_RELEASE);
+    portENTER_CRITICAL(&_lifecycle_lock);
+    __atomic_store_n(&_stop_requested, false, __ATOMIC_RELEASE);
+    portEXIT_CRITICAL(&_lifecycle_lock);
 
     if (!_client.listen(GAME_CLIENT_PORT))
     {
       log_e("Не вдалося запустити UDP-клієнт");
+      xSemaphoreGive(_disconnect_mutex);
       disconnect();
       return false;
     }
@@ -111,43 +153,77 @@ namespace pixeler
       esp_restart();
     }
 
+    xSemaphoreGive(_disconnect_mutex);
     sendHandshake();
 
     return true;
   }
 
+  void GameClient::requestStop()
+  {
+    portENTER_CRITICAL(&_lifecycle_lock);
+    __atomic_store_n(&_stop_requested, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&_status, STATUS_DISCONNECTED, __ATOMIC_RELEASE);
+    portEXIT_CRITICAL(&_lifecycle_lock);
+  }
+
   void GameClient::disconnect()
   {
-    if (_is_freed)
+    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
+    if (current_task == _check_task_handler || current_task == _packet_task_handler)
+    {
+      requestStop();
+      if (current_task == _check_task_handler && _packet_task_handler)
+      {
+        UdpPacket* wake_packet = nullptr;
+        xQueueSend(_packet_queue, &wake_packet, 0);
+      }
       return;
+    }
 
-    _status = STATUS_DISCONNECTED;
-    _is_freed = true;
+    xSemaphoreTake(_disconnect_mutex, portMAX_DELAY);
+    if (__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
+    {
+      xSemaphoreGive(_disconnect_mutex);
+      return;
+    }
 
+    requestStop();
     log_i("Від'єднано від сервера");
 
-    _client.onPacket([](AsyncUDPPacket& packet) {});
-    _client.close();
-
-    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
-
-    if (_check_task_handler)
+    while (true)
     {
-      TaskHandle_t task = _check_task_handler;
-      _check_task_handler = nullptr;
-
-      if (task != current_task)
-        vTaskDelete(task);
+      portENTER_CRITICAL(&_lifecycle_lock);
+      const bool callbacks_finished = _active_callbacks == 0;
+      portEXIT_CRITICAL(&_lifecycle_lock);
+      if (callbacks_finished)
+        break;
+      delay(1);
     }
 
     if (_packet_task_handler)
     {
-      TaskHandle_t task = _packet_task_handler;
-      _packet_task_handler = nullptr;
-
-      if (task != current_task)
-        vTaskDelete(task);
+      UdpPacket* wake_packet = nullptr;
+      xQueueSend(_packet_queue, &wake_packet, 0);
     }
+
+    if (_check_task_handler)
+    {
+      xSemaphoreTake(_check_stopped, portMAX_DELAY);
+      vTaskDelete(_check_task_handler);
+      _check_task_handler = nullptr;
+    }
+
+    if (_packet_task_handler)
+    {
+      xSemaphoreTake(_packet_stopped, portMAX_DELAY);
+      vTaskDelete(_packet_task_handler);
+      _packet_task_handler = nullptr;
+    }
+
+    xSemaphoreTake(_udp_mutex, portMAX_DELAY);
+    _client.close();
+    xSemaphoreGive(_udp_mutex);
 
     if (_packet_queue)
     {
@@ -159,23 +235,25 @@ namespace pixeler
       _packet_queue = nullptr;
     }
 
-    if (_udp_mutex)
-    {
-      vSemaphoreDelete(_udp_mutex);
-      _udp_mutex = nullptr;
-    }
+    vSemaphoreDelete(_check_stopped);
+    _check_stopped = nullptr;
+    vSemaphoreDelete(_packet_stopped);
+    _packet_stopped = nullptr;
+    __atomic_store_n(&_is_freed, true, __ATOMIC_RELEASE);
+    xSemaphoreGive(_disconnect_mutex);
   }
   // ------------------------------------------------------------------------------------------------------------------------------
 
   void GameClient::send(const UdpPacket& packet)
   {
-    if (_status != STATUS_CONNECTED && _status != STATUS_IDLE) [[unlikely]]
+    xSemaphoreTake(_udp_mutex, portMAX_DELAY);
+    if (__atomic_load_n(&_stop_requested, __ATOMIC_ACQUIRE)) [[unlikely]]
     {
+      xSemaphoreGive(_udp_mutex);
       log_e("Відсутнє з'єднання з сервером");
       return;
     }
 
-    xSemaphoreTake(_udp_mutex, portMAX_DELAY);
     _client.writeTo(packet.raw(), packet.length(), _server_ip, GAME_SERVER_PORT);
     xSemaphoreGive(_udp_mutex);
   }
@@ -202,7 +280,7 @@ namespace pixeler
 
   GameClient::Status GameClient::getStatus() const
   {
-    return _status;
+    return __atomic_load_n(&_status, __ATOMIC_ACQUIRE);
   }
 
   // ------------------------------------------------------------------------------------------------------------------------------
@@ -257,10 +335,19 @@ namespace pixeler
     UdpPacket* packet{nullptr};
     uint32_t processed_count{0};
 
-    while (!self->_is_freed)
+    while (!__atomic_load_n(&self->_stop_requested, __ATOMIC_ACQUIRE))
     {
       if (xQueueReceive(self->_packet_queue, &packet, portMAX_DELAY) == pdPASS)
       {
+        if (!packet)
+          break;
+
+        if (__atomic_load_n(&self->_stop_requested, __ATOMIC_ACQUIRE))
+        {
+          delete packet;
+          break;
+        }
+
         self->handlePacket(*packet);
         delete packet;
 
@@ -269,10 +356,30 @@ namespace pixeler
       }
     }
 
-    vTaskDelete(nullptr);
+    xSemaphoreGive(self->_packet_stopped);
+    vTaskSuspend(nullptr);
   }
 
   void GameClient::onPacket(void* arg, AsyncUDPPacket& packet)
+  {
+    GameClient& self = *static_cast<GameClient*>(arg);
+    portENTER_CRITICAL(&self._lifecycle_lock);
+    if (__atomic_load_n(&self._stop_requested, __ATOMIC_ACQUIRE))
+    {
+      portEXIT_CRITICAL(&self._lifecycle_lock);
+      return;
+    }
+    ++self._active_callbacks;
+    portEXIT_CRITICAL(&self._lifecycle_lock);
+
+    self.handleIncomingPacket(packet);
+
+    portENTER_CRITICAL(&self._lifecycle_lock);
+    --self._active_callbacks;
+    portEXIT_CRITICAL(&self._lifecycle_lock);
+  }
+
+  void GameClient::handleIncomingPacket(AsyncUDPPacket& packet)
   {
     size_t packet_len = packet.length();
     if (packet_len > MAX_PACKET_SIZE || packet_len < PACKET_EXTRA_SIZE) [[unlikely]]
@@ -281,35 +388,31 @@ namespace pixeler
       return;
     }
 
-    GameClient& self = *static_cast<GameClient*>(arg);
-    if (self._is_freed) [[unlikely]]
-      return;
-
     UdpPacket* pack = new UdpPacket(packet);
 
     if (pack->hasID())
     {
       uint8_t packet_id = pack->getID();
 
-      if (self._last_packet_id == packet_id)
+      if (_last_packet_id == packet_id)
       {
-        self.sendAck(packet_id);
+        sendAck(packet_id);
         delete pack;
         return;
       }
 
-      if (uxQueueSpacesAvailable(self._packet_queue) == 0) [[unlikely]]
+      if (uxQueueSpacesAvailable(_packet_queue) == 0) [[unlikely]]
       {
         log_e("Черга packet_queue переповнена");
         delete pack;
         return;
       }
 
-      self._last_packet_id = packet_id;
-      self.sendAck(packet_id);
+      _last_packet_id = packet_id;
+      sendAck(packet_id);
     }
 
-    if (xQueueSend(self._packet_queue, &pack, 0) != pdPASS) [[unlikely]]
+    if (xQueueSend(_packet_queue, &pack, 0) != pdPASS) [[unlikely]]
     {
       log_e("Черга packet_queue переповнена");
       delete pack;
@@ -323,7 +426,14 @@ namespace pixeler
     uint8_t subtype = packet.getSubtype();
     if (subtype == UdpPacket::SUBTYPE_HANDSHAKE)
     {
-      _status = STATUS_IDLE;
+      portENTER_CRITICAL(&_lifecycle_lock);
+      if (__atomic_load_n(&_stop_requested, __ATOMIC_ACQUIRE))
+      {
+        portEXIT_CRITICAL(&_lifecycle_lock);
+        return;
+      }
+      __atomic_store_n(&_status, STATUS_IDLE, __ATOMIC_RELEASE);
+      portEXIT_CRITICAL(&_lifecycle_lock);
       sendLogin();
       log_i("Сервер гри розпізнано");
       return;
@@ -331,7 +441,14 @@ namespace pixeler
 
     if (subtype == UdpPacket::SUBTYPE_ACCESS_GRANTED)
     {
-      _status = STATUS_CONNECTED;
+      portENTER_CRITICAL(&_lifecycle_lock);
+      if (__atomic_load_n(&_stop_requested, __ATOMIC_ACQUIRE))
+      {
+        portEXIT_CRITICAL(&_lifecycle_lock);
+        return;
+      }
+      __atomic_store_n(&_status, STATUS_CONNECTED, __ATOMIC_RELEASE);
+      portEXIT_CRITICAL(&_lifecycle_lock);
       invokeConnectHandler();
       log_i("Приєднано до сервера");
       return;
@@ -414,16 +531,17 @@ namespace pixeler
   {
     GameClient* self = static_cast<GameClient*>(arg);
 
-    while (!self->_is_freed)
+    while (!__atomic_load_n(&self->_stop_requested, __ATOMIC_ACQUIRE))
     {
       self->handleCheckConnect();
-      if (self->_is_freed)
+      if (__atomic_load_n(&self->_stop_requested, __ATOMIC_ACQUIRE))
         break;
 
       delay(2000);
     }
 
-    vTaskDelete(nullptr);
+    xSemaphoreGive(self->_check_stopped);
+    vTaskSuspend(nullptr);
   }
 
   // ------------------------------------------------------------------------------------------------------------------------------

@@ -73,6 +73,7 @@ namespace pixeler
 
     /**
      * @brief Запускає процедуру підключення до сервера.
+     * Не може викликатися із задач клієнта або їхніх обробників.
      *
      * @param client_name Ім'я клієнта
      * @param _game_ID Ідентифікатор ігрового сервера
@@ -84,6 +85,8 @@ namespace pixeler
     /**
      * @brief Скидає всі обробники, від'єднує від сервера та звільняє зайняті ресурси.
      * Модуль WiFi не вимикається.
+     * При виклику із задачі клієнта лише запитує зупинку;
+     * ресурси звільняються наступним зовнішнім викликом або деструктором.
      *
      */
     void disconnect();
@@ -154,6 +157,7 @@ namespace pixeler
     void onDisconnect(DisconnectHandler handler, void* arg);
 
   protected:
+    void requestStop();
     void send(const UdpPacket& packet);
     void sendAck(uint8_t packet_id = 0);
     //
@@ -161,6 +165,7 @@ namespace pixeler
     void sendLogin();
     //
     void handlePacket(const UdpPacket& packet);
+    void handleIncomingPacket(AsyncUDPPacket& packet);
     static void packetHandlerTask(void* arg);
     //
     static void onPacket(void* arg, AsyncUDPPacket& packet);
@@ -195,7 +200,11 @@ namespace pixeler
     String _game_id;
 
     mutable SemaphoreHandle_t _udp_mutex{nullptr};
+    SemaphoreHandle_t _disconnect_mutex{nullptr};
+    SemaphoreHandle_t _check_stopped{nullptr};
+    SemaphoreHandle_t _packet_stopped{nullptr};
     portMUX_TYPE _activity_lock = portMUX_INITIALIZER_UNLOCKED;
+    portMUX_TYPE _lifecycle_lock = portMUX_INITIALIZER_UNLOCKED;
 
     QueueHandle_t _packet_queue{nullptr};
 
@@ -210,12 +219,14 @@ namespace pixeler
     void* _stop_arg{nullptr};
 
     unsigned long _last_act_time{0};
+    uint32_t _active_callbacks{0};
 
     int16_t _last_packet_id{-1};
 
     Status _status{STATUS_DISCONNECTED};
 
-    volatile bool _is_freed{true};
+    bool _is_freed{true};
+    bool _stop_requested{true};
     bool _wifi_was_enabled{false};
   };
 }  // namespace pixeler

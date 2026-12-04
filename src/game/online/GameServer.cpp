@@ -41,7 +41,7 @@ namespace pixeler
 
   bool GameServer::begin(const String& game_ID, const String& server_name, const String& pwd, uint8_t max_connection, bool is_local, uint8_t wifi_chan)
   {
-    if (!_is_freed)
+    if (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
     {
       log_e("Сервер вже запущено");
       return false;
@@ -99,7 +99,15 @@ namespace pixeler
       esp_restart();
     }
 
-    _is_freed = false;
+    _ping_stopped = xSemaphoreCreateBinary();
+    _packet_stopped = xSemaphoreCreateBinary();
+    if (!_ping_stopped || !_packet_stopped)
+    {
+      log_e("Не вдалося створити семафори завершення задач");
+      esp_restart();
+    }
+
+    __atomic_store_n(&_is_freed, false, __ATOMIC_RELEASE);
 
     _server.onPacket(onPacket, this);
     if (!_server.listen(GAME_SERVER_PORT))
@@ -129,37 +137,68 @@ namespace pixeler
 
   void GameServer::stop()
   {
-    if (_is_freed)
+    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
+    bool in_callback = false;
+    portENTER_CRITICAL(&_lifecycle_lock);
+    for (CallbackContext* context = _callbacks; context; context = context->next)
+    {
+      if (context->task == current_task)
+      {
+        in_callback = true;
+        break;
+      }
+    }
+    portEXIT_CRITICAL(&_lifecycle_lock);
+
+    if (in_callback || current_task == _ping_task_handler || current_task == _packet_task_handler)
+    {
+      log_e("Не можна зупинити сервер із його задачі або UDP callback");
+      esp_restart();
+      return;
+    }
+
+    if (__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
       return;
 
-    _is_freed = true;
-    _is_open = false;
-    _is_busy = false;
-
-    if (_sessions_mutex)
-      xSemaphoreTake(_sessions_mutex, portMAX_DELAY);
+    portENTER_CRITICAL(&_lifecycle_lock);
+    __atomic_store_n(&_is_freed, true, __ATOMIC_RELEASE);
+    portEXIT_CRITICAL(&_lifecycle_lock);
 
     _server.onPacket([](AsyncUDPPacket& packet) {});
-    _server.close();
-    _sessions.clear();
-    _accepted_sessions_num = 0;
-    _resend_counter = 0;
+
+    while (true)
+    {
+      portENTER_CRITICAL(&_lifecycle_lock);
+      const bool callbacks_finished = _callbacks == nullptr;
+      portEXIT_CRITICAL(&_lifecycle_lock);
+      if (callbacks_finished)
+        break;
+      delay(1);
+    }
 
     if (_ping_task_handler)
     {
-      vTaskDelete(_ping_task_handler);
+      xSemaphoreTake(_ping_stopped, portMAX_DELAY);
       _ping_task_handler = nullptr;
     }
 
     if (_packet_task_handler)
     {
-      vTaskDelete(_packet_task_handler);
+      UdpPacket* wake_packet = nullptr;
+      xQueueSend(_packet_queue, &wake_packet, 0);
+      xSemaphoreTake(_packet_stopped, portMAX_DELAY);
       _packet_task_handler = nullptr;
     }
 
+    _server.close();
+    _sessions.clear();
+    _is_open = false;
+    _is_busy = false;
+    _accepted_sessions_num = 0;
+    _resend_counter = 0;
+
     if (_sessions_mutex)
     {
-      xSemaphoreGive(_sessions_mutex);
       vSemaphoreDelete(_sessions_mutex);
       _sessions_mutex = nullptr;
     }
@@ -179,6 +218,11 @@ namespace pixeler
       vSemaphoreDelete(_udp_mutex);
       _udp_mutex = nullptr;
     }
+
+    vSemaphoreDelete(_ping_stopped);
+    _ping_stopped = nullptr;
+    vSemaphoreDelete(_packet_stopped);
+    _packet_stopped = nullptr;
 
     _wifi.disable();
   }
@@ -827,10 +871,19 @@ namespace pixeler
     UdpPacket* packet{nullptr};
     uint32_t processed_count{0};
 
-    while (1)
+    while (!__atomic_load_n(&self->_is_freed, __ATOMIC_ACQUIRE))
     {
       if (xQueueReceive(self->_packet_queue, &packet, portMAX_DELAY) == pdPASS)
       {
+        if (!packet)
+          break;
+
+        if (__atomic_load_n(&self->_is_freed, __ATOMIC_ACQUIRE))
+        {
+          delete packet;
+          break;
+        }
+
         self->handlePacket(*packet);
         delete packet;
 
@@ -838,9 +891,37 @@ namespace pixeler
           delay(1);
       }
     }
+
+    xSemaphoreGive(self->_packet_stopped);
+    vTaskDelete(nullptr);
   }
 
   void GameServer::onPacket(void* arg, AsyncUDPPacket& packet)
+  {
+    GameServer& self = *static_cast<GameServer*>(arg);
+    CallbackContext context{xTaskGetCurrentTaskHandle(), nullptr};
+
+    portENTER_CRITICAL(&self._lifecycle_lock);
+    if (__atomic_load_n(&self._is_freed, __ATOMIC_ACQUIRE))
+    {
+      portEXIT_CRITICAL(&self._lifecycle_lock);
+      return;
+    }
+    context.next = self._callbacks;
+    self._callbacks = &context;
+    portEXIT_CRITICAL(&self._lifecycle_lock);
+
+    self.handleIncomingPacket(packet);
+
+    portENTER_CRITICAL(&self._lifecycle_lock);
+    CallbackContext** current = &self._callbacks;
+    while (*current != &context)
+      current = &(*current)->next;
+    *current = context.next;
+    portEXIT_CRITICAL(&self._lifecycle_lock);
+  }
+
+  void GameServer::handleIncomingPacket(AsyncUDPPacket& packet)
   {
     size_t packet_len = packet.length();
     if (packet_len > MAX_PACKET_SIZE || packet_len < PACKET_EXTRA_SIZE) [[unlikely]]
@@ -849,15 +930,11 @@ namespace pixeler
       return;
     }
 
-    GameServer& self = *static_cast<GameServer*>(arg);
-    if (self._is_freed) [[unlikely]]
-      return;
-
-    if (!self.isAllAcked())
+    if (!isAllAcked())
     {
       UdpPacket pack(packet);
       if (pack.getType() == UdpPacket::TYPE_SERVICE_DATA && pack.getSubtype() == UdpPacket::SUBTYPE_ACK)
-        self.handleAck(pack);
+        handleAck(pack);
 
       return;
     }
@@ -869,7 +946,7 @@ namespace pixeler
       return;
     }
 
-    if (xQueueSend(self._packet_queue, &pack, 0) != pdPASS) [[unlikely]]
+    if (xQueueSend(_packet_queue, &pack, 0) != pdPASS) [[unlikely]]
     {
       log_e("Черга packet_queue переповнена");
       delete pack;
@@ -924,11 +1001,14 @@ namespace pixeler
   {
     GameServer* self = static_cast<GameServer*>(arg);
 
-    while (1)
+    while (!__atomic_load_n(&self->_is_freed, __ATOMIC_ACQUIRE))
     {
       self->pingClients();
       delay(1000);
     }
+
+    xSemaphoreGive(self->_ping_stopped);
+    vTaskDelete(nullptr);
   }
 
   void GameServer::resolveJoin(const String& client_name, bool is_accepted)

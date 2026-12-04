@@ -241,6 +241,7 @@ namespace pixeler
     bool removeSessionUnsafe(const IPAddress& remote_ip);
     //
     void handlePacket(const UdpPacket& packet);
+    void handleIncomingPacket(AsyncUDPPacket& packet);
     static void packetHandlerTask(void* arg);
     //
     static void onPacket(void* arg, AsyncUDPPacket& packet);
@@ -271,6 +272,12 @@ namespace pixeler
     void sendUnackedUnsafe(const UdpPacket& packet, const IPAddress& remote_ip, uint16_t port);
 
   protected:
+    struct CallbackContext
+    {
+      TaskHandle_t task;
+      CallbackContext* next;
+    };
+
     AsyncUDP _server;
     UdpPacket _last_packet;
     std::unordered_map<uint32_t, ClientSession> _sessions;
@@ -289,8 +296,12 @@ namespace pixeler
 
     mutable SemaphoreHandle_t _sessions_mutex{nullptr};
     mutable SemaphoreHandle_t _udp_mutex{nullptr};
+    SemaphoreHandle_t _ping_stopped{nullptr};
+    SemaphoreHandle_t _packet_stopped{nullptr};
 
     QueueHandle_t _packet_queue{nullptr};
+    portMUX_TYPE _lifecycle_lock = portMUX_INITIALIZER_UNLOCKED;
+    CallbackContext* _callbacks{nullptr};
 
     void* _accept_arg{nullptr};
     void* _disconnect_arg{nullptr};
@@ -303,7 +314,7 @@ namespace pixeler
     uint8_t _accepted_sessions_num{0};
 
     bool _is_open{false};
-    volatile bool _is_freed{true};
+    bool _is_freed{true};
     bool _is_busy{false};
     bool _wifi_was_enabled{false};
   };
