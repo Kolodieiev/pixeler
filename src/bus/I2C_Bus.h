@@ -97,6 +97,17 @@ namespace pixeler
     bool readRegister8(uint8_t addr, uint8_t reg, void* out_data_buff, uint8_t data_size = 1) const;
 
     /**
+     * @brief Читає 8-бітний регістр із повторним START між записом адреси та читанням.
+     *
+     * @param addr Адреса I2C-пристрою.
+     * @param reg Адреса регістра.
+     * @param[out] out_data_buff Буфер для прочитаних даних.
+     * @param data_size Кількість байтів для читання.
+     * @return true Якщо всі дані прочитано. false - інакше.
+     */
+    bool readRegister8RepeatedStart(uint8_t addr, uint8_t reg, void* out_data_buff, uint8_t data_size = 1) const;
+
+    /**
      * @brief Читає дані з 16-бітного регістра I2C-пристрою за вказаними адресами.
      *
      * @param addr Адреса I2C-пристрою.

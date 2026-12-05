@@ -2,24 +2,7 @@
 
 #include <Wire.h>
 
-namespace
-{
-  class BusLock
-  {
-  public:
-    explicit BusLock(SemaphoreHandle_t mutex) : _mutex{mutex}, _locked{mutex && xSemaphoreTakeRecursive(mutex, portMAX_DELAY) == pdTRUE} {}
-    ~BusLock()
-    {
-      if (_locked)
-        xSemaphoreGiveRecursive(_mutex);
-    }
-    explicit operator bool() const { return _locked; }
-
-  private:
-    SemaphoreHandle_t _mutex;
-    bool _locked;
-  };
-}
+#include "util/RecursiveMutexGuard.h"
 
 namespace pixeler
 {
@@ -33,9 +16,10 @@ namespace pixeler
 
   bool I2C_Bus::begin(I2C_MODE mode, uint8_t slave_addr, void (*receive_callback)(int), void (*request_callback)())
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (_is_inited)
       return true;
 
@@ -43,11 +27,13 @@ namespace pixeler
     {
       if (!Wire.end())
         return false;
+
       _needs_cleanup = false;
     }
 
     if (_buffer_size == 0u)
       _buffer_size = I2C_BUFFER_LENGTH;
+
     if (Wire.setBufferSize(_buffer_size) != _buffer_size)
     {
       log_e("Помилка встановлення розміру буфера I2C");
@@ -83,11 +69,13 @@ namespace pixeler
 
   void I2C_Bus::end()
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return;
+
     if (!_is_inited)
       return;
+
     if (_transaction_owner)
     {
       log_e("Неможливо завершити I2C під час транзакції");
@@ -103,9 +91,10 @@ namespace pixeler
 
   bool I2C_Bus::hasConnect(uint8_t addr) const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!isInited())
       return false;
 
@@ -121,9 +110,10 @@ namespace pixeler
 
   bool I2C_Bus::write(uint8_t addr, const void* data_buff, size_t data_size) const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!isInited())
       return false;
 
@@ -141,9 +131,10 @@ namespace pixeler
 
   bool I2C_Bus::writeRegister8(uint8_t addr, uint8_t reg, const void* data_buff, size_t data_size) const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!isInited())
       return false;
 
@@ -162,9 +153,10 @@ namespace pixeler
 
   bool I2C_Bus::writeRegister16(uint8_t addr, uint16_t reg, const void* data_buff, size_t data_size) const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!isInited())
       return false;
 
@@ -184,9 +176,10 @@ namespace pixeler
 
   bool I2C_Bus::send(const void* data_buff, size_t data_size) const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!isInited())
       return false;
 
@@ -195,9 +188,10 @@ namespace pixeler
 
   bool I2C_Bus::readRegister8(uint8_t addr, uint8_t reg, void* out_data_buff, uint8_t data_size) const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!isInited())
       return false;
 
@@ -210,11 +204,34 @@ namespace pixeler
     return read(addr, out_data_buff, data_size);
   }
 
+  bool I2C_Bus::readRegister8RepeatedStart(uint8_t addr, uint8_t reg, void* out_data_buff, uint8_t data_size) const
+  {
+    RecursiveMutexGuard lock(_mutex);
+    if (!lock || !isInited() || _mode != I2C_MODE_MASTER || _transaction_owner || data_size > _buffer_size)
+      return false;
+
+    if (data_size == 0u)
+      return true;
+
+    Wire.beginTransmission(addr);
+    if (Wire.write(reg) != 1u)
+    {
+      Wire.endTransmission();
+      return false;
+    }
+
+    if (Wire.endTransmission(false) != 0u)
+      return false;
+
+    return read(addr, out_data_buff, data_size);
+  }
+
   bool I2C_Bus::readRegister16(uint8_t addr, uint16_t reg, void* out_data_buff, uint8_t data_size) const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!isInited())
       return false;
 
@@ -230,9 +247,10 @@ namespace pixeler
 
   bool I2C_Bus::read(uint8_t addr, void* out_data_buff, uint8_t data_size) const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!isInited())
       return false;
 
@@ -251,9 +269,10 @@ namespace pixeler
 
   bool I2C_Bus::receive(void* out_data_buff, size_t data_size) const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!isInited())
       return false;
 
@@ -279,11 +298,13 @@ namespace pixeler
   {
     if (!_mutex || xSemaphoreTakeRecursive(_mutex, portMAX_DELAY) != pdTRUE)
       return;
+
     if (!isInited())
     {
       xSemaphoreGiveRecursive(_mutex);
       return;
     }
+
     if (_transaction_owner)
     {
       xSemaphoreGiveRecursive(_mutex);
@@ -308,9 +329,10 @@ namespace pixeler
 
   bool I2C_Bus::isInited() const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
+
     if (!_is_inited) [[unlikely]]
     {
       log_e("I2C не ініціалізовано");
@@ -322,9 +344,10 @@ namespace pixeler
 
   void I2C_Bus::scanBus() const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return;
+
     if (!isInited())
       return;
 
@@ -362,16 +385,19 @@ namespace pixeler
 
   bool I2C_Bus::ensureBufferSize(size_t buffer_size)
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock)
       return false;
 
     if (_needs_cleanup)
       return false;
+
     if (buffer_size <= _buffer_size)
       return true;
+
     if (_transaction_owner)
       return false;
+
     if (_is_inited && _mode == I2C_MODE_SLAVE)
     {
       log_e("Неможливо змінити буфер активної шини I2C у режимі slave");
@@ -392,6 +418,7 @@ namespace pixeler
       _needs_cleanup = !stopped;
       if (stopped && Wire.setBufferSize(_buffer_size) == _buffer_size)
         _is_inited = Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+
       if (!_is_inited)
         log_e("Не вдалося відновити шину I2C після помилки зміни буфера");
     }
@@ -400,7 +427,7 @@ namespace pixeler
 
   bool I2C_Bus::resizeBuffer(size_t buffer_size)
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     if (!lock || _is_inited || _needs_cleanup)
       return false;
 
@@ -414,7 +441,7 @@ namespace pixeler
 
   size_t I2C_Bus::getBufferSize() const
   {
-    BusLock lock(_mutex);
+    RecursiveMutexGuard lock(_mutex);
     return lock ? _buffer_size : 0u;
   }
 
