@@ -8,7 +8,7 @@
 
 #include "../zlib/zlib.h"
 
-static constexpr uInt OUTPUT_CHUNK_SIZE = 16u * 1024u;
+static constexpr uInt OUTPUT_CHUNK_SIZE = 64u * 1024u;
 static constexpr unsigned long YIELD_INTERVAL = 25UL;
 
 namespace pixeler
