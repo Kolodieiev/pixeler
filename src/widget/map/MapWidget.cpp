@@ -6,7 +6,6 @@
 
 #include <cmath>
 #include <cstring>
-#include <esp_heap_caps.h>
 
 static constexpr float TILE_PIXELS = 256.0f;
 static constexpr uint32_t MAX_INTERSECTIONS = 2048;
@@ -82,7 +81,6 @@ namespace pixeler
     clone->_text_size = _text_size;
     clone->_show_attribution = _show_attribution;
     clone->_show_center_crosshair = _show_center_crosshair;
-    clone->_profiling_enabled = _profiling_enabled;
     clone->_terrain_buffer_enabled = _terrain_buffer_enabled;
     clone->_has_drawn = false;
     clone->_last_result = MapGenerator::Result::OK;
@@ -147,11 +145,6 @@ namespace pixeler
     _is_changed = true;
   }
 
-  void MapWidget::setProfilingEnabled(bool enabled)
-  {
-    _profiling_enabled = enabled;
-  }
-
   void MapWidget::setTerrainBufferEnabled(bool enabled)
   {
     if (_terrain_buffer_enabled == enabled)
@@ -191,12 +184,6 @@ namespace pixeler
     const uint32_t map_revision = _controller->getGenerator().getRevision();
     if (!_is_changed && _has_drawn && _drawn_revision == revision && _drawn_map_revision == map_revision)
       return;
-
-    const unsigned long profile_start = _profiling_enabled ? millis() : 0;
-    const size_t psram_before = _profiling_enabled ? heap_caps_get_free_size(MALLOC_CAP_SPIRAM) : 0;
-    const size_t psram_largest_before = _profiling_enabled ? heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) : 0;
-    unsigned long pass_times[PASS_COUNT]{};
-    unsigned long acquire_time = 0;
 
     _is_changed = false;
     _has_drawn = true;
@@ -427,9 +414,6 @@ namespace pixeler
       memset(_building_bounds, 0, BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry));
       _building_bounds_map_revision = map_revision;
     }
-    const size_t psram_buffers = _profiling_enabled ? heap_caps_get_free_size(MALLOC_CAP_SPIRAM) : 0;
-    size_t psram_min_sample = psram_buffers;
-    const unsigned long setup_time = _profiling_enabled ? millis() - profile_start : 0;
     const int32_t tile_count = static_cast<int32_t>(1u << source_zoom);
     const float tile_size = TILE_PIXELS * static_cast<float>(1u << (zoom - source_zoom));
     const uint32_t source_tile_size = 1u << (25 - source_zoom);
@@ -600,7 +584,6 @@ namespace pixeler
       if (!enabled)
         continue;
 
-      const unsigned long pass_start = _profiling_enabled ? millis() : 0;
       if (pass >= 10 && label_reuse)
       {
         for (uint16_t i = 0; i < _cached_label_count; ++i)
@@ -627,11 +610,7 @@ namespace pixeler
           }
         }
         if (!label_update)
-        {
-          if (_profiling_enabled)
-            pass_times[pass] = millis() - pass_start;
           continue;
-        }
       }
       _label_cache_pass = pass;
       for (int32_t iy = min_y; iy <= max_y; ++iy)
@@ -662,7 +641,6 @@ namespace pixeler
           if (x < 0)
             x += tile_count;
           const MapGenerator::Tile* tile = nullptr;
-          const unsigned long acquire_start = _profiling_enabled ? millis() : 0;
           MapGenerator::Result result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
           if (result == MapGenerator::Result::NO_MEMORY && _value_index)
           {
@@ -723,9 +701,6 @@ namespace pixeler
             }
             result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
           }
-          if (_profiling_enabled)
-            acquire_time += millis() - acquire_start;
-
           if (result == MapGenerator::Result::NO_MEMORY && _terrain_buffer_enabled && _terrain)
           {
             free(_terrain);
@@ -769,13 +744,6 @@ namespace pixeler
           }
         }
       }
-      if (_profiling_enabled)
-      {
-        pass_times[pass] = millis() - pass_start;
-        const size_t free_psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-        if (free_psram < psram_min_sample)
-          psram_min_sample = free_psram;
-      }
     }
     if (_label_cache_collecting)
     {
@@ -812,7 +780,6 @@ namespace pixeler
       _terrain_zoom = zoom;
       _terrain_valid = true;
     }
-    const unsigned long overlay_start = _profiling_enabled ? millis() : 0;
     if (coverage == MapController::Coverage::OUTSIDE_BOUNDS)
       drawMessage("Мапа для цих координат відсутня");
     else if (coverage == MapController::Coverage::TILE_MISSING)
@@ -830,36 +797,7 @@ namespace pixeler
       else
         _display.drawRect(getXPos(), getYPos(), _width, _height, _border_color);
     }
-    const bool edges_available = _polygon_edges != nullptr;
-    const bool roads_available = _road_classes != nullptr;
-    const bool values_available = _value_index != nullptr;
-    const bool layers_available = _layer_cache != nullptr;
     clearBuffers();
-    if (_profiling_enabled)
-    {
-      const unsigned long total_time = millis() - profile_start;
-      const unsigned long overlay_time = millis() - overlay_start;
-      const size_t psram_after = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-      const size_t psram_largest_after = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-      log_i("Map profile: zoom=%u source=%u frame=%lu ms setup=%lu ms acquire=%lu ms overlay_cleanup=%lu ms",
-            static_cast<unsigned int>(zoom), static_cast<unsigned int>(source_zoom), total_time, setup_time, acquire_time, overlay_time);
-      log_i("Map passes ms: landuse=%lu water=%lu waterway=%lu boundary=%lu railway=%lu road0=%lu road1=%lu road2=%lu road3=%lu building=%lu place=%lu road_labels=%lu numbers=%lu",
-            pass_times[0], pass_times[1], pass_times[2], pass_times[3], pass_times[4], pass_times[5], pass_times[6],
-            pass_times[7], pass_times[8], pass_times[9], pass_times[10], pass_times[11], pass_times[12]);
-      log_i("Map PSRAM bytes: free_before=%u largest_before=%u free_buffers=%u min_sample=%u free_after=%u largest_after=%u",
-            static_cast<unsigned int>(psram_before), static_cast<unsigned int>(psram_largest_before),
-            static_cast<unsigned int>(psram_buffers), static_cast<unsigned int>(psram_min_sample),
-            static_cast<unsigned int>(psram_after), static_cast<unsigned int>(psram_largest_after));
-      log_i("Map buffers: edges=%u roads=%u values=%u layers=%u road_bounds=%u building_bounds=%u",
-             static_cast<unsigned int>(edges_available), static_cast<unsigned int>(roads_available),
-             static_cast<unsigned int>(values_available), static_cast<unsigned int>(layers_available),
-             static_cast<unsigned int>(_road_bounds != nullptr), static_cast<unsigned int>(_building_bounds != nullptr));
-      log_i("Map terrain: mode=%s dx=%ld dy=%ld", reuse ? (dx || dy ? "strip" : "reuse") : "full",
-            static_cast<long>(dx), static_cast<long>(dy));
-      log_i("Map labels: mode=%s candidates=%u bytes=%u",
-            label_reuse ? (label_update ? (_label_cache_valid ? "update" : "full") : "reuse") : (_label_cache_valid ? "record" : "full"),
-            static_cast<unsigned int>(_cached_label_count), static_cast<unsigned int>(_label_data_size));
-    }
   }
 
   bool MapWidget::pointToScreen(const Point& point, int32_t& x, int32_t& y) const

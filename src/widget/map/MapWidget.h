@@ -122,13 +122,6 @@ namespace pixeler
     void setCenterCrosshairVisible(bool visible);
 
     /**
-     * @brief Вмикає або вимикає журналювання часу кадру та стану PSRAM.
-     *
-     * @param enabled Стан профілювання.
-     */
-    void setProfilingEnabled(bool enabled);
-
-    /**
      * @brief Вмикає малювання геометрії в окремий буфер PSRAM.
      *
      * @param enabled Стан використання буфера.
@@ -374,7 +367,6 @@ namespace pixeler
     bool _has_drawn{false};
     bool _show_attribution{true};
     bool _show_center_crosshair{false};
-    bool _profiling_enabled{false};
     bool _terrain_buffer_enabled{false};
     bool _drawing_terrain{false};
     bool _terrain_valid{false};
