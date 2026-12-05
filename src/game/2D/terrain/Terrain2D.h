@@ -173,7 +173,7 @@ namespace pixeler
 
     /**
      * @brief Скидає опис плиток.
-     * Необхідно викликати перед додаванням нових плиток, якщо потрібно перемалювати ігровий рівень в межах однії сцени.
+     * Також звільняє поточну поверхню, яку після додавання нових плиток потрібно побудувати знову.
      *
      */
     void clearTilesInfos();
@@ -190,7 +190,7 @@ namespace pixeler
      */
     void build(uint16_t tiles_w_num,
                uint16_t tiles_h_num,
-               uint16_t tile_side_len,
+               uint8_t tile_side_len,
                const uint16_t* tiles_pos_tmpl);
 
     /**

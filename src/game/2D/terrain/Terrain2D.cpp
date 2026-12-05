@@ -77,7 +77,7 @@ namespace pixeler
                           const PhysicsState& physics,
                           const SpriteGeometry& geometry) const
   {
-    if (x_to > _width || y_to > _height || !_terrain)
+    if (x_to >= _width || y_to >= _height || !_terrain)
       return false;
 
     if (!physics.is_rigid)
@@ -285,7 +285,7 @@ namespace pixeler
 #endif  // #if CONFIG_IDF_TARGET_ESP32P4
   }
 
-  void Terrain2D::build(uint16_t tiles_w_num, uint16_t tiles_h_num, uint16_t tile_side_len, const uint16_t* tiles_pos_tmpl)
+  void Terrain2D::build(uint16_t tiles_w_num, uint16_t tiles_h_num, uint8_t tile_side_len, const uint16_t* tiles_pos_tmpl)
   {
     if (tiles_w_num == 0 || tiles_h_num == 0 || tile_side_len == 0 || !tiles_pos_tmpl)
     {
@@ -314,13 +314,13 @@ namespace pixeler
       esp_restart();
     }
 
+    freeMem();  // Звільнити ресурси, якщо було викликано не перший раз
+
     //
     _tile_side_len = tile_side_len;
     //
     _tile_x_num = tiles_w_num;
     _tile_y_num = tiles_h_num;
-
-    freeMem();  // Звільнити ресурси, якщо було викликано не перший раз
 
     _terrain = static_cast<Tile***>(ps_malloc(sizeof(Tile**) * _tile_y_num));
 
@@ -355,7 +355,7 @@ namespace pixeler
 
   TileType Terrain2D::getTileType(uint16_t x, uint16_t y) const
   {
-    if (x > _width || y > _height || !_terrain)
+    if (x >= _width || y >= _height || !_terrain)
       return TILE_TYPE_NONE;
 
     uint16_t tile_y_pos = coordToTilePos(y);
@@ -393,6 +393,12 @@ namespace pixeler
 
   void Terrain2D::addTileInfo(uint16_t sprite_id, TileType type, const uint16_t* sprite_src)
   {
+    if (_tile_descr.find(sprite_id) != _tile_descr.end()) [[unlikely]]
+    {
+      log_e("Плитку з ID %u вже зареєстровано, повторний опис проігноровано", sprite_id);
+      return;
+    }
+
     try
     {
       Tile* tile = new Tile(type, sprite_src);
@@ -407,6 +413,7 @@ namespace pixeler
 
   void Terrain2D::clearTilesInfos()
   {
+    freeMem();
     freeTilesDescriptionData();
   }
 }  // namespace pixeler
