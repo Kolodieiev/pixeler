@@ -163,6 +163,7 @@ void MapContext::showMap()
   _map_widget->setAttributionVisible(false);
   _map_widget->setPoints(&_points);
   _map_widget->setCenterCrosshairVisible(_crosshair_visible);
+  _map_widget->setTerrainBufferEnabled(true);
   layout->addWidget(_map_widget);
 
   _header = new Label(ID_HEADER);
