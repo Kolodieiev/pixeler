@@ -35,6 +35,7 @@
 * Apply strictness qualifiers (`explicit`, `override`, `const`) to constructors and method declarations wherever applicable.
 * Extract only genuinely reusable logic into functions; avoid creating trivial helper functions.
 * Minimize nesting and omit braces for single-statement blocks; however, in an `if` / `else if` / `else` chain, use braces on all branches if any branch uses them (omit braces only when every branch is a single statement).
+* Separate logical sections with blank lines; after an early `return` or `break`, add a blank line before subsequent code, but not before a closing brace.
 * Add comments only where code is difficult to understand. Document methods only, following the project's existing documentation style. Keep all other code self-explanatory.
 * Document methods with Doxygen: use `@brief`, a blank line, `@param` for every parameter (`@param[out]` or `@param[in,out]` where applicable), and `@return` for non-void results; describe both outcomes for `bool`.
 * Check return values and handle errors where necessary without silently ignoring failures; do not add redundant defensive checks (e.g., `if (!out)`, `if (!task)`) in hot paths when arguments are guaranteed by caller contract.
