@@ -24,6 +24,7 @@ namespace pixeler
     if (!spi->begin(sclk_pin, miso_pin, mosi_pin))
     {
       log_i("Помилка ініціалізації SPI для порту %u. SCLK: %i, MISO: %i, MOSI: %i", bus_num, sclk_pin, miso_pin, mosi_pin);
+      delete spi;
       return false;
     }
     else
