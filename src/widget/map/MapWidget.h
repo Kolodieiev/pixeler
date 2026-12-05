@@ -158,6 +158,8 @@ namespace pixeler
     {
       float tile_x;
       float tile_y;
+      int32_t tile_index_x;
+      int32_t tile_index_y;
       uint32_t extent;
       uint32_t geometry_offset;
       uint32_t geometry_size;
@@ -342,6 +344,8 @@ namespace pixeler
     int32_t _label_max_tile_x{0};
     int32_t _label_min_tile_y{0};
     int32_t _label_max_tile_y{0};
+    int32_t _label_current_tile_x{0};
+    int32_t _label_current_tile_y{0};
     int32_t _terrain_clip_left{0};
     int32_t _terrain_clip_top{0};
     int32_t _terrain_clip_right{0};

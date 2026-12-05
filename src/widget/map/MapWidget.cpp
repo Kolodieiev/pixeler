@@ -492,12 +492,28 @@ namespace pixeler
     const int32_t max_x = static_cast<int32_t>(floorf((static_cast<float>(getXPos()) + _width - 1 - origin_screen_x) / tile_size));
     const int32_t min_y = static_cast<int32_t>(floorf((static_cast<float>(getYPos()) - origin_screen_y) / tile_size));
     const int32_t max_y = static_cast<int32_t>(floorf((static_cast<float>(getYPos()) + _height - 1 - origin_screen_y) / tile_size));
+    const int32_t old_min_x = _label_min_tile_x;
+    const int32_t old_max_x = _label_max_tile_x;
+    const int32_t old_min_y = _label_min_tile_y;
+    const int32_t old_max_y = _label_max_tile_y;
+    const int32_t new_min_x = origin_x + min_x;
+    const int32_t new_max_x = origin_x + max_x;
+    const int32_t new_min_y = origin_y + min_y;
+    const int32_t new_max_y = origin_y + max_y;
     bool label_reuse = _cached_labels && _label_cache_valid && _label_cache_map_revision == map_revision &&
                        _label_cache_zoom == zoom && _label_cache_layers == layers &&
                        _label_cache_width == _width && _label_cache_height == _height &&
                        _label_cache_x == getXPos() && _label_cache_y == getYPos() &&
-                       _label_min_tile_x == origin_x + min_x && _label_max_tile_x == origin_x + max_x &&
-                       _label_min_tile_y == origin_y + min_y && _label_max_tile_y == origin_y + max_y;
+                       old_min_x <= new_max_x && old_max_x >= new_min_x &&
+                       old_min_y <= new_max_y && old_max_y >= new_min_y;
+    const bool label_update = label_reuse && (old_min_x != new_min_x || old_max_x != new_max_x ||
+                                              old_min_y != new_min_y || old_max_y != new_max_y);
+    int32_t label_dx = static_cast<int32_t>(_label_cache_center_x) - static_cast<int32_t>(center_x);
+    if (label_dx > static_cast<int32_t>(WORLD_PIXELS / 2u))
+      label_dx -= static_cast<int32_t>(WORLD_PIXELS);
+    else if (label_dx < -static_cast<int32_t>(WORLD_PIXELS / 2u))
+      label_dx += static_cast<int32_t>(WORLD_PIXELS);
+    int32_t label_dy = static_cast<int32_t>(_label_cache_center_y) - static_cast<int32_t>(center_y);
     if (!label_reuse)
     {
       _label_cache_valid = false;
@@ -505,12 +521,36 @@ namespace pixeler
       _label_data_size = 0;
       _label_cache_collecting = _cached_labels && _label_data;
     }
-    int32_t label_dx = static_cast<int32_t>(_label_cache_center_x) - static_cast<int32_t>(center_x);
-    if (label_dx > static_cast<int32_t>(WORLD_PIXELS / 2u))
-      label_dx -= static_cast<int32_t>(WORLD_PIXELS);
-    else if (label_dx < -static_cast<int32_t>(WORLD_PIXELS / 2u))
-      label_dx += static_cast<int32_t>(WORLD_PIXELS);
-    const int32_t label_dy = static_cast<int32_t>(_label_cache_center_y) - static_cast<int32_t>(center_y);
+    else if (label_update)
+    {
+      uint16_t count = 0;
+      uint32_t data_size = 0;
+      for (uint16_t i = 0; i < _cached_label_count; ++i)
+      {
+        CachedLabel label = _cached_labels[i];
+        if (label.tile_index_x < new_min_x || label.tile_index_x > new_max_x ||
+            label.tile_index_y < new_min_y || label.tile_index_y > new_max_y)
+          continue;
+
+        memmove(_label_data + data_size, _label_data + label.geometry_offset, label.geometry_size);
+        label.geometry_offset = data_size;
+        data_size += label.geometry_size;
+        memmove(_label_data + data_size, _label_data + label.text_offset, label.text_size);
+        label.text_offset = data_size;
+        data_size += label.text_size;
+        label.tile_x = origin_screen_x + (label.tile_index_x - origin_x) * tile_size;
+        label.tile_y = origin_screen_y + (label.tile_index_y - origin_y) * tile_size;
+        _cached_labels[count++] = label;
+      }
+      _cached_label_count = count;
+      _label_data_size = data_size;
+      _label_cache_center_x = center_x;
+      _label_cache_center_y = center_y;
+      label_dx = 0;
+      label_dy = 0;
+      _label_cache_valid = false;
+      _label_cache_collecting = true;
+    }
 
     unsigned long last_yield = millis();
     for (uint8_t pass = 0; pass < PASS_COUNT; ++pass)
@@ -586,9 +626,12 @@ namespace pixeler
             last_yield = millis();
           }
         }
-        if (_profiling_enabled)
-          pass_times[pass] = millis() - pass_start;
-        continue;
+        if (!label_update)
+        {
+          if (_profiling_enabled)
+            pass_times[pass] = millis() - pass_start;
+          continue;
+        }
       }
       _label_cache_pass = pass;
       for (int32_t iy = min_y; iy <= max_y; ++iy)
@@ -598,6 +641,11 @@ namespace pixeler
           continue;
         for (int32_t ix = min_x; ix <= max_x; ++ix)
         {
+          if (pass >= 10 && label_reuse && label_update &&
+              origin_x + ix >= old_min_x && origin_x + ix <= old_max_x &&
+              y >= old_min_y && y <= old_max_y)
+            continue;
+
           const float screen_x = origin_screen_x + ix * tile_size;
           const float screen_y = origin_screen_y + iy * tile_size;
           if (pass < 10 && reuse &&
@@ -656,6 +704,7 @@ namespace pixeler
           }
           if (result == MapGenerator::Result::NO_MEMORY && _cached_labels)
           {
+            const bool restart = pass >= 10 && label_reuse;
             free(_cached_labels);
             free(_label_data);
             _cached_labels = nullptr;
@@ -663,6 +712,15 @@ namespace pixeler
             _label_cache_valid = false;
             _label_cache_collecting = false;
             label_reuse = false;
+            if (restart)
+            {
+              clearBuffers();
+              _terrain_buffer_enabled = false;
+              _is_changed = true;
+              onDraw();
+              _terrain_buffer_enabled = true;
+              return;
+            }
             result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
           }
           if (_profiling_enabled)
@@ -693,6 +751,8 @@ namespace pixeler
             drawError(_last_result);
             return;
           }
+          _label_current_tile_x = origin_x + ix;
+          _label_current_tile_y = y;
           renderTile(*tile, pass, screen_x, screen_y, tile_size);
           generator.releaseTile();
           if (_last_result != MapGenerator::Result::OK)
@@ -797,7 +857,7 @@ namespace pixeler
       log_i("Map terrain: mode=%s dx=%ld dy=%ld", reuse ? (dx || dy ? "strip" : "reuse") : "full",
             static_cast<long>(dx), static_cast<long>(dy));
       log_i("Map labels: mode=%s candidates=%u bytes=%u",
-            label_reuse ? "reuse" : (_label_cache_valid ? "record" : "full"),
+            label_reuse ? (label_update ? (_label_cache_valid ? "update" : "full") : "reuse") : (_label_cache_valid ? "record" : "full"),
             static_cast<unsigned int>(_cached_label_count), static_cast<unsigned int>(_label_data_size));
     }
   }
@@ -1792,6 +1852,8 @@ namespace pixeler
         CachedLabel& label = _cached_labels[_cached_label_count++];
         label.tile_x = tile_x;
         label.tile_y = tile_y;
+        label.tile_index_x = _label_current_tile_x;
+        label.tile_index_y = _label_current_tile_y;
         label.extent = layer.extent;
         label.type = feature.type;
         label.pass = _label_cache_pass;
