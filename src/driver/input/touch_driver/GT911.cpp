@@ -50,7 +50,7 @@ namespace pixeler
   {
     log_e("GT911 Init:");
 
-    if (!_i2c.begin())
+    if (!_i2c.ensureBufferSize(GT911_CONFIG_SIZE + 2) || !_i2c.begin())
     {
       log_e("Fail");
       return false;
@@ -60,7 +60,6 @@ namespace pixeler
 
     if (_i2c.hasConnect(_chip_addr))
     {
-      _i2c.setBufferSize(GT911_CONFIG_SIZE + 2);
       uint8_t conf_buf[GT911_CONFIG_SIZE]{0};
       if (_i2c.readRegister16(_chip_addr, GT911_CONFIG_START, conf_buf, GT911_CONFIG_SIZE))
       {

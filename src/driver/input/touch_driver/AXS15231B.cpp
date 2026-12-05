@@ -41,7 +41,7 @@ namespace pixeler
   {
     log_e("AXS15231B Init:");
 
-    if (!_i2c.begin())
+    if (!_i2c.ensureBufferSize(I2C_BUFF_SIZE) || !_i2c.begin())
     {
       log_e("Fail");
       return false;
@@ -51,7 +51,6 @@ namespace pixeler
 
     if (_i2c.hasConnect(AXS15231B_ADDR))
     {
-      _i2c.setBufferSize(I2C_BUFF_SIZE);
       log_e("Successful");
       return true;
     }
