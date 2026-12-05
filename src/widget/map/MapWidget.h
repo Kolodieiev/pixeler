@@ -154,6 +154,20 @@ namespace pixeler
       int32_t bottom;
     };
 
+    struct CachedLabel
+    {
+      float tile_x;
+      float tile_y;
+      uint32_t extent;
+      uint32_t geometry_offset;
+      uint32_t geometry_size;
+      uint32_t text_offset;
+      uint32_t type;
+      uint16_t text_size;
+      uint8_t pass;
+      bool place;
+    };
+
     struct PolygonEdge
     {
       float x0;
@@ -267,6 +281,20 @@ namespace pixeler
                      float tile_y,
                      float tile_size,
                      const char* key);
+    /**
+     * @brief Малює кандидат підпису за збереженою геометрією і текстом.
+     *
+     * @param geometry_data Геометрія об'єкта.
+     * @param value Текст підпису.
+     * @param type Тип геометрії MVT.
+     * @param extent Розмір координатної сітки тайла.
+     * @param place Чи використовувати основний шрифт.
+     * @param tile_x Координата X тайла на екрані.
+     * @param tile_y Координата Y тайла на екрані.
+     * @param tile_size Розмір тайла на екрані.
+     */
+    void drawMapLabel(MapVectorTile::Slice geometry_data, MapVectorTile::Slice value, uint32_t type,
+                      uint32_t extent, bool place, float tile_x, float tile_y, float tile_size);
 
   private:
     MapController* _controller;
@@ -278,6 +306,8 @@ namespace pixeler
     PolygonEdge* _polygon_edges{nullptr};
     RoadClassCacheEntry* _road_classes{nullptr};
     RoadBoundsCacheEntry* _road_bounds{nullptr};
+    CachedLabel* _cached_labels{nullptr};
+    uint8_t* _label_data{nullptr};
     MapVectorTile::Slice* _value_index{nullptr};
     LayerCacheEntry* _layer_entries{nullptr};
     TileLayerCache* _layer_cache{nullptr};
@@ -288,6 +318,14 @@ namespace pixeler
     uint32_t _terrain_center_y{0};
     uint32_t _terrain_map_revision{0};
     uint32_t _road_bounds_map_revision{0};
+    uint32_t _label_cache_map_revision{0};
+    uint32_t _label_cache_center_x{0};
+    uint32_t _label_cache_center_y{0};
+    uint32_t _label_data_size{0};
+    int32_t _label_min_tile_x{0};
+    int32_t _label_max_tile_x{0};
+    int32_t _label_min_tile_y{0};
+    int32_t _label_max_tile_y{0};
     int32_t _terrain_clip_left{0};
     int32_t _terrain_clip_top{0};
     int32_t _terrain_clip_right{0};
@@ -301,10 +339,18 @@ namespace pixeler
     uint16_t _terrain_y{0};
     uint16_t _terrain_layers{0};
     uint16_t _terrain_background{0};
+    uint16_t _cached_label_count{0};
+    uint16_t _label_cache_layers{0};
+    uint16_t _label_cache_width{0};
+    uint16_t _label_cache_height{0};
+    uint16_t _label_cache_x{0};
+    uint16_t _label_cache_y{0};
     uint16_t _label_count{0};
     uint8_t _marker_radius{5};
     uint8_t _text_size{1};
     uint8_t _terrain_zoom{0};
+    uint8_t _label_cache_zoom{0};
+    uint8_t _label_cache_pass{0};
     bool _has_drawn{false};
     bool _show_attribution{true};
     bool _show_center_crosshair{false};
@@ -313,6 +359,8 @@ namespace pixeler
     bool _drawing_terrain{false};
     bool _terrain_valid{false};
     bool _terrain_strip{false};
+    bool _label_cache_valid{false};
+    bool _label_cache_collecting{false};
   };
 }  // namespace pixeler
 
