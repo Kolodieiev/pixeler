@@ -101,6 +101,17 @@ namespace pixeler
     std::vector<IGameObject2D*> getObjByTypeAt(std::span<const uint16_t> type_IDs, uint16_t x, uint16_t y, const IGameObject2D* exclude = nullptr);
 
     /**
+     * @brief Знаходить перший об'єкт заданого типу у вказаній точці.
+     *
+     * @param type_IDs Ідентифікатори типів.
+     * @param x Координата точки.
+     * @param y Координата точки.
+     * @param exclude Об'єкт, який потрібно пропустити.
+     * @return Вказівник на об'єкт або nullptr, якщо його не знайдено. Сцена залишається власником об'єкта.
+     */
+    IGameObject2D* findObjByTypeAt(std::span<const uint16_t> type_IDs, uint16_t x, uint16_t y, const IGameObject2D* exclude = nullptr);
+
+    /**
      * @brief Повертає список усіх об'єктів, що пересікаються з заданим прямокутним і мають відповідний ідентифікатор класу.
      *
      * @param type_IDs Ідентифікатори типу.
@@ -119,6 +130,19 @@ namespace pixeler
                                                    const IGameObject2D* exclude = nullptr);
 
     /**
+     * @brief Перевіряє наявність об'єкта заданого типу в прямокутнику.
+     *
+     * @param type_IDs Ідентифікатори типів.
+     * @param x Координата лівого краю.
+     * @param y Координата верхнього краю.
+     * @param width Ширина прямокутника.
+     * @param height Висота прямокутника.
+     * @param exclude Об'єкт, який потрібно пропустити.
+     * @return true - Якщо об'єкт знайдено. false - Інакше.
+     */
+    bool hasObjByTypeInRect(std::span<const uint16_t> type_IDs, uint16_t x, uint16_t y, uint16_t width, uint16_t height, const IGameObject2D* exclude = nullptr);
+
+    /**
      * @brief Повертає список усіх об'єктів, що пересікаються з заданим колом і мають відповідний ідентифікатор класу.
      *
      * @param type_IDs Ідентифікатори типу.
@@ -131,6 +155,18 @@ namespace pixeler
     std::vector<IGameObject2D*> getObjByTypeInCircle(std::span<const uint16_t> type_IDs, uint16_t x, uint16_t y, uint16_t radius, const IGameObject2D* exclude = nullptr);
 
     /**
+     * @brief Перевіряє наявність об'єкта заданого типу в колі.
+     *
+     * @param type_IDs Ідентифікатори типів.
+     * @param x Координата центра кола.
+     * @param y Координата центра кола.
+     * @param radius Радіус кола.
+     * @param exclude Об'єкт, який потрібно пропустити.
+     * @return true - Якщо об'єкт знайдено. false - Інакше.
+     */
+    bool hasObjByTypeInCircle(std::span<const uint16_t> type_IDs, uint16_t x, uint16_t y, uint16_t radius, const IGameObject2D* exclude = nullptr);
+
+    /**
      * @brief Перевіряє чи є у вказаних координатах будь-який об'єкт з твердим тілом.
      *
      * @param exclude
@@ -140,6 +176,18 @@ namespace pixeler
      * @return false - Інакше.
      */
     bool hasCollisionAt(uint16_t x, uint16_t y, const IGameObject2D* exclude = nullptr);
+
+    /**
+     * @brief Перевіряє перетин прямокутника з жорсткими тілами об'єктів, без перевірки поверхні.
+     *
+     * @param x Координата лівого краю.
+     * @param y Координата верхнього краю.
+     * @param width Ширина прямокутника.
+     * @param height Висота прямокутника.
+     * @param exclude Об'єкт, який потрібно пропустити.
+     * @return true - Якщо є перетин. false - Інакше.
+     */
+    bool hasCollisionInRect(uint16_t x, uint16_t y, uint16_t width, uint16_t height, const IGameObject2D* exclude = nullptr);
 
     /**
      * @brief Перевіряє, чи може об'єкт з вказаним спрайтом бути переміщеним в указані координати ігрового рівня.

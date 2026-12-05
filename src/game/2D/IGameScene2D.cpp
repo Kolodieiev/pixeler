@@ -276,6 +276,17 @@ namespace pixeler
     return ret_objs;
   }
 
+  IGameObject2D* IGameScene2D::findObjByTypeAt(std::span<const uint16_t> type_IDs, uint16_t x, uint16_t y, const IGameObject2D* exclude)
+  {
+    for (IGameObject2D* obj : _game_objs)
+    {
+      if (obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithPoint(x, y))
+        return obj;
+    }
+
+    return nullptr;
+  }
+
   std::vector<IGameObject2D*> IGameScene2D::getObjByTypeInRect(std::span<const uint16_t> type_IDs,
                                                                uint16_t x,
                                                                uint16_t y,
@@ -296,6 +307,17 @@ namespace pixeler
     }
 
     return ret_objs;
+  }
+
+  bool IGameScene2D::hasObjByTypeInRect(std::span<const uint16_t> type_IDs, uint16_t x, uint16_t y, uint16_t width, uint16_t height, const IGameObject2D* exclude)
+  {
+    for (IGameObject2D* obj : _game_objs)
+    {
+      if (obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithRect(x, y, width, height))
+        return true;
+    }
+
+    return false;
   }
 
   std::vector<IGameObject2D*> IGameScene2D::getObjByTypeInCircle(std::span<const uint16_t> type_IDs,
@@ -319,11 +341,33 @@ namespace pixeler
     return ret_objs;
   }
 
+  bool IGameScene2D::hasObjByTypeInCircle(std::span<const uint16_t> type_IDs, uint16_t x, uint16_t y, uint16_t radius, const IGameObject2D* exclude)
+  {
+    for (IGameObject2D* obj : _game_objs)
+    {
+      if (obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithCircle(x, y, radius))
+        return true;
+    }
+
+    return false;
+  }
+
   bool IGameScene2D::hasCollisionAt(uint16_t x, uint16_t y, const IGameObject2D* exclude)
   {
     for (auto const& obj : _game_objs)
     {
-      if (obj != exclude && obj->_physics.is_rigid && obj->hasIntersectWithPoint(x, y))
+      if (obj != exclude && obj->hasIntersectWithPoint(x, y, true))
+        return true;
+    }
+
+    return false;
+  }
+
+  bool IGameScene2D::hasCollisionInRect(uint16_t x, uint16_t y, uint16_t width, uint16_t height, const IGameObject2D* exclude)
+  {
+    for (IGameObject2D* obj : _game_objs)
+    {
+      if (obj != exclude && obj->hasIntersectWithRect(x, y, width, height, true))
         return true;
     }
 
