@@ -1855,7 +1855,7 @@ namespace pixeler
       px = (min_x + max_x) * 0.5f;
       py = (min_y + max_y) * 0.5f;
     }
-    if (px < getXPos() || px >= getXPos() + _width || py < getYPos() || py >= getYPos() + _height ||
+    if (px < INT16_MIN || px > INT16_MAX || py < INT16_MIN || py > INT16_MAX ||
         px < tile_x || px >= tile_x + tile_size || py < tile_y || py >= tile_y + tile_size)
       return;
     char text[128];
@@ -1874,15 +1874,21 @@ namespace pixeler
     _display.calcTextBounds(text, 0, 0, text_x, text_y, text_width, text_height);
     if (!text_width || !text_height || _label_count >= MAX_LABELS)
       return;
-    const int32_t label_left = static_cast<int32_t>(px) + text_x;
-    const int32_t label_top = static_cast<int32_t>(py) + text_y;
-    const int32_t label_right = label_left + text_width;
-    const int32_t label_bottom = label_top + text_height;
-    if (label_left < getXPos() || label_top < getYPos() || label_right > getXPos() + _width || label_bottom > getYPos() + _height)
+    const int32_t text_left = static_cast<int32_t>(px) + text_x;
+    const int32_t text_top = static_cast<int32_t>(py) + text_y;
+    const int32_t text_right = text_left + text_width;
+    const int32_t text_bottom = text_top + text_height;
+    const int32_t view_left = getXPos();
+    const int32_t view_top = getYPos();
+    const int32_t view_right = view_left + _width;
+    const int32_t view_bottom = view_top + _height;
+    const int32_t label_left = text_left > view_left ? text_left : view_left;
+    const int32_t label_top = text_top > view_top ? text_top : view_top;
+    const int32_t label_right = text_right < view_right ? text_right : view_right;
+    const int32_t label_bottom = text_bottom < view_bottom ? text_bottom : view_bottom;
+    if (label_left >= label_right || label_top >= label_bottom)
       return;
-    int32_t top_left = 0, top_right = 0, bottom_left = 0, bottom_right = 0;
-    if (!getRowBounds(label_top, top_left, top_right) || !getRowBounds(label_bottom - 1, bottom_left, bottom_right) ||
-        label_left < top_left || label_left < bottom_left || label_right - 1 > top_right || label_right - 1 > bottom_right)
+    if (_text_size > 1 && text_top < view_top)
       return;
     for (uint16_t i = 0; i < _label_count; ++i)
     {
