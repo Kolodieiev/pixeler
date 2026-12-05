@@ -22,7 +22,7 @@ namespace pixeler
     {
       bool isPm = ((bcdHour & 0x20) != 0);
 
-      hour = bcdToUint8(bcdHour & 0x1f);
+      hour = bcdToUint8(bcdHour & 0x1f) % 12u;
       if (isPm)
         hour += 12;
     }
