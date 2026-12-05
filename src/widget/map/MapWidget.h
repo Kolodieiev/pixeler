@@ -198,6 +198,19 @@ namespace pixeler
       bool valid;
     };
 
+    struct BuildingBoundsCacheEntry
+    {
+      uint32_t geometry_offset;
+      int32_t min_x;
+      int32_t min_y;
+      int32_t max_x;
+      int32_t max_y;
+      uint16_t tile_x;
+      uint16_t tile_y;
+      uint8_t zoom;
+      bool valid;
+    };
+
     struct LayerCacheEntry
     {
       uint32_t data_offset;
@@ -274,7 +287,8 @@ namespace pixeler
                        float tile_x,
                        float tile_y,
                        float tile_size,
-                       uint16_t color);
+                       uint16_t color,
+                       BuildingBoundsCacheEntry* bounds);
     void renderLabel(const MapVectorTile::Layer& layer,
                      const MapVectorTile::Feature& feature,
                      float tile_x,
@@ -306,6 +320,7 @@ namespace pixeler
     PolygonEdge* _polygon_edges{nullptr};
     RoadClassCacheEntry* _road_classes{nullptr};
     RoadBoundsCacheEntry* _road_bounds{nullptr};
+    BuildingBoundsCacheEntry* _building_bounds{nullptr};
     CachedLabel* _cached_labels{nullptr};
     uint8_t* _label_data{nullptr};
     MapVectorTile::Slice* _value_index{nullptr};
@@ -318,6 +333,7 @@ namespace pixeler
     uint32_t _terrain_center_y{0};
     uint32_t _terrain_map_revision{0};
     uint32_t _road_bounds_map_revision{0};
+    uint32_t _building_bounds_map_revision{0};
     uint32_t _label_cache_map_revision{0};
     uint32_t _label_cache_center_x{0};
     uint32_t _label_cache_center_y{0};

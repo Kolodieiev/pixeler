@@ -13,6 +13,7 @@ static constexpr uint32_t MAX_INTERSECTIONS = 2048;
 static constexpr uint32_t MAX_POLYGON_EDGES = 8192;
 static constexpr uint32_t ROAD_CLASS_CACHE_SIZE = 8192;
 static constexpr uint32_t ROAD_BOUNDS_CACHE_SIZE = 8192;
+static constexpr uint32_t BUILDING_BOUNDS_CACHE_SIZE = 8192;
 static constexpr uint32_t VALUE_INDEX_CAPACITY = 8192;
 static constexpr uint8_t LAYER_CACHE_TILES = 8;
 static constexpr uint8_t LAYER_CACHE_LAYERS = 32;
@@ -45,6 +46,7 @@ namespace pixeler
     free(_terrain);
     free(_terrain_previous);
     free(_road_bounds);
+    free(_building_bounds);
     free(_cached_labels);
     free(_label_data);
   }
@@ -164,6 +166,8 @@ namespace pixeler
       _terrain_previous = nullptr;
       free(_road_bounds);
       _road_bounds = nullptr;
+      free(_building_bounds);
+      _building_bounds = nullptr;
       free(_cached_labels);
       _cached_labels = nullptr;
       free(_label_data);
@@ -225,11 +229,13 @@ namespace pixeler
       free(_terrain);
       free(_terrain_previous);
       free(_road_bounds);
+      free(_building_bounds);
       free(_cached_labels);
       free(_label_data);
       _terrain = nullptr;
       _terrain_previous = nullptr;
       _road_bounds = nullptr;
+      _building_bounds = nullptr;
       _cached_labels = nullptr;
       _label_data = nullptr;
       _label_cache_valid = false;
@@ -280,6 +286,12 @@ namespace pixeler
         _terrain[i] = _back_color;
 
     _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
+    if (!_labels && _building_bounds)
+    {
+      free(_building_bounds);
+      _building_bounds = nullptr;
+      _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
+    }
     if (!_labels && _cached_labels)
     {
       free(_cached_labels);
@@ -316,6 +328,12 @@ namespace pixeler
       return;
     }
     _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
+    if (!_intersections && _building_bounds)
+    {
+      free(_building_bounds);
+      _building_bounds = nullptr;
+      _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
+    }
     if (!_intersections && _cached_labels)
     {
       free(_cached_labels);
@@ -394,6 +412,20 @@ namespace pixeler
         _cached_labels = nullptr;
       }
       _label_cache_valid = false;
+    }
+    if (_drawing_terrain && _terrain_previous && !_building_bounds)
+    {
+      _building_bounds = static_cast<BuildingBoundsCacheEntry*>(ps_malloc(BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry)));
+      if (_building_bounds)
+      {
+        memset(_building_bounds, 0, BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry));
+        _building_bounds_map_revision = map_revision;
+      }
+    }
+    if (_building_bounds && _building_bounds_map_revision != map_revision)
+    {
+      memset(_building_bounds, 0, BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry));
+      _building_bounds_map_revision = map_revision;
     }
     const size_t psram_buffers = _profiling_enabled ? heap_caps_get_free_size(MALLOC_CAP_SPIRAM) : 0;
     size_t psram_min_sample = psram_buffers;
@@ -610,6 +642,12 @@ namespace pixeler
             _polygon_edges = nullptr;
             result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
           }
+          if (result == MapGenerator::Result::NO_MEMORY && _building_bounds)
+          {
+            free(_building_bounds);
+            _building_bounds = nullptr;
+            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
+          }
           if (result == MapGenerator::Result::NO_MEMORY && _road_bounds)
           {
             free(_road_bounds);
@@ -752,10 +790,10 @@ namespace pixeler
             static_cast<unsigned int>(psram_before), static_cast<unsigned int>(psram_largest_before),
             static_cast<unsigned int>(psram_buffers), static_cast<unsigned int>(psram_min_sample),
             static_cast<unsigned int>(psram_after), static_cast<unsigned int>(psram_largest_after));
-      log_i("Map buffers: edges=%u roads=%u values=%u layers=%u road_bounds=%u",
+      log_i("Map buffers: edges=%u roads=%u values=%u layers=%u road_bounds=%u building_bounds=%u",
              static_cast<unsigned int>(edges_available), static_cast<unsigned int>(roads_available),
              static_cast<unsigned int>(values_available), static_cast<unsigned int>(layers_available),
-             static_cast<unsigned int>(_road_bounds != nullptr));
+             static_cast<unsigned int>(_road_bounds != nullptr), static_cast<unsigned int>(_building_bounds != nullptr));
       log_i("Map terrain: mode=%s dx=%ld dy=%ld", reuse ? (dx || dy ? "strip" : "reuse") : "full",
             static_cast<long>(dx), static_cast<long>(dy));
       log_i("Map labels: mode=%s candidates=%u bytes=%u",
@@ -1261,9 +1299,42 @@ namespace pixeler
     }
     if ((pass == 0 || pass == 1 || pass == 9) && feature.type == 3)
     {
+      BuildingBoundsCacheEntry* bounds = nullptr;
+      if (pass == 9 && _building_bounds)
+      {
+        const uint32_t geometry_offset = static_cast<uint32_t>(feature.geometry.data - tile.data);
+        const uint32_t index = (geometry_offset * 2654435761u ^ tile.x * 2246822519u ^
+                                tile.y * 3266489917u ^ tile.zoom) % BUILDING_BOUNDS_CACHE_SIZE;
+        bounds = &_building_bounds[index];
+        const bool hit = bounds->valid && bounds->geometry_offset == geometry_offset &&
+                         bounds->tile_x == tile.x && bounds->tile_y == tile.y && bounds->zoom == tile.zoom;
+        if (hit)
+        {
+          if (_terrain_strip && _drawing_terrain && tile_size <= 4096.0f && layer.extent >= 256 &&
+              bounds->min_x >= -32768 && bounds->max_x <= 32768 &&
+              bounds->min_y >= -32768 && bounds->max_y <= 32768)
+          {
+            const float scale = tile_size / static_cast<float>(layer.extent);
+            if (tile_x + static_cast<float>(bounds->max_x) * scale < _terrain_clip_left - 4 ||
+                tile_x + static_cast<float>(bounds->min_x) * scale > _terrain_clip_right + 4 ||
+                tile_y + static_cast<float>(bounds->max_y) * scale < _terrain_clip_top - 4 ||
+                tile_y + static_cast<float>(bounds->min_y) * scale > _terrain_clip_bottom + 4)
+              return;
+          }
+          bounds = nullptr;
+        }
+        else
+        {
+          bounds->valid = false;
+          bounds->geometry_offset = geometry_offset;
+          bounds->tile_x = static_cast<uint16_t>(tile.x);
+          bounds->tile_y = static_cast<uint16_t>(tile.y);
+          bounds->zoom = tile.zoom;
+        }
+      }
       const uint16_t color = pass == 0 ? 0xaed2 : pass == 1 ? 0x9dff :
-                                                              0xce59;
-      renderPolygon(layer, feature, tile_x, tile_y, tile_size, color);
+                                                               0xce59;
+      renderPolygon(layer, feature, tile_x, tile_y, tile_size, color, bounds);
     }
     else if (feature.type == 2)
     {
@@ -1471,7 +1542,7 @@ namespace pixeler
     }
   }
 
-  void MapWidget::renderPolygon(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, uint16_t color)
+  void MapWidget::renderPolygon(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, uint16_t color, BuildingBoundsCacheEntry* bounds)
   {
     const float scale = tile_size / static_cast<float>(layer.extent);
     const int32_t left = static_cast<int32_t>(fmaxf(_drawing_terrain ? _terrain_clip_left : getXPos(), ceilf(tile_x - 0.5f)));
@@ -1544,6 +1615,14 @@ namespace pixeler
     }
     if (min_x > max_x || min_y > max_y)
       return;
+    if (bounds)
+    {
+      bounds->min_x = min_x;
+      bounds->min_y = min_y;
+      bounds->max_x = max_x;
+      bounds->max_y = max_y;
+      bounds->valid = true;
+    }
     const float screen_min_x = tile_x + static_cast<float>(min_x) * scale;
     const float screen_max_x = tile_x + static_cast<float>(max_x) * scale;
     const float screen_min_y = tile_y + static_cast<float>(min_y) * scale;
