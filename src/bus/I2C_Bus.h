@@ -7,6 +7,9 @@
 #pragma once
 #include "defines.h"
 #include "i2c_config.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
 
 namespace pixeler
 {
@@ -118,6 +121,7 @@ namespace pixeler
 
     /**
      * @brief Розпочинає безперервне пересилання даних до I2C-пристрою за вказаною адресою.
+     * Транзакцію необхідно завершити викликом endTransmission() з того самого завдання.
      *
      * @param addr Адреса I2C-пристрою.
      */
@@ -167,13 +171,38 @@ namespace pixeler
     void scanBus() const;
 
     /**
-     * @brief Встановлює розмір буферів шини I2C.
+     * @brief Збільшує буфери до вказаного мінімального розміру.
      *
-     * @param buffer_size
+     * @param buffer_size Мінімальний розмір буферів у байтах.
      */
     void setBufferSize(size_t buffer_size);
 
-    I2C_Bus() {}
+    /**
+     * @brief Забезпечує мінімальний розмір буферів без їх зменшення.
+     * Збільшення неможливе в активному slave-режимі або під час відкритої транзакції.
+     *
+     * @param buffer_size Мінімальний розмір буферів у байтах.
+     * @return true Якщо розмір буферів достатній. false - інакше.
+     */
+    bool ensureBufferSize(size_t buffer_size);
+
+    /**
+     * @brief Явно змінює розмір буферів до ініціалізації або після end().
+     *
+     * @param buffer_size Новий розмір буферів у байтах.
+     * @return true Якщо розмір встановлено. false - інакше.
+     */
+    bool resizeBuffer(size_t buffer_size);
+
+    /**
+     * @brief Повертає налаштований розмір буферів.
+     *
+     * @return Розмір буферів у байтах або 0, якщо розмір не встановлено чи блокування недоступне.
+     */
+    size_t getBufferSize() const;
+
+    I2C_Bus();
+    ~I2C_Bus();
 
     I2C_Bus(const I2C_Bus&) = delete;
     I2C_Bus& operator=(const I2C_Bus&) = delete;
@@ -183,7 +212,11 @@ namespace pixeler
 
   private:
     size_t _buffer_size{0u};
+    SemaphoreHandle_t _mutex{nullptr};
+    mutable TaskHandle_t _transaction_owner{nullptr};
+    I2C_MODE _mode{I2C_MODE_MASTER};
     bool _is_inited{false};
+    bool _needs_cleanup{false};
   };
 
   /**

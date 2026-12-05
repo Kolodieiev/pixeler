@@ -2,21 +2,56 @@
 
 #include <Wire.h>
 
+namespace
+{
+  class BusLock
+  {
+  public:
+    explicit BusLock(SemaphoreHandle_t mutex) : _mutex{mutex}, _locked{mutex && xSemaphoreTakeRecursive(mutex, portMAX_DELAY) == pdTRUE} {}
+    ~BusLock()
+    {
+      if (_locked)
+        xSemaphoreGiveRecursive(_mutex);
+    }
+    explicit operator bool() const { return _locked; }
+
+  private:
+    SemaphoreHandle_t _mutex;
+    bool _locked;
+  };
+}
+
 namespace pixeler
 {
+  I2C_Bus::I2C_Bus() : _mutex{xSemaphoreCreateRecursiveMutex()} {}
+
+  I2C_Bus::~I2C_Bus()
+  {
+    if (_mutex)
+      vSemaphoreDelete(_mutex);
+  }
+
   bool I2C_Bus::begin(I2C_MODE mode, uint8_t slave_addr, void (*receive_callback)(int), void (*request_callback)())
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (_is_inited)
       return true;
 
-    if (_buffer_size == 0u)
+    if (_needs_cleanup)
     {
-      _buffer_size = Wire.setBufferSize(I2C_BUFFER_LENGTH);
-      if (_buffer_size == 0u)
-      {
-        log_e("Помилка встановлення розміру буфера I2C");
+      if (!Wire.end())
         return false;
-      }
+      _needs_cleanup = false;
+    }
+
+    if (_buffer_size == 0u)
+      _buffer_size = I2C_BUFFER_LENGTH;
+    if (Wire.setBufferSize(_buffer_size) != _buffer_size)
+    {
+      log_e("Помилка встановлення розміру буфера I2C");
+      return false;
     }
 
     if (mode == I2C_MODE_MASTER)
@@ -42,21 +77,35 @@ namespace pixeler
       return false;
     }
 
+    _mode = mode;
     return true;
   }
 
   void I2C_Bus::end()
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return;
     if (!_is_inited)
       return;
+    if (_transaction_owner)
+    {
+      log_e("Неможливо завершити I2C під час транзакції");
+      return;
+    }
 
     Wire.flush();
-    Wire.end();
-    _is_inited = false;
+    if (Wire.end())
+      _is_inited = false;
+    else
+      log_e("Помилка деініціалізації I2C");
   }
 
   bool I2C_Bus::hasConnect(uint8_t addr) const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!isInited())
       return false;
 
@@ -72,6 +121,9 @@ namespace pixeler
 
   bool I2C_Bus::write(uint8_t addr, const void* data_buff, size_t data_size) const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!isInited())
       return false;
 
@@ -82,14 +134,16 @@ namespace pixeler
     }
 
     Wire.beginTransmission(addr);
-    if (data_size > 0u)
-      Wire.write(static_cast<const uint8_t*>(data_buff), data_size);
-
-    return Wire.endTransmission() == 0;
+    const bool written = data_size == 0u || Wire.write(static_cast<const uint8_t*>(data_buff), data_size) == data_size;
+    const bool transmitted = Wire.endTransmission() == 0;
+    return written && transmitted;
   }
 
   bool I2C_Bus::writeRegister8(uint8_t addr, uint8_t reg, const void* data_buff, size_t data_size) const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!isInited())
       return false;
 
@@ -100,15 +154,17 @@ namespace pixeler
     }
 
     Wire.beginTransmission(addr);
-    Wire.write(reg);
-    if (data_size > 0u)
-      Wire.write(static_cast<const uint8_t*>(data_buff), data_size);
-
-    return Wire.endTransmission() == 0;
+    const bool reg_written = Wire.write(reg) == 1u;
+    const bool data_written = data_size == 0u || Wire.write(static_cast<const uint8_t*>(data_buff), data_size) == data_size;
+    const bool transmitted = Wire.endTransmission() == 0;
+    return reg_written && data_written && transmitted;
   }
 
   bool I2C_Bus::writeRegister16(uint8_t addr, uint16_t reg, const void* data_buff, size_t data_size) const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!isInited())
       return false;
 
@@ -119,16 +175,18 @@ namespace pixeler
     }
 
     Wire.beginTransmission(addr);
-    Wire.write(static_cast<uint8_t>(reg >> 8));
-    Wire.write(static_cast<uint8_t>(reg & 0xFFu));
-    if (data_size > 0u)
-      Wire.write(static_cast<const uint8_t*>(data_buff), data_size);
-
-    return Wire.endTransmission() == 0;
+    const bool high_written = Wire.write(static_cast<uint8_t>(reg >> 8)) == 1u;
+    const bool low_written = Wire.write(static_cast<uint8_t>(reg & 0xFFu)) == 1u;
+    const bool data_written = data_size == 0u || Wire.write(static_cast<const uint8_t*>(data_buff), data_size) == data_size;
+    const bool transmitted = Wire.endTransmission() == 0;
+    return high_written && low_written && data_written && transmitted;
   }
 
   bool I2C_Bus::send(const void* data_buff, size_t data_size) const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!isInited())
       return false;
 
@@ -137,12 +195,16 @@ namespace pixeler
 
   bool I2C_Bus::readRegister8(uint8_t addr, uint8_t reg, void* out_data_buff, uint8_t data_size) const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!isInited())
       return false;
 
     Wire.beginTransmission(addr);
-    Wire.write(reg);
-    if (Wire.endTransmission() != 0)
+    const bool written = Wire.write(reg) == 1u;
+    const bool transmitted = Wire.endTransmission() == 0;
+    if (!written || !transmitted)
       return false;
 
     return read(addr, out_data_buff, data_size);
@@ -150,13 +212,17 @@ namespace pixeler
 
   bool I2C_Bus::readRegister16(uint8_t addr, uint16_t reg, void* out_data_buff, uint8_t data_size) const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!isInited())
       return false;
 
     Wire.beginTransmission(addr);
-    Wire.write(static_cast<uint8_t>(reg >> 8));
-    Wire.write(static_cast<uint8_t>(reg & 0xFFu));
-    if (Wire.endTransmission() != 0)
+    const bool high_written = Wire.write(static_cast<uint8_t>(reg >> 8)) == 1u;
+    const bool low_written = Wire.write(static_cast<uint8_t>(reg & 0xFFu)) == 1u;
+    const bool transmitted = Wire.endTransmission() == 0;
+    if (!high_written || !low_written || !transmitted)
       return false;
 
     return read(addr, out_data_buff, data_size);
@@ -164,6 +230,9 @@ namespace pixeler
 
   bool I2C_Bus::read(uint8_t addr, void* out_data_buff, uint8_t data_size) const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!isInited())
       return false;
 
@@ -182,6 +251,9 @@ namespace pixeler
 
   bool I2C_Bus::receive(void* out_data_buff, size_t data_size) const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!isInited())
       return false;
 
@@ -205,22 +277,40 @@ namespace pixeler
 
   void I2C_Bus::beginTransmission(uint8_t addr) const
   {
-    if (!isInited())
+    if (!_mutex || xSemaphoreTakeRecursive(_mutex, portMAX_DELAY) != pdTRUE)
       return;
+    if (!isInited())
+    {
+      xSemaphoreGiveRecursive(_mutex);
+      return;
+    }
+    if (_transaction_owner)
+    {
+      xSemaphoreGiveRecursive(_mutex);
+      return;
+    }
 
     Wire.beginTransmission(addr);
+    _transaction_owner = xTaskGetCurrentTaskHandle();
   }
 
   bool I2C_Bus::endTransmission() const
   {
-    if (!isInited())
+    if (!_mutex || xSemaphoreGetMutexHolder(_mutex) != xTaskGetCurrentTaskHandle() ||
+        _transaction_owner != xTaskGetCurrentTaskHandle())
       return false;
 
-    return Wire.endTransmission() == 0;
+    const bool success = isInited() && Wire.endTransmission() == 0;
+    _transaction_owner = nullptr;
+    xSemaphoreGiveRecursive(_mutex);
+    return success;
   }
 
   bool I2C_Bus::isInited() const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
     if (!_is_inited) [[unlikely]]
     {
       log_e("I2C не ініціалізовано");
@@ -232,6 +322,9 @@ namespace pixeler
 
   void I2C_Bus::scanBus() const
   {
+    BusLock lock(_mutex);
+    if (!lock)
+      return;
     if (!isInited())
       return;
 
@@ -263,18 +356,66 @@ namespace pixeler
 
   void I2C_Bus::setBufferSize(size_t buffer_size)
   {
-    if (_is_inited)
+    if (!ensureBufferSize(buffer_size))
+      log_e("Помилка встановлення розміру буфера I2C: %zu", buffer_size);
+  }
+
+  bool I2C_Bus::ensureBufferSize(size_t buffer_size)
+  {
+    BusLock lock(_mutex);
+    if (!lock)
+      return false;
+
+    if (_needs_cleanup)
+      return false;
+    if (buffer_size <= _buffer_size)
+      return true;
+    if (_transaction_owner)
+      return false;
+    if (_is_inited && _mode == I2C_MODE_SLAVE)
     {
-      log_e("Розмір буфера I2C потрібно встановлювати до виклику begin()");
-      return;
+      log_e("Неможливо змінити буфер активної шини I2C у режимі slave");
+      return false;
     }
 
     const size_t new_size = Wire.setBufferSize(buffer_size);
-    if (new_size == 0u || new_size != buffer_size)
-      log_e("Помилка встановлення розміру буфера I2C: %zu", buffer_size);
-
-    if (new_size > 0u)
+    if (new_size == buffer_size)
+    {
       _buffer_size = new_size;
+      return true;
+    }
+
+    if (_is_inited)
+    {
+      const bool stopped = Wire.end();
+      _is_inited = false;
+      _needs_cleanup = !stopped;
+      if (stopped && Wire.setBufferSize(_buffer_size) == _buffer_size)
+        _is_inited = Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+      if (!_is_inited)
+        log_e("Не вдалося відновити шину I2C після помилки зміни буфера");
+    }
+    return false;
+  }
+
+  bool I2C_Bus::resizeBuffer(size_t buffer_size)
+  {
+    BusLock lock(_mutex);
+    if (!lock || _is_inited || _needs_cleanup)
+      return false;
+
+    const size_t new_size = Wire.setBufferSize(buffer_size);
+    if (new_size != buffer_size || new_size == 0u)
+      return false;
+
+    _buffer_size = new_size;
+    return true;
+  }
+
+  size_t I2C_Bus::getBufferSize() const
+  {
+    BusLock lock(_mutex);
+    return lock ? _buffer_size : 0u;
   }
 
   I2C_Bus _i2c;
