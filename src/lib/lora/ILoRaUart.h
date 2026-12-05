@@ -31,9 +31,13 @@ namespace pixeler
 
     ~ILoRaUart() override;
 
+    using ILoRa::sendPacket;
+    using ILoRa::readPacket;
+
     /**
-     * @brief Ініціалізує UART, піни керування (M0, M1, AUX) та перевіряє зв'язок із модулем.
+     * @brief Ініціалізує UART1 або UART2 та перевіряє зв'язок із модулем.
      * Після ініціалізації модуль залишається в MODE_SLEEP до виклику setMode(MODE_NORMAL).
+     * Перед переходом у MODE_NORMAL необхідно успішно викликати applySettings().
      *
      * @return true - Якщо модуль відповів на читання регістрів.
      * @return false - Інакше.
@@ -186,8 +190,8 @@ namespace pixeler
       RX_CRC
     };
 
-    void enterConfigMode();
-    void enterNormalMode();
+    bool enterConfigMode();
+    bool enterNormalMode();
     void pollRx();
     void resetRxState();
     static uint8_t calcCrc8(uint8_t init_byte, const uint8_t* data, uint8_t len);
@@ -202,5 +206,6 @@ namespace pixeler
     bool _rx_ready{false};
     bool _use_framing{true};
     bool _uart_started{false};
+    bool _settings_valid{false};
   };
 }  // namespace pixeler

@@ -16,9 +16,6 @@ static constexpr uint8_t UART_PARITY_8N1{0u};
 static constexpr uint8_t WOR_CYCLE_DEFAULT{7u};
 
 static constexpr uint8_t SUB_PACK_200B{0u};
-static constexpr uint8_t SUB_PACK_128B{1u};
-static constexpr uint8_t SUB_PACK_64B{2u};
-static constexpr uint8_t SUB_PACK_32B{3u};
 static constexpr size_t VERIFIABLE_REGS_COUNT{6u};
 
 namespace pixeler
@@ -40,17 +37,7 @@ namespace pixeler
 
   uint8_t LRE220T::selectSubPacketCode() const
   {
-    const uint8_t wire_len = calcWireLen(_packet_len);
-    if (wire_len == 0 || wire_len > 128u)
-      return SUB_PACK_200B;
-
-    if (wire_len <= 32u)
-      return SUB_PACK_32B;
-
-    if (wire_len <= 64u)
-      return SUB_PACK_64B;
-
-    return SUB_PACK_128B;
+    return SUB_PACK_200B;
   }
 
   void LRE220T::configShadowReg()
@@ -85,8 +72,9 @@ namespace pixeler
       return false;
 
     const uint8_t cmd[3]{save_to_flash ? CMD_WRITE_PERM : CMD_WRITE_TEMP, 0u, sizeof(_shadow_regs)};
-    _serial->write(cmd, sizeof(cmd));
-    _serial->write(_shadow_regs, sizeof(_shadow_regs));
+    if (_serial->write(cmd, sizeof(cmd)) != sizeof(cmd) ||
+        _serial->write(_shadow_regs, sizeof(_shadow_regs)) != sizeof(_shadow_regs))
+      return false;
 
     const size_t resp_len = sizeof(cmd) + sizeof(_shadow_regs);
     if (!waitResponse(resp_len))
@@ -97,8 +85,9 @@ namespace pixeler
 
     uint8_t header[3]{};
     uint8_t echo[sizeof(_shadow_regs)]{};
-    _serial->readBytes(header, sizeof(header));
-    _serial->readBytes(echo, sizeof(echo));
+    if (_serial->readBytes(header, sizeof(header)) != sizeof(header) ||
+        _serial->readBytes(echo, sizeof(echo)) != sizeof(echo))
+      return false;
     flushRx();
 
     // Регістри 0x06-0x07 (CRYPT) не читаються назад (завжди 0x00), тому звіряємо 0x00..0x05
@@ -114,7 +103,8 @@ namespace pixeler
       return false;
 
     const uint8_t cmd[3]{CMD_READ_REGS, 0u, sizeof(_shadow_regs)};
-    _serial->write(cmd, sizeof(cmd));
+    if (_serial->write(cmd, sizeof(cmd)) != sizeof(cmd))
+      return false;
 
     const size_t resp_len = sizeof(cmd) + sizeof(_shadow_regs);
     if (!waitResponse(resp_len))
@@ -124,8 +114,9 @@ namespace pixeler
     }
 
     uint8_t header[3]{};
-    _serial->readBytes(header, sizeof(header));
-    _serial->readBytes(_shadow_regs, sizeof(_shadow_regs));
+    if (_serial->readBytes(header, sizeof(header)) != sizeof(header) ||
+        _serial->readBytes(_shadow_regs, sizeof(_shadow_regs)) != sizeof(_shadow_regs))
+      return false;
 
     return header[0] == CMD_READ_REGS && header[1] == 0u && header[2] == sizeof(_shadow_regs);
   }

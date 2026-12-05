@@ -32,22 +32,7 @@ namespace pixeler
 
   ILoRaUart::~ILoRaUart()
   {
-    if (!_is_inited)
-      return;
-
-    if (_pins.pin_m0 >= 0)
-      digitalWrite(_pins.pin_m0, HIGH);
-
-    if (_pins.pin_m1 >= 0)
-      digitalWrite(_pins.pin_m1, HIGH);
-
-    if (_serial && _uart_started)
-    {
-      _serial->end();
-      _uart_started = false;
-    }
-
-    _is_inited = false;
+    end();
   }
 
   bool ILoRaUart::init()
@@ -55,7 +40,8 @@ namespace pixeler
     if (_is_inited)
       return true;
 
-    if (!_serial || _pins.pin_rx < 0 || _pins.pin_tx < 0 || _pins.pin_m0 < 0 || _pins.pin_m1 < 0)
+    if ((_serial != &Serial1 && _serial != &Serial2) ||
+        _pins.pin_rx < 0 || _pins.pin_tx < 0 || _pins.pin_m0 < 0 || _pins.pin_m1 < 0)
     {
       log_e("Некоректна конфігурація UART-пінів LoRa");
       return false;
@@ -73,7 +59,15 @@ namespace pixeler
     if (_pins.pin_aux >= 0)
       pinMode(_pins.pin_aux, INPUT);
 
-    enterConfigMode();
+    if (!enterConfigMode())
+    {
+      if (_uart_started)
+      {
+        _serial->end();
+        _uart_started = false;
+      }
+      return false;
+    }
     flushRx();
 
     if (!readRegisters())
@@ -87,6 +81,7 @@ namespace pixeler
 
     _mode = MODE_SLEEP;
     _is_inited = true;
+    _settings_valid = false;
     log_i("UART LoRa успішно ініціалізовано");
     return true;
   }
@@ -96,7 +91,8 @@ namespace pixeler
     if (!_is_inited)
       return;
 
-    enterConfigMode();
+    if (!enterConfigMode())
+      log_e("Не вдалося перевести UART LoRa в режим сну");
     if (_uart_started)
     {
       _serial->end();
@@ -106,6 +102,7 @@ namespace pixeler
     resetRxState();
     _mode = MODE_SLEEP;
     _is_inited = false;
+    _settings_valid = false;
   }
 
   bool ILoRaUart::applySettings(bool save_to_flash)
@@ -118,16 +115,18 @@ namespace pixeler
 
     const Mode prev_mode = _mode;
 
-    enterConfigMode();
+    if (!enterConfigMode())
+      return false;
     flushRx();
     configShadowReg();
 
     const bool ok = writeRegisters(save_to_flash);
+    _settings_valid = ok;
     if (!ok)
       log_e("Помилка запису налаштувань у LoRa");
 
-    if (prev_mode == MODE_NORMAL)
-      enterNormalMode();
+    if (prev_mode == MODE_NORMAL && ok && !enterNormalMode())
+      return false;
 
     return ok;
   }
@@ -138,9 +137,20 @@ namespace pixeler
       return;
 
     if (mode == MODE_NORMAL)
-      enterNormalMode();
+    {
+      if (!_settings_valid)
+      {
+        log_e("Налаштування UART LoRa не застосовано");
+        return;
+      }
+      if (!enterNormalMode())
+        log_e("Не вдалося перейти в нормальний режим UART LoRa");
+    }
     else
-      enterConfigMode();
+    {
+      if (!enterConfigMode())
+        log_e("Не вдалося перейти в режим сну UART LoRa");
+    }
   }
 
   bool ILoRaUart::sendPacket(const uint8_t* data, uint8_t len)
@@ -303,42 +313,91 @@ namespace pixeler
     return _use_framing ? static_cast<uint8_t>(payload_len + FRAME_OVERHEAD) : payload_len;
   }
 
-  void ILoRaUart::enterConfigMode()
+  bool ILoRaUart::enterConfigMode()
   {
-    waitWhileBusy();
+    if (_uart_started && _mode == MODE_NORMAL)
+    {
+      _serial->flush();
+      delay(2);
+    }
+    if (!waitWhileBusy())
+      return false;
 
     digitalWrite(_pins.pin_m0, HIGH);
     digitalWrite(_pins.pin_m1, HIGH);
     delay((_pins.pin_aux < 0) ? MODE_SWITCH_SETTLE_NO_AUX_MS : MODE_SWITCH_SETTLE_AUX_MS);
-    waitWhileBusy();
+    if (!waitWhileBusy())
+    {
+      if (_uart_started)
+        _serial->end();
+      _uart_started = false;
+      _is_inited = false;
+      _settings_valid = false;
+      return false;
+    }
 
     if (_uart_started)
       _serial->end();
 
-    _serial->setRxBufferSize(UART_RX_FIFO_SIZE);
+    _uart_started = false;
+    if (_serial->setRxBufferSize(UART_RX_FIFO_SIZE) < UART_RX_FIFO_SIZE)
+    {
+      _is_inited = false;
+      _settings_valid = false;
+      return false;
+    }
     _serial->begin(CONFIG_BAUD_RATE, SERIAL_8N1, _pins.pin_rx, _pins.pin_tx);
-    _uart_started = true;
+    _uart_started = static_cast<bool>(*_serial);
+    if (!_uart_started)
+    {
+      _is_inited = false;
+      _settings_valid = false;
+      return false;
+    }
     resetRxState();
     _mode = MODE_SLEEP;
+    return true;
   }
 
-  void ILoRaUart::enterNormalMode()
+  bool ILoRaUart::enterNormalMode()
   {
-    waitWhileBusy();
+    if (!waitWhileBusy())
+      return false;
 
     digitalWrite(_pins.pin_m0, LOW);
     digitalWrite(_pins.pin_m1, LOW);
     delay((_pins.pin_aux < 0) ? MODE_SWITCH_SETTLE_NO_AUX_MS : MODE_SWITCH_SETTLE_AUX_MS);
-    waitWhileBusy();
+    if (!waitWhileBusy())
+    {
+      if (_uart_started)
+        _serial->end();
+      _uart_started = false;
+      _is_inited = false;
+      _settings_valid = false;
+      return false;
+    }
 
     if (_uart_started)
       _serial->end();
 
-    _serial->setRxBufferSize(UART_RX_FIFO_SIZE);
+    _uart_started = false;
+    if (_serial->setRxBufferSize(UART_RX_FIFO_SIZE) < UART_RX_FIFO_SIZE)
+    {
+      _is_inited = false;
+      _settings_valid = false;
+      return false;
+    }
     _serial->begin(NORMAL_BAUD_RATE, SERIAL_8N1, _pins.pin_rx, _pins.pin_tx);
-    _uart_started = true;
+    _uart_started = static_cast<bool>(*_serial);
+    if (!_uart_started)
+    {
+      _is_inited = false;
+      _settings_valid = false;
+      return false;
+    }
     flushRx();
     _mode = MODE_NORMAL;
+    return true;
   }
 
   void ILoRaUart::pollRx()
@@ -350,7 +409,8 @@ namespace pixeler
 
     if (_use_framing)
     {
-      if (_rx_state != RX_SYNC_0 && (now_ms - _last_rx_byte_ms) > RX_INTER_BYTE_TIMEOUT_MS)
+      if (_rx_state != RX_SYNC_0 && _serial->available() == 0 &&
+          (now_ms - _last_rx_byte_ms) > RX_INTER_BYTE_TIMEOUT_MS)
         resetRxState();
 
       while (_serial->available() > 0 && !_rx_ready)
@@ -409,7 +469,8 @@ namespace pixeler
 
     if (_packet_len > 0)
     {
-      if (_rx_pos > 0 && (now_ms - _last_rx_byte_ms) > RX_INTER_BYTE_TIMEOUT_MS)
+      if (_rx_pos > 0 && _serial->available() == 0 &&
+          (now_ms - _last_rx_byte_ms) > RX_INTER_BYTE_TIMEOUT_MS)
         _rx_pos = 0;
 
       while (_serial->available() > 0 && _rx_pos < _packet_len)

@@ -60,7 +60,8 @@ namespace pixeler
     if (!waitWhileBusy())
       return false;
 
-    _serial->write(_shadow_regs, sizeof(_shadow_regs));
+    if (_serial->write(_shadow_regs, sizeof(_shadow_regs)) != sizeof(_shadow_regs))
+      return false;
 
     if (!waitResponse(sizeof(_shadow_regs)))
     {
@@ -69,7 +70,8 @@ namespace pixeler
     }
 
     uint8_t echo[sizeof(_shadow_regs)]{};
-    _serial->readBytes(echo, sizeof(echo));
+    if (_serial->readBytes(echo, sizeof(echo)) != sizeof(echo))
+      return false;
     flushRx();
 
     const bool head_ok = (echo[0] == CMD_WRITE_PERM || echo[0] == CMD_WRITE_TEMP);
@@ -82,7 +84,8 @@ namespace pixeler
       return false;
 
     const uint8_t cmd[3]{CMD_READ_REGS, CMD_READ_REGS, CMD_READ_REGS};
-    _serial->write(cmd, sizeof(cmd));
+    if (_serial->write(cmd, sizeof(cmd)) != sizeof(cmd))
+      return false;
 
     if (!waitResponse(sizeof(_shadow_regs)))
     {
@@ -90,7 +93,8 @@ namespace pixeler
       return false;
     }
 
-    _serial->readBytes(_shadow_regs, sizeof(_shadow_regs));
+    if (_serial->readBytes(_shadow_regs, sizeof(_shadow_regs)) != sizeof(_shadow_regs))
+      return false;
     return _shadow_regs[0] == CMD_WRITE_PERM || _shadow_regs[0] == CMD_WRITE_TEMP;
   }
 }  // namespace pixeler

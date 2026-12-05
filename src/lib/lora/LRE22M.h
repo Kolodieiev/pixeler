@@ -70,6 +70,9 @@ namespace pixeler
 
     ~LRE22M() override;
 
+    using ILoRa::sendPacket;
+    using ILoRa::readPacket;
+
     /**
      * @brief Ініціалізує SPI, виконує апаратне скидання SX1268, калібрування TCXO (2.2 В на DIO3)
      * та перевіряє зв'язок із чипом. Після ініціалізації модуль залишається в MODE_SLEEP (warm sleep).
@@ -102,6 +105,7 @@ namespace pixeler
 
     /**
      * @brief Надсилає пакет довжиною 1..255 байтів та повертає модуль у режим прийому.
+     * Перед передачею необхідно зчитати або скинути готовий вхідний пакет.
      *
      * @param data Буфер із даними.
      * @param len Довжина корисного навантаження в байтах.
@@ -113,6 +117,7 @@ namespace pixeler
     /**
      * @brief Перевіряє готовність прийнятого валідного пакета (CRC OK).
      * За підключеного DIO1 не звертається до SPI, поки не надійде переривання.
+     * До зчитування або скидання готового пакета приймач зупинено.
      *
      * @return true - Якщо пакет готовий до зчитування.
      * @return false - Інакше.
@@ -228,6 +233,7 @@ namespace pixeler
     void enterSleep(uint8_t sleep_cfg);
     void setRfSwitch(bool tx_en, bool rx_en) const;
     bool enterRx();
+    bool capturePacket();
 
     void writeCommand(uint8_t opcode, const uint8_t* params, uint8_t len);
     void readCommand(uint8_t opcode, uint8_t* out_data, uint8_t len);
@@ -270,5 +276,7 @@ namespace pixeler
     bool _use_custom_rf_params{false};
     bool _use_custom_freq{false};
     bool _use_custom_power{false};
+    bool _io_ok{true};
+    bool _rx_active{false};
   };
 }  // namespace pixeler

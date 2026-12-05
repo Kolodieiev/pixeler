@@ -100,7 +100,7 @@ namespace pixeler
   void IRAM_ATTR LRE22M::onDio1Isr(void* arg)
   {
     LRE22M* self = static_cast<LRE22M*>(arg);
-    self->_dio1_triggered = true;
+    __atomic_store_n(&self->_dio1_triggered, true, __ATOMIC_RELAXED);
   }
 
   bool LRE22M::init()
@@ -108,6 +108,7 @@ namespace pixeler
     if (_is_inited)
       return true;
 
+    _io_ok = true;
     if (!_pins.spi || _pins.pin_cs < 0 || _pins.pin_rst < 0 || _pins.pin_busy < 0)
     {
       log_e("Некоректна конфігурація SPI-пінів E22-400M30S");
@@ -216,9 +217,12 @@ namespace pixeler
     writeCommand(OP_SET_DIO_IRQ_PARAMS, irq_params, sizeof(irq_params));
     clearIrqStatus(IRQ_ALL);
 
+    if (!_io_ok)
+      return false;
+
     if (_pins.pin_dio1 >= 0)
     {
-      _dio1_triggered = false;
+      __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
       attachInterruptArg(static_cast<uint8_t>(_pins.pin_dio1), onDio1Isr, this, RISING);
     }
 
@@ -240,6 +244,7 @@ namespace pixeler
     if (!_is_inited)
       return;
 
+    _io_ok = true;
     if (_pins.pin_dio1 >= 0)
       detachInterrupt(static_cast<uint8_t>(_pins.pin_dio1));
 
@@ -254,7 +259,8 @@ namespace pixeler
 
     _rx_ready = false;
     _rx_ready_len = 0;
-    _dio1_triggered = false;
+    _rx_active = false;
+    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
     _mode = MODE_SLEEP;
     _is_inited = false;
   }
@@ -267,12 +273,14 @@ namespace pixeler
       return false;
     }
 
+    _io_ok = true;
     const Mode prev_mode = _mode;
     if (prev_mode == MODE_SLEEP)
       wakeUp();
 
     setRfSwitch(false, false);
     setStandby(STDBY_XOSC);
+    _rx_active = false;
 
     if (!_use_custom_rf_params)
       resolvePresetParams();
@@ -293,25 +301,30 @@ namespace pixeler
     writeRegister(REG_RX_GAIN, &rx_gain, 1u);
 
     clearIrqStatus(IRQ_ALL);
-    _dio1_triggered = false;
+    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
     _rx_ready = false;
     _rx_ready_len = 0;
+
+    if (!_io_ok)
+      return false;
 
     if (prev_mode == MODE_NORMAL)
       return enterRx();
 
     enterSleep(SLEEP_WARM_START);
-    return true;
+    return _io_ok;
   }
 
   void LRE22M::setMode(Mode mode)
   {
-    if (!_is_inited || mode == _mode)
+    if (!_is_inited || (mode == _mode && (mode != MODE_NORMAL || _rx_active || _rx_ready)))
       return;
 
+    _io_ok = true;
     if (mode == MODE_NORMAL)
     {
-      wakeUp();
+      if (_mode == MODE_SLEEP)
+        wakeUp();
 
       // Регістр RxGain не зберігається автоматично в теплому сні (SX126x DS, секція 9.6)
       const uint8_t rx_gain = RX_GAIN_BOOSTED;
@@ -324,13 +337,15 @@ namespace pixeler
     {
       setRfSwitch(false, false);
       setStandby(STDBY_RC);
+      _rx_active = false;
       clearIrqStatus(IRQ_ALL);
-      _dio1_triggered = false;
+      __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
       _rx_ready = false;
       _rx_ready_len = 0;
 
       enterSleep(SLEEP_WARM_START);
-      _mode = MODE_SLEEP;
+      if (_io_ok)
+        _mode = MODE_SLEEP;
     }
   }
 
@@ -348,19 +363,35 @@ namespace pixeler
       return false;
     }
 
+    if (_rx_ready || packetAvailable())
+    {
+      log_e("Спочатку зчитайте прийнятий пакет E22-400M30S");
+      return false;
+    }
+    if (!_io_ok)
+      return false;
+
+    _io_ok = true;
     setRfSwitch(false, false);
     setStandby(STDBY_XOSC);
+    _rx_active = false;
+    if (!_io_ok)
+      return false;
 
-    // TX і RX ділять спільний FIFO з offset 0x00, тому незчитаний вхідний пакет анулюється
-    _rx_ready = false;
-    _rx_ready_len = 0;
+    if (capturePacket())
+    {
+      log_e("Спочатку зчитайте прийнятий пакет E22-400M30S");
+      return false;
+    }
+    if (!_io_ok)
+      return false;
 
     if (len != _configured_payload_len)
       applyPacketParams(len);
 
     writeBuffer(0x00u, data, len);
     clearIrqStatus(IRQ_ALL);
-    _dio1_triggered = false;
+    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
 
     setRfSwitch(true, false);
 
@@ -379,11 +410,12 @@ namespace pixeler
     const uint32_t start_ms = millis();
     const uint32_t sw_limit_ms = tx_timeout_ms + TX_SW_EXTRA_WAIT_MS;
 
-    while (millis() - start_ms < sw_limit_ms)
+    while (_io_ok && millis() - start_ms < sw_limit_ms)
     {
-      if (_pins.pin_dio1 < 0 || _dio1_triggered)
+      if (_pins.pin_dio1 < 0 ||
+          __atomic_exchange_n(&_dio1_triggered, false, __ATOMIC_RELAXED) ||
+          digitalRead(_pins.pin_dio1) == HIGH)
       {
-        _dio1_triggered = false;
         const uint16_t irq = getIrqStatus();
 
         if (irq & IRQ_TX_DONE)
@@ -413,13 +445,15 @@ namespace pixeler
       log_e("Не вдалося завершити передачу пакета E22-400M30S");
     }
 
-    _dio1_triggered = false;
+    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
 
     if (_configured_payload_len != LRE22M_MAX_PACK_LEN)
       applyPacketParams(LRE22M_MAX_PACK_LEN);
 
-    enterRx();
-    return tx_ok;
+    const bool tx_io_ok = _io_ok;
+    _io_ok = true;
+    const bool rx_ok = enterRx();
+    return tx_ok && tx_io_ok && rx_ok;
   }
 
   bool LRE22M::packetAvailable()
@@ -430,10 +464,27 @@ namespace pixeler
     if (_rx_ready)
       return true;
 
-    if (_pins.pin_dio1 >= 0 && !_dio1_triggered)
+    _io_ok = true;
+    if (!_rx_active)
+    {
+      if (!enterRx())
+        return false;
+    }
+
+    const bool ready = capturePacket();
+    if (!ready && !_rx_active && _io_ok)
+      enterRx();
+    return ready;
+  }
+
+  bool LRE22M::capturePacket()
+  {
+    if (_pins.pin_dio1 >= 0 &&
+        !__atomic_exchange_n(&_dio1_triggered, false, __ATOMIC_RELAXED) &&
+        digitalRead(_pins.pin_dio1) == LOW)
       return false;
 
-    _dio1_triggered = false;
+    _io_ok = true;
     const uint16_t irq = getIrqStatus();
     if (irq == 0)
       return false;
@@ -445,6 +496,8 @@ namespace pixeler
 
     if (irq & IRQ_RX_DONE)
     {
+      setStandby(STDBY_XOSC);
+      _rx_active = false;
       uint8_t rx_status[2]{};
       readCommand(OP_GET_RX_BUFFER_STATUS, rx_status, sizeof(rx_status));
 
@@ -456,7 +509,7 @@ namespace pixeler
 
       _rx_ready_len = rx_status[0];
       _rx_buf_offset = rx_status[1];
-      _rx_ready = (_rx_ready_len > 0);
+      _rx_ready = _rx_ready_len > 0 && _io_ok;
       return _rx_ready;
     }
 
@@ -476,24 +529,34 @@ namespace pixeler
       log_e("Прийнятий пакет (%u Б) перевищує буфер (%u Б)", _rx_ready_len, max_len);
       _rx_ready = false;
       _rx_ready_len = 0;
+      _io_ok = true;
+      enterRx();
       return 0;
     }
 
     const uint8_t to_read = _rx_ready_len;
+    _io_ok = true;
     readBuffer(_rx_buf_offset, out_buff, to_read);
+    const bool read_ok = _io_ok;
 
     _rx_ready = false;
     _rx_ready_len = 0;
+    _io_ok = true;
+    if (!enterRx() || !read_ok)
+      return 0;
     return to_read;
   }
 
   void LRE22M::flushRx()
   {
-    if (!_is_inited)
+    if (!_is_inited || _mode != MODE_NORMAL)
       return;
 
+    _io_ok = true;
     clearIrqStatus(IRQ_ALL);
-    _dio1_triggered = false;
+    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
+    if (_rx_ready)
+      enterRx();
     _rx_ready = false;
     _rx_ready_len = 0;
   }
@@ -597,7 +660,8 @@ namespace pixeler
     digitalWrite(_pins.pin_cs, HIGH);
     _pins.spi->endTransaction();
 
-    waitWhileBusy();
+    if (!waitWhileBusy())
+      _io_ok = false;
   }
 
   void LRE22M::enterSleep(uint8_t sleep_cfg)
@@ -617,6 +681,9 @@ namespace pixeler
 
   bool LRE22M::enterRx()
   {
+    if (_configured_payload_len != LRE22M_MAX_PACK_LEN)
+      applyPacketParams(LRE22M_MAX_PACK_LEN);
+
     setRfSwitch(false, true);
 
     const uint8_t rx_timeout[3]{
@@ -624,13 +691,21 @@ namespace pixeler
         static_cast<uint8_t>((RX_CONTINUOUS_TIMEOUT >> 8) & 0xFFu),
         static_cast<uint8_t>(RX_CONTINUOUS_TIMEOUT & 0xFFu)};
     writeCommand(OP_SET_RX, rx_timeout, sizeof(rx_timeout));
-    return waitWhileBusy();
+    if (_io_ok && !waitWhileBusy())
+      _io_ok = false;
+    _rx_active = _io_ok;
+    return _io_ok;
   }
 
   void LRE22M::writeCommand(uint8_t opcode, const uint8_t* params, uint8_t len)
   {
-    if (!waitWhileBusy())
+    if (!_io_ok)
       return;
+    if (!waitWhileBusy())
+    {
+      _io_ok = false;
+      return;
+    }
 
     _pins.spi->beginTransaction(_spi_settings);
     digitalWrite(_pins.pin_cs, LOW);
@@ -645,8 +720,13 @@ namespace pixeler
 
   void LRE22M::readCommand(uint8_t opcode, uint8_t* out_data, uint8_t len)
   {
-    if (!waitWhileBusy())
+    if (!_io_ok)
       return;
+    if (!waitWhileBusy())
+    {
+      _io_ok = false;
+      return;
+    }
 
     _pins.spi->beginTransaction(_spi_settings);
     digitalWrite(_pins.pin_cs, LOW);
@@ -662,8 +742,13 @@ namespace pixeler
 
   void LRE22M::writeRegister(uint16_t addr, const uint8_t* data, uint8_t len)
   {
-    if (!waitWhileBusy())
+    if (!_io_ok)
       return;
+    if (!waitWhileBusy())
+    {
+      _io_ok = false;
+      return;
+    }
 
     _pins.spi->beginTransaction(_spi_settings);
     digitalWrite(_pins.pin_cs, LOW);
@@ -680,8 +765,13 @@ namespace pixeler
 
   void LRE22M::readRegister(uint16_t addr, uint8_t* out_data, uint8_t len)
   {
-    if (!waitWhileBusy())
+    if (!_io_ok)
       return;
+    if (!waitWhileBusy())
+    {
+      _io_ok = false;
+      return;
+    }
 
     _pins.spi->beginTransaction(_spi_settings);
     digitalWrite(_pins.pin_cs, LOW);
@@ -699,8 +789,13 @@ namespace pixeler
 
   void LRE22M::writeBuffer(uint8_t offset, const uint8_t* data, uint8_t len)
   {
-    if (!waitWhileBusy())
+    if (!_io_ok)
       return;
+    if (!waitWhileBusy())
+    {
+      _io_ok = false;
+      return;
+    }
 
     _pins.spi->beginTransaction(_spi_settings);
     digitalWrite(_pins.pin_cs, LOW);
@@ -716,8 +811,13 @@ namespace pixeler
 
   void LRE22M::readBuffer(uint8_t offset, uint8_t* out_data, uint8_t len)
   {
-    if (!waitWhileBusy())
+    if (!_io_ok)
       return;
+    if (!waitWhileBusy())
+    {
+      _io_ok = false;
+      return;
+    }
 
     _pins.spi->beginTransaction(_spi_settings);
     digitalWrite(_pins.pin_cs, LOW);
@@ -759,7 +859,8 @@ namespace pixeler
         (freq_hz < FREQ_BAND_SPLIT_HZ) ? uint8_t{0x6Bu} : uint8_t{0x75u},
         (freq_hz < FREQ_BAND_SPLIT_HZ) ? uint8_t{0x6Fu} : uint8_t{0x81u}};
     writeCommand(OP_CALIBRATE_IMAGE, params, sizeof(params));
-    waitWhileBusy();
+    if (_io_ok && !waitWhileBusy())
+      _io_ok = false;
   }
 
   void LRE22M::applyModulationParams()
@@ -794,7 +895,8 @@ namespace pixeler
         _crc_enabled ? uint8_t{0x01u} : uint8_t{0x00u},
         0x00u};
     writeCommand(OP_SET_PACKET_PARAMS, params, sizeof(params));
-    _configured_payload_len = payload_len;
+    if (_io_ok)
+      _configured_payload_len = payload_len;
   }
 
   void LRE22M::applyTxPower(int8_t chip_dbm)
