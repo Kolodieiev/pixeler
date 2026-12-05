@@ -11,10 +11,11 @@
 #include "./res/wifi_ico.h"
 #include "context/files/FilesContext.h"
 #include "context/firmware/FirmwareContext.h"
+#include "context/fm/FmContext.h"
 #include "context/games/GameListContext.h"
 #include "context/home/HomeContext.h"
-#include "context/menu/MenuContext.h"
 #include "context/map/MapContext.h"
+#include "context/menu/MenuContext.h"
 #include "context/mp3/Mp3Context.h"
 #include "context/pref/PrefSelectContext.h"
 #include "context/reader/ReaderContext.h"
@@ -32,6 +33,7 @@ static const char STR_GAME_ITEM[] = "Ігри";
 static const char STR_WIFI_ITEM[] = "Підключення";
 static const char STR_FIRMWARE_ITEM[] = "Прошивка";
 static const char STR_MAP_ITEM[] = "Мапа";
+static const char STR_FM_ITEM[] = "FM радіо";
 
 uint8_t MenuContext::_last_sel_item_pos;
 
@@ -85,6 +87,10 @@ MenuContext::MenuContext()
 
   Label* mp3_lbl = WidgetCreator::getItemLabel(STR_MUSIC_ITEM, font_10x20);
   mp3_item->setLabel(mp3_lbl);
+
+  MenuItem* fm_item = WidgetCreator::getMenuItem(ID_ITEM_FM);
+  _menu->addItem(fm_item);
+  fm_item->setLabel(WidgetCreator::getItemLabel(STR_FM_ITEM, font_10x20));
 
   // Мапа
   MenuItem* map_item = WidgetCreator::getMenuItem(ID_ITEM_MAP);
@@ -229,6 +235,9 @@ void MenuContext::ok()
       break;
     case ID_ITEM_MP3:
       context = new Mp3Context();
+      break;
+    case ID_ITEM_FM:
+      context = new FmContext();
       break;
     case ID_ITEM_MAP:
       context = new MapContext();
