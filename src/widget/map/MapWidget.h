@@ -122,6 +122,20 @@ namespace pixeler
     void setCenterCrosshairVisible(bool visible);
 
     /**
+     * @brief Вмикає або вимикає журналювання часу кадру та стану PSRAM.
+     *
+     * @param enabled Стан профілювання.
+     */
+    void setProfilingEnabled(bool enabled);
+
+    /**
+     * @brief Вмикає малювання геометрії в окремий буфер PSRAM.
+     *
+     * @param enabled Стан використання буфера.
+     */
+    void setTerrainBufferEnabled(bool enabled);
+
+    /**
      * @brief Повертає результат останнього перемальовування.
      *
      * @return MapGenerator::Result
@@ -157,6 +171,19 @@ namespace pixeler
       bool valid;
     };
 
+    struct RoadBoundsCacheEntry
+    {
+      uint32_t geometry_offset;
+      int32_t min_x;
+      int32_t min_y;
+      int32_t max_x;
+      int32_t max_y;
+      uint16_t tile_x;
+      uint16_t tile_y;
+      uint8_t zoom;
+      bool valid;
+    };
+
     struct LayerCacheEntry
     {
       uint32_t data_offset;
@@ -189,6 +216,25 @@ namespace pixeler
     void drawAttribution();
     bool getRowBounds(int32_t y, int32_t& left, int32_t& right) const;
     void drawClippedLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color);
+    /**
+     * @brief Малює лінію геометрії в буфер terrain.
+     *
+     * @param x0 Початкова координата X.
+     * @param y0 Початкова координата Y.
+     * @param x1 Кінцева координата X.
+     * @param y1 Кінцева координата Y.
+     * @param color Колір лінії.
+     */
+    void drawTerrainLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color);
+    /**
+     * @brief Заповнює горизонтальний відрізок геометрії.
+     *
+     * @param x Початкова координата X.
+     * @param y Координата Y.
+     * @param width Довжина відрізка.
+     * @param color Колір відрізка.
+     */
+    void fillTerrainSpan(int32_t x, int32_t y, int32_t width, uint16_t color);
     void renderTile(const MapGenerator::Tile& tile,
                     uint8_t pass,
                     float tile_x,
@@ -205,9 +251,10 @@ namespace pixeler
                     const MapVectorTile::Feature& feature,
                     float tile_x,
                     float tile_y,
-                    float tile_size,
-                    uint16_t color,
-                    uint8_t thickness);
+                     float tile_size,
+                     uint16_t color,
+                     uint8_t thickness,
+                     RoadBoundsCacheEntry* bounds);
     void renderPolygon(const MapVectorTile::Layer& layer,
                        const MapVectorTile::Feature& feature,
                        float tile_x,
@@ -230,18 +277,42 @@ namespace pixeler
     float* _intersections{nullptr};
     PolygonEdge* _polygon_edges{nullptr};
     RoadClassCacheEntry* _road_classes{nullptr};
+    RoadBoundsCacheEntry* _road_bounds{nullptr};
     MapVectorTile::Slice* _value_index{nullptr};
     LayerCacheEntry* _layer_entries{nullptr};
     TileLayerCache* _layer_cache{nullptr};
+    uint16_t* _terrain{nullptr};
+    uint16_t* _terrain_previous{nullptr};
+    uint32_t _terrain_capacity{0};
+    uint32_t _terrain_center_x{0};
+    uint32_t _terrain_center_y{0};
+    uint32_t _terrain_map_revision{0};
+    uint32_t _road_bounds_map_revision{0};
+    int32_t _terrain_clip_left{0};
+    int32_t _terrain_clip_top{0};
+    int32_t _terrain_clip_right{0};
+    int32_t _terrain_clip_bottom{0};
     uint32_t _drawn_revision{0};
     uint32_t _drawn_map_revision{0};
     MapGenerator::Result _last_result{MapGenerator::Result::OK};
+    uint16_t _terrain_width{0};
+    uint16_t _terrain_height{0};
+    uint16_t _terrain_x{0};
+    uint16_t _terrain_y{0};
+    uint16_t _terrain_layers{0};
+    uint16_t _terrain_background{0};
     uint16_t _label_count{0};
     uint8_t _marker_radius{5};
     uint8_t _text_size{1};
+    uint8_t _terrain_zoom{0};
     bool _has_drawn{false};
     bool _show_attribution{true};
     bool _show_center_crosshair{false};
+    bool _profiling_enabled{false};
+    bool _terrain_buffer_enabled{false};
+    bool _drawing_terrain{false};
+    bool _terrain_valid{false};
+    bool _terrain_strip{false};
   };
 }  // namespace pixeler
 

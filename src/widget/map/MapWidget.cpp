@@ -6,11 +6,13 @@
 
 #include <cmath>
 #include <cstring>
+#include <esp_heap_caps.h>
 
 static constexpr float TILE_PIXELS = 256.0f;
 static constexpr uint32_t MAX_INTERSECTIONS = 2048;
 static constexpr uint32_t MAX_POLYGON_EDGES = 8192;
 static constexpr uint32_t ROAD_CLASS_CACHE_SIZE = 8192;
+static constexpr uint32_t ROAD_BOUNDS_CACHE_SIZE = 8192;
 static constexpr uint32_t VALUE_INDEX_CAPACITY = 8192;
 static constexpr uint8_t LAYER_CACHE_TILES = 8;
 static constexpr uint8_t LAYER_CACHE_LAYERS = 32;
@@ -38,6 +40,9 @@ namespace pixeler
   MapWidget::~MapWidget()
   {
     clearBuffers();
+    free(_terrain);
+    free(_terrain_previous);
+    free(_road_bounds);
   }
 
   void MapWidget::clearBuffers()
@@ -71,6 +76,8 @@ namespace pixeler
     clone->_text_size = _text_size;
     clone->_show_attribution = _show_attribution;
     clone->_show_center_crosshair = _show_center_crosshair;
+    clone->_profiling_enabled = _profiling_enabled;
+    clone->_terrain_buffer_enabled = _terrain_buffer_enabled;
     clone->_has_drawn = false;
     clone->_last_result = MapGenerator::Result::OK;
   }
@@ -134,6 +141,31 @@ namespace pixeler
     _is_changed = true;
   }
 
+  void MapWidget::setProfilingEnabled(bool enabled)
+  {
+    _profiling_enabled = enabled;
+  }
+
+  void MapWidget::setTerrainBufferEnabled(bool enabled)
+  {
+    if (_terrain_buffer_enabled == enabled)
+      return;
+
+    _terrain_buffer_enabled = enabled;
+    if (!enabled)
+    {
+      free(_terrain);
+      _terrain = nullptr;
+      free(_terrain_previous);
+      _terrain_previous = nullptr;
+      free(_road_bounds);
+      _road_bounds = nullptr;
+      _terrain_capacity = 0;
+      _terrain_valid = false;
+    }
+    _is_changed = true;
+  }
+
   MapGenerator::Result MapWidget::getLastResult() const
   {
     return _last_result;
@@ -145,6 +177,13 @@ namespace pixeler
     const uint32_t map_revision = _controller->getGenerator().getRevision();
     if (!_is_changed && _has_drawn && _drawn_revision == revision && _drawn_map_revision == map_revision)
       return;
+
+    const unsigned long profile_start = _profiling_enabled ? millis() : 0;
+    const size_t psram_before = _profiling_enabled ? heap_caps_get_free_size(MALLOC_CAP_SPIRAM) : 0;
+    const size_t psram_largest_before = _profiling_enabled ? heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) : 0;
+    unsigned long pass_times[PASS_COUNT]{};
+    unsigned long acquire_time = 0;
+
     _is_changed = false;
     _has_drawn = true;
     _drawn_revision = revision;
@@ -170,7 +209,19 @@ namespace pixeler
     clear();
     MapGenerator& generator = _controller->getGenerator();
     MapGenerator::Result coverage_error = MapGenerator::Result::OK;
-    const MapController::Coverage coverage = _controller->checkCoverage(coverage_error);
+    MapController::Coverage coverage = _controller->checkCoverage(coverage_error);
+    if (coverage == MapController::Coverage::ERROR && coverage_error == MapGenerator::Result::NO_MEMORY && _terrain)
+    {
+      free(_terrain);
+      free(_terrain_previous);
+      free(_road_bounds);
+      _terrain = nullptr;
+      _terrain_previous = nullptr;
+      _road_bounds = nullptr;
+      _terrain_capacity = 0;
+      _terrain_valid = false;
+      coverage = _controller->checkCoverage(coverage_error);
+    }
     if (coverage == MapController::Coverage::NO_POSITION)
     {
       drawMessage("Координати не задано");
@@ -198,9 +249,41 @@ namespace pixeler
       drawError(_last_result);
       return;
     }
+    const uint32_t terrain_pixels = static_cast<uint32_t>(_width) * _height;
+    if (_terrain_buffer_enabled && !_corner_radius && !_is_transparent && _terrain_capacity < terrain_pixels)
+    {
+      free(_terrain);
+      free(_terrain_previous);
+      _terrain = static_cast<uint16_t*>(ps_malloc(terrain_pixels * sizeof(uint16_t)));
+      _terrain_previous = _terrain ? static_cast<uint16_t*>(ps_malloc(terrain_pixels * sizeof(uint16_t))) : nullptr;
+      _terrain_capacity = _terrain ? terrain_pixels : 0;
+      _terrain_valid = false;
+    }
+    _drawing_terrain = _terrain_buffer_enabled && !_corner_radius && !_is_transparent && _terrain && _terrain_capacity >= terrain_pixels;
+    if (_drawing_terrain)
+      for (uint32_t i = 0; i < terrain_pixels; ++i)
+        _terrain[i] = _back_color;
+
     _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
+    if (!_labels && _road_bounds)
+    {
+      free(_road_bounds);
+      _road_bounds = nullptr;
+      _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
+    }
     if (!_labels && generator.clearCache())
       _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
+    if (!_labels && _drawing_terrain)
+    {
+      free(_terrain);
+      _terrain = nullptr;
+      free(_terrain_previous);
+      _terrain_previous = nullptr;
+      _terrain_capacity = 0;
+      _drawing_terrain = false;
+      _terrain_valid = false;
+      _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
+    }
     if (!_labels)
     {
       _last_result = MapGenerator::Result::NO_MEMORY;
@@ -209,8 +292,25 @@ namespace pixeler
       return;
     }
     _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
+    if (!_intersections && _road_bounds)
+    {
+      free(_road_bounds);
+      _road_bounds = nullptr;
+      _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
+    }
     if (!_intersections && generator.clearCache())
       _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
+    if (!_intersections && _drawing_terrain)
+    {
+      free(_terrain);
+      _terrain = nullptr;
+      free(_terrain_previous);
+      _terrain_previous = nullptr;
+      _terrain_capacity = 0;
+      _drawing_terrain = false;
+      _terrain_valid = false;
+      _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
+    }
     if (!_intersections)
     {
       _last_result = MapGenerator::Result::NO_MEMORY;
@@ -218,6 +318,20 @@ namespace pixeler
       clearBuffers();
       drawError(_last_result);
       return;
+    }
+    if (_drawing_terrain && _terrain_previous && !_road_bounds)
+    {
+      _road_bounds = static_cast<RoadBoundsCacheEntry*>(ps_malloc(ROAD_BOUNDS_CACHE_SIZE * sizeof(RoadBoundsCacheEntry)));
+      if (_road_bounds)
+      {
+        memset(_road_bounds, 0, ROAD_BOUNDS_CACHE_SIZE * sizeof(RoadBoundsCacheEntry));
+        _road_bounds_map_revision = map_revision;
+      }
+    }
+    if (_road_bounds && _road_bounds_map_revision != map_revision)
+    {
+      memset(_road_bounds, 0, ROAD_BOUNDS_CACHE_SIZE * sizeof(RoadBoundsCacheEntry));
+      _road_bounds_map_revision = map_revision;
     }
     _polygon_edges = static_cast<PolygonEdge*>(ps_malloc(MAX_POLYGON_EDGES * sizeof(PolygonEdge)));
     _road_classes = static_cast<RoadClassCacheEntry*>(ps_malloc(ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry)));
@@ -236,12 +350,63 @@ namespace pixeler
         _layer_cache = nullptr;
       }
     }
+    const size_t psram_buffers = _profiling_enabled ? heap_caps_get_free_size(MALLOC_CAP_SPIRAM) : 0;
+    size_t psram_min_sample = psram_buffers;
+    const unsigned long setup_time = _profiling_enabled ? millis() - profile_start : 0;
     const int32_t tile_count = static_cast<int32_t>(1u << source_zoom);
     const float tile_size = TILE_PIXELS * static_cast<float>(1u << (zoom - source_zoom));
     const uint32_t source_tile_size = 1u << (25 - source_zoom);
     const uint32_t display_scale = 1u << (17 - zoom);
     const uint32_t center_x = _controller->getCenterX();
     const uint32_t center_y = _controller->getCenterY();
+    uint16_t layers = 0;
+    for (uint8_t i = 0; i < 9; ++i)
+      if (_controller->isLayerVisible(static_cast<MapController::Layer>(i)))
+        layers |= static_cast<uint16_t>(1u << i);
+
+    int32_t world_dx = static_cast<int32_t>(_terrain_center_x) - static_cast<int32_t>(center_x);
+    if (world_dx > static_cast<int32_t>(WORLD_PIXELS / 2u))
+      world_dx -= static_cast<int32_t>(WORLD_PIXELS);
+    else if (world_dx < -static_cast<int32_t>(WORLD_PIXELS / 2u))
+      world_dx += static_cast<int32_t>(WORLD_PIXELS);
+    const int32_t world_dy = static_cast<int32_t>(_terrain_center_y) - static_cast<int32_t>(center_y);
+    const int32_t dx = world_dx / static_cast<int32_t>(display_scale);
+    const int32_t dy = world_dy / static_cast<int32_t>(display_scale);
+    const bool reuse = _drawing_terrain && _terrain_previous && _terrain_valid &&
+                       _terrain_map_revision == map_revision && _terrain_zoom == zoom &&
+                       _terrain_width == _width && _terrain_height == _height &&
+                       _terrain_x == getXPos() && _terrain_y == getYPos() &&
+                       _terrain_background == _back_color && _terrain_layers == layers &&
+                       world_dx % static_cast<int32_t>(display_scale) == 0 &&
+                       world_dy % static_cast<int32_t>(display_scale) == 0 &&
+                       (!dx || !dy) && abs(dx) < _width && abs(dy) < _height;
+    _terrain_strip = reuse && (dx || dy);
+    _terrain_clip_left = getXPos();
+    _terrain_clip_top = getYPos();
+    _terrain_clip_right = getXPos() + _width - 1;
+    _terrain_clip_bottom = getYPos() + _height - 1;
+    if (reuse)
+    {
+      const int32_t copy_width = _width - abs(dx);
+      const int32_t copy_height = _height - abs(dy);
+      const int32_t source_x = dx < 0 ? -dx : 0;
+      const int32_t source_y = dy < 0 ? -dy : 0;
+      const int32_t dest_x = dx > 0 ? dx : 0;
+      const int32_t dest_y = dy > 0 ? dy : 0;
+      for (int32_t row = 0; row < copy_height; ++row)
+        memcpy(_terrain + (dest_y + row) * _width + dest_x,
+               _terrain_previous + (source_y + row) * _width + source_x,
+               copy_width * sizeof(uint16_t));
+      if (dx > 0)
+        _terrain_clip_right = getXPos() + dx - 1;
+      else if (dx < 0)
+        _terrain_clip_left = getXPos() + _width + dx;
+      else if (dy > 0)
+        _terrain_clip_bottom = getYPos() + dy - 1;
+      else if (dy < 0)
+        _terrain_clip_top = getYPos() + _height + dy;
+    }
+    _terrain_valid = false;
     const int32_t origin_x = static_cast<int32_t>(center_x / source_tile_size);
     const int32_t origin_y = static_cast<int32_t>(center_y / source_tile_size);
     const float origin_screen_x = static_cast<float>(getXPos()) + static_cast<float>(_width) * 0.5f - static_cast<float>(center_x % source_tile_size) / display_scale;
@@ -254,6 +419,13 @@ namespace pixeler
     unsigned long last_yield = millis();
     for (uint8_t pass = 0; pass < PASS_COUNT; ++pass)
     {
+      if (pass == 10 && _drawing_terrain)
+      {
+        _display.drawBitmap(getXPos(), getYPos(), _terrain, _width, _height);
+        _drawing_terrain = false;
+      }
+      if (pass < 10 && reuse && !dx && !dy)
+        continue;
       bool enabled = false;
       switch (pass)
       {
@@ -291,6 +463,8 @@ namespace pixeler
       }
       if (!enabled)
         continue;
+
+      const unsigned long pass_start = _profiling_enabled ? millis() : 0;
       for (int32_t iy = min_y; iy <= max_y; ++iy)
       {
         const int32_t y = origin_y + iy;
@@ -298,6 +472,13 @@ namespace pixeler
           continue;
         for (int32_t ix = min_x; ix <= max_x; ++ix)
         {
+          const float screen_x = origin_screen_x + ix * tile_size;
+          const float screen_y = origin_screen_y + iy * tile_size;
+          if (pass < 10 && reuse &&
+              (screen_x > _terrain_clip_right + 1 || screen_x + tile_size < _terrain_clip_left - 1 ||
+               screen_y > _terrain_clip_bottom + 1 || screen_y + tile_size < _terrain_clip_top - 1))
+            continue;
+
           if (millis() - last_yield >= YIELD_INTERVAL)
           {
             delay(1);
@@ -307,6 +488,7 @@ namespace pixeler
           if (x < 0)
             x += tile_count;
           const MapGenerator::Tile* tile = nullptr;
+          const unsigned long acquire_start = _profiling_enabled ? millis() : 0;
           MapGenerator::Result result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
           if (result == MapGenerator::Result::NO_MEMORY && _value_index)
           {
@@ -334,6 +516,30 @@ namespace pixeler
             _polygon_edges = nullptr;
             result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
           }
+          if (result == MapGenerator::Result::NO_MEMORY && _road_bounds)
+          {
+            free(_road_bounds);
+            _road_bounds = nullptr;
+            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
+          }
+          if (_profiling_enabled)
+            acquire_time += millis() - acquire_start;
+
+          if (result == MapGenerator::Result::NO_MEMORY && _terrain_buffer_enabled && _terrain)
+          {
+            free(_terrain);
+            _terrain = nullptr;
+            free(_terrain_previous);
+            _terrain_previous = nullptr;
+            _terrain_capacity = 0;
+            _drawing_terrain = false;
+            clearBuffers();
+            _terrain_buffer_enabled = false;
+            _is_changed = true;
+            onDraw();
+            _terrain_buffer_enabled = true;
+            return;
+          }
           if (result == MapGenerator::Result::NOT_FOUND)
             continue;
           if (result != MapGenerator::Result::OK)
@@ -344,7 +550,7 @@ namespace pixeler
             drawError(_last_result);
             return;
           }
-          renderTile(*tile, pass, origin_screen_x + ix * tile_size, origin_screen_y + iy * tile_size, tile_size);
+          renderTile(*tile, pass, screen_x, screen_y, tile_size);
           generator.releaseTile();
           if (_last_result != MapGenerator::Result::OK)
           {
@@ -360,7 +566,32 @@ namespace pixeler
           }
         }
       }
+      if (_profiling_enabled)
+      {
+        pass_times[pass] = millis() - pass_start;
+        const size_t free_psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        if (free_psram < psram_min_sample)
+          psram_min_sample = free_psram;
+      }
     }
+    if (_terrain_buffer_enabled && !_corner_radius && !_is_transparent && _terrain && _terrain_previous)
+    {
+      uint16_t* previous = _terrain_previous;
+      _terrain_previous = _terrain;
+      _terrain = previous;
+      _terrain_center_x = center_x;
+      _terrain_center_y = center_y;
+      _terrain_map_revision = map_revision;
+      _terrain_width = _width;
+      _terrain_height = _height;
+      _terrain_x = getXPos();
+      _terrain_y = getYPos();
+      _terrain_layers = layers;
+      _terrain_background = _back_color;
+      _terrain_zoom = zoom;
+      _terrain_valid = true;
+    }
+    const unsigned long overlay_start = _profiling_enabled ? millis() : 0;
     if (coverage == MapController::Coverage::OUTSIDE_BOUNDS)
       drawMessage("Мапа для цих координат відсутня");
     else if (coverage == MapController::Coverage::TILE_MISSING)
@@ -378,7 +609,33 @@ namespace pixeler
       else
         _display.drawRect(getXPos(), getYPos(), _width, _height, _border_color);
     }
+    const bool edges_available = _polygon_edges != nullptr;
+    const bool roads_available = _road_classes != nullptr;
+    const bool values_available = _value_index != nullptr;
+    const bool layers_available = _layer_cache != nullptr;
     clearBuffers();
+    if (_profiling_enabled)
+    {
+      const unsigned long total_time = millis() - profile_start;
+      const unsigned long overlay_time = millis() - overlay_start;
+      const size_t psram_after = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+      const size_t psram_largest_after = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+      log_i("Map profile: zoom=%u source=%u frame=%lu ms setup=%lu ms acquire=%lu ms overlay_cleanup=%lu ms",
+            static_cast<unsigned int>(zoom), static_cast<unsigned int>(source_zoom), total_time, setup_time, acquire_time, overlay_time);
+      log_i("Map passes ms: landuse=%lu water=%lu waterway=%lu boundary=%lu railway=%lu road0=%lu road1=%lu road2=%lu road3=%lu building=%lu place=%lu road_labels=%lu numbers=%lu",
+            pass_times[0], pass_times[1], pass_times[2], pass_times[3], pass_times[4], pass_times[5], pass_times[6],
+            pass_times[7], pass_times[8], pass_times[9], pass_times[10], pass_times[11], pass_times[12]);
+      log_i("Map PSRAM bytes: free_before=%u largest_before=%u free_buffers=%u min_sample=%u free_after=%u largest_after=%u",
+            static_cast<unsigned int>(psram_before), static_cast<unsigned int>(psram_largest_before),
+            static_cast<unsigned int>(psram_buffers), static_cast<unsigned int>(psram_min_sample),
+            static_cast<unsigned int>(psram_after), static_cast<unsigned int>(psram_largest_after));
+      log_i("Map buffers: edges=%u roads=%u values=%u layers=%u road_bounds=%u",
+             static_cast<unsigned int>(edges_available), static_cast<unsigned int>(roads_available),
+             static_cast<unsigned int>(values_available), static_cast<unsigned int>(layers_available),
+             static_cast<unsigned int>(_road_bounds != nullptr));
+      log_i("Map terrain: mode=%s dx=%ld dy=%ld", reuse ? (dx || dy ? "strip" : "reuse") : "full",
+            static_cast<long>(dx), static_cast<long>(dy));
+    }
   }
 
   bool MapWidget::pointToScreen(const Point& point, int32_t& x, int32_t& y) const
@@ -655,6 +912,11 @@ namespace pixeler
 
   void MapWidget::drawClippedLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color)
   {
+    if (_drawing_terrain)
+    {
+      drawTerrainLine(x0, y0, x1, y1, color);
+      return;
+    }
     if (!_corner_radius)
     {
       _display.drawLine(x0, y0, x1, y1, color);
@@ -685,6 +947,53 @@ namespace pixeler
         y += step_y;
       }
     }
+  }
+
+  void MapWidget::drawTerrainLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color)
+  {
+    if ((x0 < _terrain_clip_left && x1 < _terrain_clip_left) ||
+        (x0 > _terrain_clip_right && x1 > _terrain_clip_right) ||
+        (y0 < _terrain_clip_top && y1 < _terrain_clip_top) ||
+        (y0 > _terrain_clip_bottom && y1 > _terrain_clip_bottom))
+      return;
+
+    int32_t x = x0, y = y0;
+    const int32_t dx = abs(static_cast<int32_t>(x1) - x0);
+    const int32_t dy = -abs(static_cast<int32_t>(y1) - y0);
+    const int32_t step_x = x0 < x1 ? 1 : -1;
+    const int32_t step_y = y0 < y1 ? 1 : -1;
+    int32_t error = dx + dy;
+    while (true)
+    {
+      if (x >= _terrain_clip_left && x <= _terrain_clip_right && y >= _terrain_clip_top && y <= _terrain_clip_bottom)
+        _terrain[static_cast<uint32_t>(y - getYPos()) * _width + x - getXPos()] = color;
+      if (x == x1 && y == y1)
+        break;
+
+      const int32_t twice_error = error * 2;
+      if (twice_error >= dy)
+      {
+        error += dy;
+        x += step_x;
+      }
+      if (twice_error <= dx)
+      {
+        error += dx;
+        y += step_y;
+      }
+    }
+  }
+
+  void MapWidget::fillTerrainSpan(int32_t x, int32_t y, int32_t width, uint16_t color)
+  {
+    if (!_drawing_terrain)
+    {
+      _display.fillRect(x, y, width, 1, color);
+      return;
+    }
+    uint16_t* pixels = _terrain + static_cast<uint32_t>(y - getYPos()) * _width + x - getXPos();
+    for (int32_t i = 0; i < width; ++i)
+      pixels[i] = color;
   }
 
   void MapWidget::renderTile(const MapGenerator::Tile& tile, uint8_t pass, float tile_x, float tile_y, float tile_size)
@@ -832,6 +1141,8 @@ namespace pixeler
     }
     else if (feature.type == 2)
     {
+      RoadBoundsCacheEntry* bounds = nullptr;
+      bool bounds_hit = false;
       uint16_t color = pass == 2 ? 0x65bd : pass == 3 ? 0x9c92 :
           pass == 4                                   ? 0x632c :
                                                         0xffff;
@@ -839,6 +1150,25 @@ namespace pixeler
       if (pass >= 5 && pass <= 8)
       {
         const uint32_t geometry_offset = static_cast<uint32_t>(feature.geometry.data - tile.data);
+        if (_road_bounds)
+        {
+          const uint32_t bounds_index = (geometry_offset * 2654435761u ^ tile.x * 2246822519u ^
+                                         tile.y * 3266489917u ^ tile.zoom) % ROAD_BOUNDS_CACHE_SIZE;
+          bounds = &_road_bounds[bounds_index];
+          bounds_hit = bounds->valid && bounds->geometry_offset == geometry_offset &&
+                       bounds->tile_x == tile.x && bounds->tile_y == tile.y && bounds->zoom == tile.zoom;
+          if (bounds_hit && _terrain_strip && _drawing_terrain && tile_size <= 4096.0f && layer.extent >= 256 &&
+              bounds->min_x >= -32768 && bounds->max_x <= 32768 &&
+              bounds->min_y >= -32768 && bounds->max_y <= 32768)
+          {
+            const float scale = tile_size / static_cast<float>(layer.extent);
+            if (tile_x + static_cast<float>(bounds->max_x) * scale < _terrain_clip_left - 4 ||
+                tile_x + static_cast<float>(bounds->min_x) * scale > _terrain_clip_right + 4 ||
+                tile_y + static_cast<float>(bounds->max_y) * scale < _terrain_clip_top - 4 ||
+                tile_y + static_cast<float>(bounds->min_y) * scale > _terrain_clip_bottom + 4)
+              return;
+          }
+        }
         const uint32_t cache_index = (geometry_offset * 2654435761u ^ tile.x * 2246822519u ^ tile.y * 3266489917u) % ROAD_CLASS_CACHE_SIZE;
         RoadClassCacheEntry* cache_entry = _road_classes ? &_road_classes[cache_index] : nullptr;
         RoadClass road_class = RoadClass::OTHER;
@@ -898,16 +1228,26 @@ namespace pixeler
         }
         if (pass != road_pass)
           return;
+
+        if (bounds && !bounds_hit)
+        {
+          bounds->valid = false;
+          bounds->geometry_offset = geometry_offset;
+          bounds->tile_x = static_cast<uint16_t>(tile.x);
+          bounds->tile_y = static_cast<uint16_t>(tile.y);
+          bounds->zoom = tile.zoom;
+        }
       }
-      renderLine(layer, feature, tile_x, tile_y, tile_size, color, thickness);
+      renderLine(layer, feature, tile_x, tile_y, tile_size, color, thickness, bounds_hit ? nullptr : bounds);
     }
   }
 
-  void MapWidget::renderLine(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, uint16_t color, uint8_t thickness)
+  void MapWidget::renderLine(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, uint16_t color, uint8_t thickness, RoadBoundsCacheEntry* bounds)
   {
     MapVectorTile::Geometry geometry(feature.geometry);
     MapVectorTile::Geometry::Command command;
     int32_t x = 0, y = 0;
+    int32_t min_x = INT32_MAX, min_y = INT32_MAX, max_x = INT32_MIN, max_y = INT32_MIN;
     float previous_x = 0.0f, previous_y = 0.0f;
     bool has_previous = false;
     const float scale = tile_size / static_cast<float>(layer.extent);
@@ -926,6 +1266,17 @@ namespace pixeler
       {
         delay(1);
         last_yield = millis();
+      }
+      if (bounds && command != MapVectorTile::Geometry::Command::CLOSE_PATH)
+      {
+        if (x < min_x)
+          min_x = x;
+        if (x > max_x)
+          max_x = x;
+        if (y < min_y)
+          min_y = y;
+        if (y > max_y)
+          max_y = y;
       }
       const float current_x = tile_x + static_cast<float>(x) * scale;
       const float current_y = tile_y + static_cast<float>(y) * scale;
@@ -984,15 +1335,23 @@ namespace pixeler
     }
     if (status == MapVectorTile::Status::INVALID)
       _last_result = MapGenerator::Result::INVALID_ARCHIVE;
+    else if (bounds && min_x <= max_x && min_y <= max_y)
+    {
+      bounds->min_x = min_x;
+      bounds->min_y = min_y;
+      bounds->max_x = max_x;
+      bounds->max_y = max_y;
+      bounds->valid = true;
+    }
   }
 
   void MapWidget::renderPolygon(const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, float tile_x, float tile_y, float tile_size, uint16_t color)
   {
     const float scale = tile_size / static_cast<float>(layer.extent);
-    const int32_t left = static_cast<int32_t>(fmaxf(getXPos(), ceilf(tile_x - 0.5f)));
-    const int32_t top = static_cast<int32_t>(fmaxf(getYPos(), ceilf(tile_y - 0.5f)));
-    const int32_t right = static_cast<int32_t>(fminf(getXPos() + _width - 1, ceilf(tile_x + tile_size - 0.5f) - 1.0f));
-    const int32_t bottom = static_cast<int32_t>(fminf(getYPos() + _height - 1, ceilf(tile_y + tile_size - 0.5f) - 1.0f));
+    const int32_t left = static_cast<int32_t>(fmaxf(_drawing_terrain ? _terrain_clip_left : getXPos(), ceilf(tile_x - 0.5f)));
+    const int32_t top = static_cast<int32_t>(fmaxf(_drawing_terrain ? _terrain_clip_top : getYPos(), ceilf(tile_y - 0.5f)));
+    const int32_t right = static_cast<int32_t>(fminf(_drawing_terrain ? _terrain_clip_right : getXPos() + _width - 1, ceilf(tile_x + tile_size - 0.5f) - 1.0f));
+    const int32_t bottom = static_cast<int32_t>(fminf(_drawing_terrain ? _terrain_clip_bottom : getYPos() + _height - 1, ceilf(tile_y + tile_size - 0.5f) - 1.0f));
     if (left > right || top > bottom)
       return;
     MapVectorTile::Geometry bounds_geometry(feature.geometry);
@@ -1114,7 +1473,7 @@ namespace pixeler
           const int32_t x0 = static_cast<int32_t>(ceilf(clipped_left));
           const int32_t x1 = static_cast<int32_t>(ceilf(clipped_right));
           if (x1 > x0)
-            _display.fillRect(x0, row, x1 - x0, 1, color);
+            fillTerrainSpan(x0, row, x1 - x0, color);
         }
         if (millis() - last_yield >= YIELD_INTERVAL)
         {
@@ -1188,7 +1547,7 @@ namespace pixeler
         const int32_t x0 = static_cast<int32_t>(ceilf(clipped_left));
         const int32_t x1 = static_cast<int32_t>(ceilf(clipped_right));
         if (x1 > x0)
-          _display.fillRect(x0, row, x1 - x0, 1, color);
+          fillTerrainSpan(x0, row, x1 - x0, color);
       }
       if (millis() - last_yield >= YIELD_INTERVAL)
       {
