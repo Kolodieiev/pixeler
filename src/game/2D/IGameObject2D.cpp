@@ -126,6 +126,15 @@ namespace pixeler
     return static_cast<uint16_t>(sqrtf(static_cast<float>(dx * dx + dy * dy)));
   }
 
+  bool IGameObject2D::isWithinDistance(uint16_t x, uint16_t y, uint16_t distance) const
+  {
+    const float dx = static_cast<float>(static_cast<int32_t>(_x_global) + _geometry->x_pivot - x);
+    const float dy = static_cast<float>(static_cast<int32_t>(_y_global) + _geometry->y_pivot - y);
+    const float max_distance = distance;
+
+    return dx * dx + dy * dy <= max_distance * max_distance;
+  }
+
   void IGameObject2D::stepToPoint(uint16_t x_to, uint16_t y_to, uint16_t step_w)
   {
     if (step_w == 0 || (_x_global == x_to && _y_global == y_to))
@@ -154,32 +163,19 @@ namespace pixeler
       return;
     }
 
-    if (abs_dx >= abs_dy)
+    const float dx_f = static_cast<float>(dx);
+    const float dy_f = static_cast<float>(dy);
+    const float distance = sqrtf(dx_f * dx_f + dy_f * dy_f);
+    if (distance <= step_w)
     {
-      if (abs_dx <= step_w)
-      {
-        _x_global = x_to;
-        _y_global = y_to;
-      }
-      else
-      {
-        _x_global += (dx > 0) ? step_w : -static_cast<int32_t>(step_w);
-        _y_global += (static_cast<int32_t>(step_w) * dy) / abs_dx;
-      }
+      _x_global = x_to;
+      _y_global = y_to;
+      return;
     }
-    else
-    {
-      if (abs_dy <= step_w)
-      {
-        _y_global = y_to;
-        _x_global = x_to;
-      }
-      else
-      {
-        _y_global += (dy > 0) ? step_w : -static_cast<int32_t>(step_w);
-        _x_global += (static_cast<int32_t>(step_w) * dx) / abs_dy;
-      }
-    }
+
+    const float scale = step_w / distance;
+    _x_global += static_cast<int32_t>(roundf(dx_f * scale));
+    _y_global += static_cast<int32_t>(roundf(dy_f * scale));
   }
 
   void IGameObject2D::setAnimationVariant(uint8_t anim_variant_ID)
@@ -277,27 +273,46 @@ namespace pixeler
 
   bool IGameObject2D::hasIntersectWithRect(uint16_t x_start, uint16_t y_start, uint16_t rect_width, uint16_t rect_height, bool rigid_only) const
   {
+    if (rect_width == 0 || rect_height == 0)
+      return false;
+
     if (rigid_only)
     {
       if (!_physics.is_rigid)
         return false;
 
-      if (_x_global + _geometry->rigid_offsets.left > x_start + rect_width ||
+      if (_x_global + _geometry->rigid_offsets.left >= x_start + rect_width ||
           x_start > _x_global + _geometry->width - _geometry->rigid_offsets.right - 1 ||
-          _y_global + _geometry->rigid_offsets.top > y_start + rect_height ||
+          _y_global + _geometry->rigid_offsets.top >= y_start + rect_height ||
           y_start > _y_global + _geometry->height - _geometry->rigid_offsets.bottom - 1)
         return false;
     }
     else
     {
-      if (_x_global > x_start + rect_width ||
+      if (_x_global >= x_start + rect_width ||
           x_start > _x_global + _geometry->width - 1 ||
-          _y_global > y_start + rect_height ||
+          _y_global >= y_start + rect_height ||
           y_start > _y_global + _geometry->height - 1)
         return false;
     }
 
     return true;
+  }
+
+  bool IGameObject2D::hasIntersectWithObject(const IGameObject2D& other, bool rigid_only) const
+  {
+    if (!rigid_only)
+      return hasIntersectWithRect(other._x_global, other._y_global, other._geometry->width, other._geometry->height);
+
+    if (!other._physics.is_rigid)
+      return false;
+
+    const RigidOffsets& offsets = other._geometry->rigid_offsets;
+    return hasIntersectWithRect(other._x_global + offsets.left,
+                                other._y_global + offsets.top,
+                                other._geometry->width - offsets.left - offsets.right,
+                                other._geometry->height - offsets.top - offsets.bottom,
+                                true);
   }
 
 }  // namespace pixeler

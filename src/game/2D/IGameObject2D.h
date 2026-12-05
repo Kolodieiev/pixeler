@@ -128,6 +128,7 @@ namespace pixeler
 
     /**
      * @brief Перевіряє чи пересікається об'єкт з заданим прямокутником.
+     * Прямокутник з нульовою шириною або висотою порожній.
      *
      * @param x_start Координата верхнього лівого кута прямокутника.
      * @param y_start Координата верхнього лівого кута прямокутника.
@@ -138,6 +139,15 @@ namespace pixeler
      * @return false - Інакше.
      */
     bool hasIntersectWithRect(uint16_t x_start, uint16_t y_start, uint16_t rect_width, uint16_t rect_height, bool rigid_only = false) const;
+
+    /**
+     * @brief Перевіряє перетин зі спрайтом або жорстким тілом іншого об'єкта.
+     *
+     * @param other Інший об'єкт.
+     * @param rigid_only Якщо true, перевіряються жорсткі тіла обох об'єктів.
+     * @return true - Якщо об'єкти пересікаються. false - Інакше.
+     */
+    bool hasIntersectWithObject(const IGameObject2D& other, bool rigid_only = false) const;
 
     /**
      * @brief Розраховує кут від pivot об'єкта, до вказаної точки.
@@ -158,11 +168,21 @@ namespace pixeler
     uint16_t calcDistToPoint(uint16_t x, uint16_t y) const;
 
     /**
+     * @brief Перевіряє відстань від pivot об'єкта до точки без обчислення квадратного кореня.
+     *
+     * @param x Координата точки.
+     * @param y Координата точки.
+     * @param distance Максимальна відстань.
+     * @return true - Якщо точка знаходиться в межах відстані. false - Інакше.
+     */
+    bool isWithinDistance(uint16_t x, uint16_t y, uint16_t distance) const;
+
+    /**
      * @brief Переміщує об'єкт на вказану кількість пікселів в сторону указаної точки.
      *
      * @param x_to Координата точки.
      * @param y_to Координата точки.
-     * @param step_w Розмір кроку в пікселях.
+     * @param step_w Довжина кроку в пікселях. Результат округлюється до цілих координат.
      */
     void stepToPoint(uint16_t x_to, uint16_t y_to, uint16_t step_w);
 
