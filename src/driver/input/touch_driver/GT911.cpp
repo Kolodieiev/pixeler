@@ -3,6 +3,7 @@
 #ifdef GT911_DRIVER
 
 static constexpr uint8_t GT911_ADDR1 = 0x5D;
+static constexpr uint8_t GT911_ADDR2 = 0x14;
 static constexpr uint16_t GT911_CONFIG_SIZE = 0xB9;
 
 // Основні регістри GT911
@@ -58,7 +59,9 @@ namespace pixeler
 
     resetChip();
 
-    if (_i2c.hasConnect(_chip_addr))
+    const bool primary_responds = _i2c.hasConnect(_chip_addr);
+    log_i("GT911 startup: I2C 0x%02X %s", static_cast<unsigned>(_chip_addr), primary_responds ? "ACK" : "NACK");
+    if (primary_responds)
     {
       uint8_t conf_buf[GT911_CONFIG_SIZE]{0};
       if (_i2c.readRegister16(_chip_addr, GT911_CONFIG_START, conf_buf, GT911_CONFIG_SIZE))
@@ -67,6 +70,13 @@ namespace pixeler
         log_e("Successful");
         return true;
       }
+
+      log_e("GT911: не вдалося прочитати конфігурацію за адресою 0x%02X", static_cast<unsigned>(_chip_addr));
+    }
+    else
+    {
+      const bool alternate_responds = _i2c.hasConnect(GT911_ADDR2);
+      log_i("GT911 startup: I2C 0x%02X %s; адресу пристрою не перевірено", static_cast<unsigned>(GT911_ADDR2), alternate_responds ? "ACK" : "NACK");
     }
 
     log_e("Fail");
