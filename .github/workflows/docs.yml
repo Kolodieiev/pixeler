@@ -34,6 +34,9 @@ jobs:
         run: |
           sphinx-build -b html docs/source docs/build/html
 
+      - name: Add Google verification file
+        run: cp docs/source/google808fdec896fba133.html docs/build/html/
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
