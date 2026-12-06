@@ -187,9 +187,6 @@ Mp3Context::Mp3Context()
     return;
   }
 
-  uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_SPK_PWR};
-  _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
-
   _audio.begin();
   _audio.setVolumeSteps(30);
 
@@ -200,8 +197,6 @@ Mp3Context::Mp3Context()
 
 Mp3Context::~Mp3Context()
 {
-  uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_SPK_PWR};
-  _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
 
 }
 

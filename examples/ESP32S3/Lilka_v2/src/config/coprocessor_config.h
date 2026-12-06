@@ -11,7 +11,7 @@
 #pragma once
 #include <stdint.h>
 
-#define HAS_COPROCESSOR  // Розкоментуй, якщо на платі використовуюється МК для розширення функціоналу.
+// #define HAS_COPROCESSOR  // Розкоментуй, якщо на платі використовуюється МК для розширення функціоналу.
 
 #ifdef HAS_COPROCESSOR
 
