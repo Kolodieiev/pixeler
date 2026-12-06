@@ -17,17 +17,17 @@
 
 #ifdef SD_TYPE_SPI
 
-#define SDSPI_BUS VSPI  // Номер шини SPI
-#define SDSPI_PIN_CS 5  // Бібліотека карти пам'яті вимагає реальний пін, навіть у випадку, якщо CS приєдано до землі.
-#define SDSPI_PIN_MOSI 23
-#define SDSPI_PIN_SCLK 18
-#define SDSPI_PIN_MISO 19
-#define SDSPI_FREQUENCY 80000000  // Частота шини SPI.
+#define SDSPI_BUS HSPI   // Номер шини SPI
+#define SDSPI_PIN_CS 13  // Бібліотека карти пам'яті вимагає реальний пін, навіть у випадку, якщо CS приєдано до землі.
+#define SDSPI_PIN_MOSI 15
+#define SDSPI_PIN_SCLK 14
+#define SDSPI_PIN_MISO 2
+#define SDSPI_FREQUENCY 10000000  // Частота шини SPI.
 
 #else  // ifdef SD_TYPE_MMC
 
-#define SDMMC_FREQ (40000)              // або 20000, якщо з 40к працює нестабільно
-#define SDMMC_SLOT (SDMMC_HOST_SLOT_0)  // або SDMMC_HOST_SLOT_1 якщо P4 і потрібно налаштувати через матрицю
+#define SDMMC_FREQ (20000)  // або 20000, якщо з 40к працює нестабільно
+#define SDMMC_SLOT (SDMMC_HOST_SLOT_1)
 
 // На P4 для SDMMC_HOST_SLOT_0 всі піни можна встановити в GPIO_NUM_NC
 // Їх значення будуть взяті по замовченню для цього слота
@@ -36,11 +36,11 @@
 #define SDMMC_PIN_CMD 15
 #define SDMMC_PIN_D0 2
 
-#define SDMMC_PIN_D1 4   // GPIO_NUM_NC, якщо шина 1-бітна
-#define SDMMC_PIN_D2 12  // GPIO_NUM_NC, якщо шина 1-бітна
-#define SDMMC_PIN_D3 13  // GPIO_NUM_NC, якщо шина 1-бітна
+#define SDMMC_PIN_D1 GPIO_NUM_NC  // GPIO_NUM_NC, якщо шина 1-бітна
+#define SDMMC_PIN_D2 GPIO_NUM_NC  // GPIO_NUM_NC, якщо шина 1-бітна
+#define SDMMC_PIN_D3 GPIO_NUM_NC  // GPIO_NUM_NC, якщо шина 1-бітна
 
-// #define SDMMC_MODE_1_BIT  // Тримай закоментованим, якщо шина 4-бітна
+#define SDMMC_MODE_1_BIT  // Тримай закоментованим, якщо шина 4-бітна
 
 #define SDMMC_POWER_CHANNEL (GPIO_NUM_NC)  // BOARD_SDMMC_POWER_CHANNEL для P4. GPIO_NUM_NC, якщо живлення зовнішнє.
 
