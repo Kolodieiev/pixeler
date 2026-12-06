@@ -198,6 +198,7 @@ void FilesContext::showFilesTmpl()
   _files_list->setHeight(UI_HEIGHT - PADDING_BOTT);
   _files_list->setItemHeight((_files_list->getHeight() - 2) / MENU_ITEMS_NUM);
   _files_list->setWidth(UI_WIDTH - SCROLLBAR_WIDTH);
+  _files_list->setTouchable(true);
 
   _files_list->setOnNextItemsLoadHandler(onNextItemsLoad, this);
   _files_list->setOnPrevItemsLoadHandler(onPrevItemsLoad, this);
@@ -246,6 +247,7 @@ void FilesContext::showContextMenu()
   _files_list->disable();
 
   _context_menu = new FixedMenu(ID_CNTXT_MENU);
+  _context_menu->setTouchable(true);
   _context_menu->setTouchSupport(true);
   getLayout()->addWidget(_context_menu);
   _context_menu->setItemHeight(25);
