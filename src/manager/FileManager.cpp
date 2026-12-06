@@ -1152,21 +1152,25 @@ namespace pixeler
 #else  // #ifdef SD_TYPE_MMC
     sdmmc_slot_config_t slot_config = SDMMC_SLOT_CONFIG_DEFAULT();
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.max_freq_khz = SDMMC_FREQ;
 
 #ifdef SDMMC_MODE_1_BIT
-    host.flags = SDMMC_HOST_FLAG_1BIT;
+    host.flags = SDMMC_HOST_FLAG_1BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
     slot_config.width = 1;
 #else
-    host.flags = SDMMC_HOST_FLAG_4BIT;
+    host.flags = SDMMC_HOST_FLAG_4BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
     slot_config.width = 4;
 #endif  //  #ifdef SDMMC_MODE_1_BIT
 
 #ifndef SDMMC_SLOT
 #error "Не вказано слот SDMMC"
-#elif SDMMC_SLOT != SDMMC_HOST_SLOT_0 && defined(CONFIG_IDF_TARGET_ESP32S3)
-#error "Чіп підтримує SDMMC тільки на 0-вому слоті"
-#elif defined(CONFIG_IDF_TARGET_ESP32S3) || (SDMMC_SLOT != SDMMC_HOST_SLOT_0 && defined(CONFIG_IDF_TARGET_ESP32P4))  // S3 на 0-вому слоті або P4 на 1-му
-    host.slot = SDMMC_HOST_SLOT_1;
+#elif SDMMC_SLOT != SDMMC_HOST_SLOT_0 && SDMMC_SLOT != SDMMC_HOST_SLOT_1
+#error "Некоректний слот SDMMC"
+#endif
+
+    host.slot = SDMMC_SLOT;
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || (SDMMC_SLOT == SDMMC_HOST_SLOT_1 && defined(CONFIG_IDF_TARGET_ESP32P4))
     slot_config.clk = static_cast<gpio_num_t>(SDMMC_PIN_CLK);
     slot_config.cmd = static_cast<gpio_num_t>(SDMMC_PIN_CMD);
     slot_config.d0 = static_cast<gpio_num_t>(SDMMC_PIN_D0);
@@ -1183,8 +1187,7 @@ namespace pixeler
 
 #endif  //  #ifndef SDMMC_MODE_1_BIT
 
-#else  // P4 на 0-вому або ESP32 на 1-му слоті
-    host.slot = SDMMC_HOST_SLOT_0;
+#else  // P4 на 0-вому або ESP32 з фіксованими пінами слота
     slot_config.clk = GPIO_NUM_0;
     slot_config.cmd = GPIO_NUM_0;
     slot_config.d0 = GPIO_NUM_0;
@@ -1192,7 +1195,7 @@ namespace pixeler
     slot_config.d2 = GPIO_NUM_0;
     slot_config.d3 = GPIO_NUM_0;
 
-#endif  // #ifndef SDMMC_SLOT
+#endif
 
     slot_config.d4 = GPIO_NUM_0;
     slot_config.d5 = GPIO_NUM_0;
@@ -1233,14 +1236,9 @@ namespace pixeler
       {
         log_e("Помилка монтування файлової системи. Відформатуйте карту пам'яті в FAT32.");
       }
-      else if (mount_ret == ESP_ERR_INVALID_STATE)
-      {
-        log_i("SD Вже примонтовано");
-        return true;
-      }
       else
       {
-        log_e("Помилка ініціалізації. Карта пам'яті відсутня або пошкоджена.");
+        log_e("Помилка ініціалізації SD: %s", esp_err_to_name(mount_ret));
       }
       _card = nullptr;
       return false;
