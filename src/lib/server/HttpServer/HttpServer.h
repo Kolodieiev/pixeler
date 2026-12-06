@@ -1,5 +1,5 @@
 /*
-  FServer.h - Dead simple web-server.
+  HttpServer.h - Dead simple web-server.
   Supports only one simultaneous client, knows how to handle GET and POST.
 
   Copyright (c) 2014 Ivan Grokhotkov. All rights reserved.
@@ -34,12 +34,12 @@
 
 namespace pixeler
 {
-  class FServer
+  class HttpServer
   {
   public:
-    FServer(IPAddress addr, int port = 80);
-    FServer(int port = 80);
-    virtual ~FServer();
+    HttpServer(IPAddress addr, int port = 80);
+    HttpServer(int port = 80);
+    virtual ~HttpServer();
 
     virtual void begin();
     virtual void begin(uint16_t port);
@@ -53,7 +53,7 @@ namespace pixeler
     void chunkResponseEnd();
 
     typedef std::function<void(void)> THandlerFunction;
-    typedef std::function<bool(FServer& server)> FilterFunction;
+    typedef std::function<bool(HttpServer& server)> FilterFunction;
     ReqHandler& on(const Uri& uri, THandlerFunction fn);
     ReqHandler& on(const Uri& uri, HTTPMethod method, THandlerFunction fn);
     ReqHandler& on(const Uri& uri, HTTPMethod method, THandlerFunction fn, THandlerFunction ufn);  // ufn handles file uploads

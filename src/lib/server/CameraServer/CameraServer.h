@@ -4,7 +4,7 @@
 
 #include <functional>
 
-#include "../../server/FServer/FServer.h"
+#include "../HttpServer/HttpServer.h"
 
 namespace pixeler
 {
@@ -140,7 +140,7 @@ namespace pixeler
      */
     void sendFrame();
 
-    FServer _server;
+    HttpServer _server;
     const String _NAME;
     ControlCallback _controls[static_cast<uint8_t>(CameraControl::COUNT)];
     ResolutionCallback _resolution_callback;

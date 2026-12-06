@@ -22,7 +22,7 @@
 #include <Arduino.h>
 #include <esp32-hal-log.h>
 
-#include "./FServer.h"
+#include "./HttpServer.h"
 #include "./mimetable.h"
 #include "NetworkClient.h"
 #include "NetworkServer.h"
@@ -85,7 +85,7 @@ static char* readBytesWithTimeout(NetworkClient& client, size_t maxLength, size_
 
 namespace pixeler
 {
-  bool FServer::_parseRequest(NetworkClient& client)
+  bool HttpServer::_parseRequest(NetworkClient& client)
   {
     // Read the first line of HTTP request
     String req = client.readStringUntil('\r');
@@ -330,7 +330,7 @@ namespace pixeler
     return true;
   }
 
-  bool FServer::_collectHeader(const char* headerName, const char* headerValue)
+  bool HttpServer::_collectHeader(const char* headerName, const char* headerValue)
   {
     RequestArgument* last = nullptr;
     for (RequestArgument* header = _currentHeaders; header; header = header->next)
@@ -362,7 +362,7 @@ namespace pixeler
     return false;
   }
 
-  void FServer::_parseArguments(const String& data)
+  void HttpServer::_parseArguments(const String& data)
   {
     log_v("args: %s", data.c_str());
     if (_currentArgs)
@@ -423,7 +423,7 @@ namespace pixeler
     log_v("args count: %d", _currentArgCount);
   }
 
-  void FServer::_uploadWriteByte(uint8_t b)
+  void HttpServer::_uploadWriteByte(uint8_t b)
   {
     if (_currentUpload->currentSize == HTTP_UPLOAD_BUFLEN)
     {
@@ -437,7 +437,7 @@ namespace pixeler
     _currentUpload->buf[_currentUpload->currentSize++] = b;
   }
 
-  int FServer::_uploadReadByte(NetworkClient& client)
+  int HttpServer::_uploadReadByte(NetworkClient& client)
   {
     int res = client.read();
 
@@ -488,7 +488,7 @@ namespace pixeler
     return res;
   }
 
-  bool FServer::_parseForm(NetworkClient& client, const String& boundary, uint32_t len)
+  bool HttpServer::_parseForm(NetworkClient& client, const String& boundary, uint32_t len)
   {
     (void)len;
     log_v("Parse Form: Boundary: %s Length: %u", boundary.c_str(), len);
@@ -712,7 +712,7 @@ namespace pixeler
     return false;
   }
 
-  String FServer::urlDecode(const String& text)
+  String HttpServer::urlDecode(const String& text)
   {
     String decoded;
     char temp[] = "0x00";
@@ -745,7 +745,7 @@ namespace pixeler
     return decoded;
   }
 
-  bool FServer::_parseFormUploadAborted()
+  bool HttpServer::_parseFormUploadAborted()
   {
     _currentUpload->status = UPLOAD_FILE_ABORTED;
     if (_currentHandler && _currentHandler->canUpload(*this, _currentUri))

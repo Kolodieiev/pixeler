@@ -1,7 +1,7 @@
 #pragma once
 
 #include "context/IContext.h"
-#include "lib/server/FileServer.h"
+#include "lib/server/FileServer/FileServer.h"
 #include "manager/FileManager.h"
 //
 #include "lib/lua/context/LuaContext.h"

@@ -3,7 +3,7 @@
 #include "context/IContext.h"
 #include "lib/camera/ov5647/Ov5647.h"
 #include "lib/camera/sc2336/Sc2336.h"
-#include "lib/camera/server/CameraServer.h"
+#include "lib/server/CameraServer/CameraServer.h"
 #include "lib/jpeg/JPEGENC/JPEGENC.h"
 
 class ContextCamera : public pixeler::IContext

@@ -13,7 +13,7 @@
 #include <atomic>
 #include <vector>
 
-#include "./FServer/FServer.h"
+#include "../HttpServer/HttpServer.h"
 #include "manager/FileManager.h"
 #include "manager/file/FileStream.h"
 
@@ -123,7 +123,7 @@ namespace pixeler
 
     FILE* _in_file{nullptr};
     FileStream* _out_file_stream{nullptr};
-    FServer* _server{nullptr};
+    HttpServer* _server{nullptr};
     SemaphoreHandle_t _stream_mutex{nullptr};
 
     unsigned long _last_delay_ts{0u};

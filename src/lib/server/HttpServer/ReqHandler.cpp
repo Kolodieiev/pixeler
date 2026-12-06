@@ -6,7 +6,7 @@
 
 namespace pixeler
 {
-  bool ReqHandler::process(FServer& server, HTTPMethod requestMethod, String requestUri)
+  bool ReqHandler::process(HttpServer& server, HTTPMethod requestMethod, String requestUri)
   {
     return handle(server, requestMethod, requestUri);
   }

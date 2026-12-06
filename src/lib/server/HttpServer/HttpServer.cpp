@@ -1,5 +1,5 @@
 /*
-  FServer.cpp - Dead simple web-server.
+  HttpServer.cpp - Dead simple web-server.
   Supports only one simultaneous client, knows how to handle GET and POST.
 
   Copyright (c) 2014 Ivan Grokhotkov. All rights reserved.
@@ -20,7 +20,7 @@
   Modified 8 May 2015 by Hristo Gochkov (proper post and file upload handling)
 */
 
-#include "./FServer.h"
+#include "./HttpServer.h"
 
 #include <Arduino.h>
 #include <esp32-hal-log.h>
@@ -45,17 +45,17 @@ static const char ETAG_HEADER[] = "If-None-Match";
 
 namespace pixeler
 {
-  FServer::FServer(IPAddress addr, int port) : _server(addr, port)
+  HttpServer::HttpServer(IPAddress addr, int port) : _server(addr, port)
   {
-    log_i("FServer::FServer(addr=%s, port=%d)", addr.toString().c_str(), port);
+    log_i("HttpServer::HttpServer(addr=%s, port=%d)", addr.toString().c_str(), port);
   }
 
-  FServer::FServer(int port) : _server(port)
+  HttpServer::HttpServer(int port) : _server(port)
   {
-    log_i("FServer::FServer(port=%d)", port);
+    log_i("HttpServer::HttpServer(port=%d)", port);
   }
 
-  FServer::~FServer()
+  HttpServer::~HttpServer()
   {
     _server.close();
 
@@ -72,21 +72,21 @@ namespace pixeler
     _firstHandler = nullptr;
   }
 
-  void FServer::begin()
+  void HttpServer::begin()
   {
     close();
     _server.begin();
     _server.setNoDelay(true);
   }
 
-  void FServer::begin(uint16_t port)
+  void HttpServer::begin(uint16_t port)
   {
     close();
     _server.begin(port);
     _server.setNoDelay(true);
   }
 
-  String FServer::_extractParam(String& authReq, const String& param, const char delimit)
+  String HttpServer::_extractParam(String& authReq, const String& param, const char delimit)
   {
     int _begin = authReq.indexOf(param);
     if (_begin == -1)
@@ -105,7 +105,7 @@ namespace pixeler
     return md5.toString();
   }
 
-  String FServer::_getRandomHexString()
+  String HttpServer::_getRandomHexString()
   {
     char buffer[33];  // buffer to hold 32 Hex Digit + /0
     int i;
@@ -116,39 +116,39 @@ namespace pixeler
     return String(buffer);
   }
 
-  ReqHandler& FServer::on(const Uri& uri, FServer::THandlerFunction handler)
+  ReqHandler& HttpServer::on(const Uri& uri, HttpServer::THandlerFunction handler)
   {
     return on(uri, HTTP_ANY, handler);
   }
 
-  ReqHandler& FServer::on(const Uri& uri, HTTPMethod method, FServer::THandlerFunction fn)
+  ReqHandler& HttpServer::on(const Uri& uri, HTTPMethod method, HttpServer::THandlerFunction fn)
   {
     return on(uri, method, fn, _fileUploadHandler);
   }
 
-  ReqHandler& FServer::on(const Uri& uri, HTTPMethod method, FServer::THandlerFunction fn, FServer::THandlerFunction ufn)
+  ReqHandler& HttpServer::on(const Uri& uri, HTTPMethod method, HttpServer::THandlerFunction fn, HttpServer::THandlerFunction ufn)
   {
     FuncReqHandler* handler = new FuncReqHandler(fn, ufn, uri, method);
     _addReqHandler(handler);
     return *handler;
   }
 
-  bool FServer::removeRoute(const char* uri)
+  bool HttpServer::removeRoute(const char* uri)
   {
     return removeRoute(String(uri), HTTP_ANY);
   }
 
-  bool FServer::removeRoute(const char* uri, HTTPMethod method)
+  bool HttpServer::removeRoute(const char* uri, HTTPMethod method)
   {
     return removeRoute(String(uri), method);
   }
 
-  bool FServer::removeRoute(const String& uri)
+  bool HttpServer::removeRoute(const String& uri)
   {
     return removeRoute(uri, HTTP_ANY);
   }
 
-  bool FServer::removeRoute(const String& uri, HTTPMethod method)
+  bool HttpServer::removeRoute(const String& uri, HTTPMethod method)
   {
     bool anyHandlerRemoved = false;
     ReqHandler* handler = _firstHandler;
@@ -180,17 +180,17 @@ namespace pixeler
     return anyHandlerRemoved;
   }
 
-  void FServer::addHandler(ReqHandler* handler)
+  void HttpServer::addHandler(ReqHandler* handler)
   {
     _addReqHandler(handler);
   }
 
-  bool FServer::removeHandler(ReqHandler* handler)
+  bool HttpServer::removeHandler(ReqHandler* handler)
   {
     return _removeReqHandler(handler);
   }
 
-  void FServer::_addReqHandler(ReqHandler* handler)
+  void HttpServer::_addReqHandler(ReqHandler* handler)
   {
     if (!_lastHandler)
     {
@@ -204,7 +204,7 @@ namespace pixeler
     }
   }
 
-  bool FServer::_removeReqHandler(ReqHandler* handler)
+  bool HttpServer::_removeReqHandler(ReqHandler* handler)
   {
     ReqHandler* current = _firstHandler;
     ReqHandler* previous = nullptr;
@@ -237,7 +237,7 @@ namespace pixeler
     return false;
   }
 
-  void FServer::handleClient()
+  void HttpServer::handleClient()
   {
     if (_currentStatus == HC_NONE)
     {
@@ -313,7 +313,7 @@ namespace pixeler
     }
   }
 
-  void FServer::close()
+  void HttpServer::close()
   {
     _server.close();
     _currentStatus = HC_NONE;
@@ -323,12 +323,12 @@ namespace pixeler
     }
   }
 
-  void FServer::stop()
+  void HttpServer::stop()
   {
     close();
   }
 
-  void FServer::sendHeader(const String& name, const String& value, bool first)
+  void HttpServer::sendHeader(const String& name, const String& value, bool first)
   {
     if (name.indexOf('\r') != -1 || name.indexOf('\n') != -1)
     {
@@ -364,27 +364,27 @@ namespace pixeler
     _responseHeaderCount++;
   }
 
-  void FServer::setContentLength(const size_t contentLength)
+  void HttpServer::setContentLength(const size_t contentLength)
   {
     _contentLength = contentLength;
   }
 
-  void FServer::enableDelay(bool value)
+  void HttpServer::enableDelay(bool value)
   {
     _nullDelay = value;
   }
 
-  void FServer::enableCORS(bool value)
+  void HttpServer::enableCORS(bool value)
   {
     _corsEnabled = value;
   }
 
-  void FServer::enableCrossOrigin(bool value)
+  void HttpServer::enableCrossOrigin(bool value)
   {
     enableCORS(value);
   }
 
-  void FServer::chunkResponseBegin(const char* contentType)
+  void HttpServer::chunkResponseBegin(const char* contentType)
   {
     if (_chunkedResponseActive)
     {
@@ -411,7 +411,7 @@ namespace pixeler
     _chunkedClient = _currentClient;
   }
 
-  void FServer::chunkWrite(const char* data, size_t length)
+  void HttpServer::chunkWrite(const char* data, size_t length)
   {
     if (!_chunkedResponseActive)
     {
@@ -444,7 +444,7 @@ namespace pixeler
     }
   }
 
-  void FServer::chunkResponseEnd()
+  void HttpServer::chunkResponseEnd()
   {
     if (!_chunkedResponseActive)
     {
@@ -465,7 +465,7 @@ namespace pixeler
     _clearResponseHeaders();
   }
 
-  void FServer::_prepareHeader(String& response, int code, const char* content_type, size_t contentLength)
+  void HttpServer::_prepareHeader(String& response, int code, const char* content_type, size_t contentLength)
   {
     _responseCode = code;
 
@@ -517,7 +517,7 @@ namespace pixeler
     response.concat(F("\r\n"));
   }
 
-  void FServer::send(int code, const char* content_type, const String& content)
+  void HttpServer::send(int code, const char* content_type, const String& content)
   {
     String header;
     // Can we assume the following?
@@ -531,17 +531,17 @@ namespace pixeler
     }
   }
 
-  void FServer::send(int code, char* content_type, const String& content)
+  void HttpServer::send(int code, char* content_type, const String& content)
   {
     send(code, (const char*)content_type, content);
   }
 
-  void FServer::send(int code, const String& content_type, const String& content)
+  void HttpServer::send(int code, const String& content_type, const String& content)
   {
     send(code, (const char*)content_type.c_str(), content);
   }
 
-  void FServer::send(int code, const char* content_type, const char* content)
+  void HttpServer::send(int code, const char* content_type, const char* content)
   {
     const String passStr = (String)content;
     if (strlen(content) != passStr.length())
@@ -551,7 +551,7 @@ namespace pixeler
     send(code, content_type, passStr);
   }
 
-  void FServer::send_P(int code, PGM_P content_type, PGM_P content)
+  void HttpServer::send_P(int code, PGM_P content_type, PGM_P content)
   {
     size_t contentLength = 0;
 
@@ -568,7 +568,7 @@ namespace pixeler
     sendContent_P(content);
   }
 
-  void FServer::send_P(int code, PGM_P content_type, PGM_P content, size_t contentLength)
+  void HttpServer::send_P(int code, PGM_P content_type, PGM_P content, size_t contentLength)
   {
     String header;
     char type[64];
@@ -578,12 +578,12 @@ namespace pixeler
     sendContent_P(content, contentLength);
   }
 
-  void FServer::sendContent(const String& content)
+  void HttpServer::sendContent(const String& content)
   {
     sendContent(content.c_str(), content.length());
   }
 
-  void FServer::sendContent(const char* content, size_t contentLength)
+  void HttpServer::sendContent(const char* content, size_t contentLength)
   {
     const char* footer = "\r\n";
     if (_chunked)
@@ -607,12 +607,12 @@ namespace pixeler
     }
   }
 
-  void FServer::sendContent_P(PGM_P content)
+  void HttpServer::sendContent_P(PGM_P content)
   {
     sendContent_P(content, strlen_P(content));
   }
 
-  void FServer::sendContent_P(PGM_P content, size_t size)
+  void HttpServer::sendContent_P(PGM_P content, size_t size)
   {
     const char* footer = "\r\n";
     if (_chunked)
@@ -636,7 +636,7 @@ namespace pixeler
     }
   }
 
-  void FServer::_streamFileCore(const size_t fileSize, const String& fileName, const String& contentType, const int code)
+  void HttpServer::_streamFileCore(const size_t fileSize, const String& fileName, const String& contentType, const int code)
   {
     using namespace mime;
     setContentLength(fileSize);
@@ -647,7 +647,7 @@ namespace pixeler
     send(code, contentType, "");
   }
 
-  String FServer::pathArg(unsigned int i) const
+  String HttpServer::pathArg(unsigned int i) const
   {
     if (_currentHandler != nullptr)
     {
@@ -656,7 +656,7 @@ namespace pixeler
     return emptyString;
   }
 
-  String FServer::arg(const String& name) const
+  String HttpServer::arg(const String& name) const
   {
     for (int j = 0; j < _postArgsLen; ++j)
     {
@@ -675,7 +675,7 @@ namespace pixeler
     return emptyString;
   }
 
-  String FServer::arg(int i) const
+  String HttpServer::arg(int i) const
   {
     if (i < _currentArgCount)
     {
@@ -684,7 +684,7 @@ namespace pixeler
     return emptyString;
   }
 
-  String FServer::argName(int i) const
+  String HttpServer::argName(int i) const
   {
     if (i < _currentArgCount)
     {
@@ -693,12 +693,12 @@ namespace pixeler
     return emptyString;
   }
 
-  int FServer::args() const
+  int HttpServer::args() const
   {
     return _currentArgCount;
   }
 
-  bool FServer::hasArg(const String& name) const
+  bool HttpServer::hasArg(const String& name) const
   {
     for (int j = 0; j < _postArgsLen; ++j)
     {
@@ -717,7 +717,7 @@ namespace pixeler
     return false;
   }
 
-  String FServer::header(const String& name) const
+  String HttpServer::header(const String& name) const
   {
     for (RequestArgument* current = _currentHeaders; current; current = current->next)
     {
@@ -729,7 +729,7 @@ namespace pixeler
     return emptyString;
   }
 
-  void FServer::collectHeaders(const char* headerKeys[], const size_t headerKeysCount)
+  void HttpServer::collectHeaders(const char* headerKeys[], const size_t headerKeysCount)
   {
     collectAllHeaders();
     _collectAllHeaders = false;
@@ -746,7 +746,7 @@ namespace pixeler
     }
   }
 
-  String FServer::header(int i) const
+  String HttpServer::header(int i) const
   {
     RequestArgument* current = _currentHeaders;
     while (current && i--)
@@ -756,7 +756,7 @@ namespace pixeler
     return current ? current->value : emptyString;
   }
 
-  String FServer::headerName(int i) const
+  String HttpServer::headerName(int i) const
   {
     RequestArgument* current = _currentHeaders;
     while (current && i--)
@@ -766,32 +766,32 @@ namespace pixeler
     return current ? current->key : emptyString;
   }
 
-  int FServer::headers() const
+  int HttpServer::headers() const
   {
     return _headerKeysCount;
   }
 
-  bool FServer::hasHeader(const String& name) const
+  bool HttpServer::hasHeader(const String& name) const
   {
     return header(name).length() > 0;
   }
 
-  String FServer::hostHeader() const
+  String HttpServer::hostHeader() const
   {
     return _hostHeader;
   }
 
-  void FServer::onFileUpload(THandlerFunction fn)
+  void HttpServer::onFileUpload(THandlerFunction fn)
   {
     _fileUploadHandler = fn;
   }
 
-  void FServer::onNotFound(THandlerFunction fn)
+  void HttpServer::onNotFound(THandlerFunction fn)
   {
     _notFoundHandler = fn;
   }
 
-  bool FServer::_handleRequest()
+  bool HttpServer::_handleRequest()
   {
     bool handled = false;
     if (_currentHandler)
@@ -824,7 +824,7 @@ namespace pixeler
     return handled;
   }
 
-  void FServer::_finalizeResponse()
+  void HttpServer::_finalizeResponse()
   {
     if (_chunked)
     {
@@ -832,7 +832,7 @@ namespace pixeler
     }
   }
 
-  String FServer::responseCodeToString(int code)
+  String HttpServer::responseCodeToString(int code)
   {
     switch (code)
     {
@@ -921,7 +921,7 @@ namespace pixeler
     }
   }
 
-  void FServer::_clearResponseHeaders()
+  void HttpServer::_clearResponseHeaders()
   {
     _responseHeaderCount = 0;
     RequestArgument* current = _responseHeaders;
@@ -934,7 +934,7 @@ namespace pixeler
     _responseHeaders = nullptr;
   }
 
-  void FServer::_clearRequestHeaders()
+  void HttpServer::_clearRequestHeaders()
   {
     _headerKeysCount = 0;
     RequestArgument* current = _currentHeaders;
@@ -947,7 +947,7 @@ namespace pixeler
     _currentHeaders = nullptr;
   }
 
-  void FServer::collectAllHeaders()
+  void HttpServer::collectAllHeaders()
   {
     _clearRequestHeaders();
 
@@ -961,7 +961,7 @@ namespace pixeler
     _collectAllHeaders = true;
   }
 
-  const String& FServer::responseHeader(String name) const
+  const String& HttpServer::responseHeader(String name) const
   {
     for (RequestArgument* current = _responseHeaders; current; current = current->next)
     {
@@ -973,7 +973,7 @@ namespace pixeler
     return emptyString;
   }
 
-  const String& FServer::responseHeader(int i) const
+  const String& HttpServer::responseHeader(int i) const
   {
     RequestArgument* current = _responseHeaders;
     while (current && i--)
@@ -983,7 +983,7 @@ namespace pixeler
     return current ? current->value : emptyString;
   }
 
-  const String& FServer::responseHeaderName(int i) const
+  const String& HttpServer::responseHeaderName(int i) const
   {
     RequestArgument* current = _responseHeaders;
     while (current && i--)
@@ -993,17 +993,17 @@ namespace pixeler
     return current ? current->key : emptyString;
   }
 
-  bool FServer::hasResponseHeader(const String& name) const
+  bool HttpServer::hasResponseHeader(const String& name) const
   {
     return header(name).length() > 0;
   }
 
-  int FServer::clientContentLength() const
+  int HttpServer::clientContentLength() const
   {
     return _clientContentLength;
   }
 
-  const String FServer::version() const
+  const String HttpServer::version() const
   {
     String v;
     v.reserve(8);
@@ -1012,12 +1012,12 @@ namespace pixeler
     return v;
   }
 
-  int FServer::responseCode() const
+  int HttpServer::responseCode() const
   {
     return _responseCode;
   }
 
-  int FServer::responseHeaders() const
+  int HttpServer::responseHeaders() const
   {
     return _responseHeaderCount;
   }

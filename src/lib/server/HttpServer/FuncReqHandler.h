@@ -7,7 +7,7 @@ namespace pixeler
   class FuncReqHandler : public ReqHandler
   {
   public:
-    FuncReqHandler(FServer::THandlerFunction fn, FServer::THandlerFunction ufn, const Uri& uri, HTTPMethod method)
+    FuncReqHandler(HttpServer::THandlerFunction fn, HttpServer::THandlerFunction ufn, const Uri& uri, HTTPMethod method)
         : _fn(fn), _ufn(ufn), _uri(uri.clone()), _method(method)
     {
       _uri->initPathArgs(pathArgs);
@@ -49,7 +49,7 @@ namespace pixeler
       return true;
     }
 
-    bool canHandle(FServer& server, HTTPMethod requestMethod, const String& requestUri) override
+    bool canHandle(HttpServer& server, HTTPMethod requestMethod, const String& requestUri) override
     {
       if (_method != HTTP_ANY && _method != requestMethod)
       {
@@ -59,7 +59,7 @@ namespace pixeler
       return _uri->canHandle(requestUri, pathArgs) && (_filter != NULL ? _filter(server) : true);
     }
 
-    bool canUpload(FServer& server, const String& requestUri) override
+    bool canUpload(HttpServer& server, const String& requestUri) override
     {
       if (!_ufn || !canHandle(server, HTTP_POST, requestUri))
       {
@@ -69,7 +69,7 @@ namespace pixeler
       return true;
     }
 
-    bool canRaw(FServer& server, const String& requestUri) override
+    bool canRaw(HttpServer& server, const String& requestUri) override
     {
       (void)requestUri;
       if (!_ufn || _method == HTTP_GET || (_filter != NULL ? _filter(server) == false : false))
@@ -80,7 +80,7 @@ namespace pixeler
       return true;
     }
 
-    bool handle(FServer& server, HTTPMethod requestMethod, const String& requestUri) override
+    bool handle(HttpServer& server, HTTPMethod requestMethod, const String& requestUri) override
     {
       if (!canHandle(server, requestMethod, requestUri))
       {
@@ -91,7 +91,7 @@ namespace pixeler
       return true;
     }
 
-    void upload(FServer& server, const String& requestUri, HTTPUpload& upload) override
+    void upload(HttpServer& server, const String& requestUri, HTTPUpload& upload) override
     {
       (void)upload;
       if (canUpload(server, requestUri))
@@ -100,7 +100,7 @@ namespace pixeler
       }
     }
 
-    void raw(FServer& server, const String& requestUri, HTTPRaw& raw) override
+    void raw(HttpServer& server, const String& requestUri, HTTPRaw& raw) override
     {
       (void)raw;
       if (canRaw(server, requestUri))
@@ -109,18 +109,18 @@ namespace pixeler
       }
     }
 
-    FuncReqHandler& setFilter(FServer::FilterFunction filter)
+    FuncReqHandler& setFilter(HttpServer::FilterFunction filter)
     {
       _filter = filter;
       return *this;
     }
 
   protected:
-    FServer::THandlerFunction _fn;
-    FServer::THandlerFunction _ufn;
+    HttpServer::THandlerFunction _fn;
+    HttpServer::THandlerFunction _ufn;
     // _filter should return 'true' when the request should be handled
     // and 'false' when the request should be ignored
-    FServer::FilterFunction _filter;
+    HttpServer::FilterFunction _filter;
     Uri* _uri;
     HTTPMethod _method;
   };

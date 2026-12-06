@@ -10,7 +10,7 @@
 
 namespace pixeler
 {
-  class FServer;
+  class HttpServer;
 
   class ReqHandler
   {
@@ -41,46 +41,46 @@ namespace pixeler
       note: new handler API with support for filters etc.
     */
 
-    virtual bool canHandle(FServer& server, HTTPMethod method, const String& uri)
+    virtual bool canHandle(HttpServer& server, HTTPMethod method, const String& uri)
     {
       (void)server;
       (void)method;
       (void)uri;
       return false;
     }
-    virtual bool canUpload(FServer& server, const String& uri)
+    virtual bool canUpload(HttpServer& server, const String& uri)
     {
       (void)server;
       (void)uri;
       return false;
     }
-    virtual bool canRaw(FServer& server, const String& uri)
+    virtual bool canRaw(HttpServer& server, const String& uri)
     {
       (void)server;
       (void)uri;
       return false;
     }
-    virtual bool handle(FServer& server, HTTPMethod requestMethod, const String& requestUri)
+    virtual bool handle(HttpServer& server, HTTPMethod requestMethod, const String& requestUri)
     {
       (void)server;
       (void)requestMethod;
       (void)requestUri;
       return false;
     }
-    virtual void upload(FServer& server, const String& requestUri, HTTPUpload& upload)
+    virtual void upload(HttpServer& server, const String& requestUri, HTTPUpload& upload)
     {
       (void)server;
       (void)requestUri;
       (void)upload;
     }
-    virtual void raw(FServer& server, const String& requestUri, HTTPRaw& raw)
+    virtual void raw(HttpServer& server, const String& requestUri, HTTPRaw& raw)
     {
       (void)server;
       (void)requestUri;
       (void)raw;
     }
 
-    virtual ReqHandler& setFilter(std::function<bool(FServer&)> filter)
+    virtual ReqHandler& setFilter(std::function<bool(HttpServer&)> filter)
     {
       (void)filter;
       return *this;
@@ -95,7 +95,7 @@ namespace pixeler
       _next = r;
     }
 
-    bool process(FServer& server, HTTPMethod requestMethod, String requestUri);
+    bool process(HttpServer& server, HTTPMethod requestMethod, String requestUri);
 
   private:
     ReqHandler* _next = nullptr;

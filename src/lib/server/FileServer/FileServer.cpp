@@ -513,7 +513,7 @@ namespace pixeler
 
   void FileServer::startWebServer()
   {
-    _server = new FServer(SERVER_PORT);
+    _server = new HttpServer(SERVER_PORT);
 
     if (_server_mode == SERVER_MODE_RECEIVE)
     {
