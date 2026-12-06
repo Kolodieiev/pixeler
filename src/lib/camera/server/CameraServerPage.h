@@ -36,6 +36,9 @@ main{width:100%;max-width:1600px;min-height:0;flex:1;margin:auto;padding:.75rem}
 .field-resolution{align-items:stretch;flex-direction:column;gap:.3rem}
 #quick .field-resolution select{width:100%;max-width:none}
 .field input[type=checkbox]{width:1.3rem;height:1.3rem;accent-color:#7da9ff;flex:none}
+.capture{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.8rem}
+.capture button:disabled{opacity:.5;cursor:not-allowed}
+#record-status{display:block;margin-top:.4rem}
 .pad{display:grid;grid-template-columns:repeat(3,minmax(0,2.8rem));gap:.25rem;justify-content:center}
 .pad button{min-width:0;min-height:2.8rem;padding:.35rem}
 #message:not(:empty){position:fixed;z-index:2;bottom:1rem;left:50%;transform:translateX(-50%);max-width:calc(100% - 2rem);padding:.65rem 1rem;border:1px solid #a74d4d;border-radius:.6rem;background:#502b32;color:#ffe1dc;box-shadow:0 4px 20px #0008}
@@ -76,7 +79,9 @@ small{color:#9baac2}
 <main><div id="message" role="status"></div>
 <section id="live" class="panel active">
 <div class="video"><span id="missing">Зображення відсутнє</span><img id="frame" alt="" hidden></div>
-<div class="card quick-card"><h2>Основні налаштування</h2><div id="quick"></div></div>
+<div class="card quick-card"><h2>Основні налаштування</h2><div id="quick"></div>
+<div class="capture"><button id="photo" disabled>Зберегти фото</button><button id="record" disabled>Записати відео</button></div>
+<small id="record-status" role="status"></small></div>
 <div class="card move-card"><h2>Поворот</h2><div class="pad">
 <span></span><button data-move="tilt" data-value="1" aria-label="Вгору">▲</button><span></span>
 <button data-move="pan" data-value="-1" aria-label="Ліворуч">◀</button><span></span><button data-move="pan" data-value="1" aria-label="Праворуч">▶</button>
@@ -107,8 +112,61 @@ const controls=[
 ['other-controls','raw_gma','Гамма','check'],['other-controls','lenc','Корекція об’єктива','check'],
 ['other-controls','h_mirror','Дзеркально по горизонталі','check'],['other-controls','v_flip','Перевернути','check'],
 ['other-controls','dcw','Масштабування DCW','check'],['other-controls','colorbar','Тестові смуги','check']];
-const fields={}; let state={}; let busy=false; let objectUrl=null; let messageTimer;
+const fields={}; let state={}; let busy=false; let objectUrl=null; let currentFrame=null; let messageTimer;
+let recorder=null; let recordStream=null; let recordCanvas=null; let recordChunks=[]; let recordFailed=false;
+const photoButton=document.getElementById('photo'), recordButton=document.getElementById('record'), recordStatus=document.getElementById('record-status');
+const recordingSupported=typeof MediaRecorder!=='undefined'&&typeof HTMLCanvasElement.prototype.captureStream==='function';
 function message(text){const el=document.getElementById('message');el.textContent=text;clearTimeout(messageTimer);messageTimer=setTimeout(()=>el.textContent='',5000)}
+function download(blob,extension){
+ const url=URL.createObjectURL(blob), link=document.createElement('a');
+ link.href=url;link.download=`camera-${new Date().toISOString().replace(/[:.]/g,'-')}.${extension}`;
+ document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+photoButton.onclick=()=>{
+ if(!currentFrame)return;
+ const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/svg+xml':'svg'};
+ download(currentFrame,extensions[currentFrame.type.split(';')[0].toLowerCase()]||'bin');
+};
+function drawRecordingFrame(image){
+ if(!recordCanvas)return;
+ const context=recordCanvas.getContext('2d');
+ const scale=Math.min(recordCanvas.width/image.naturalWidth,recordCanvas.height/image.naturalHeight);
+ const width=image.naturalWidth*scale, height=image.naturalHeight*scale;
+ context.fillStyle='black';context.fillRect(0,0,recordCanvas.width,recordCanvas.height);
+ context.drawImage(image,(recordCanvas.width-width)/2,(recordCanvas.height-height)/2,width,height);
+}
+recordButton.onclick=()=>{
+ if(recorder){
+  if(recorder.state!=='inactive'){recordButton.disabled=true;recordStatus.textContent='Збереження відео…';recorder.stop()}
+  return;
+ }
+ const image=document.getElementById('frame');
+ if(!recordingSupported||!currentFrame||!image.complete||!image.naturalWidth){message('Запис відео недоступний');return}
+ try{
+  recordCanvas=document.createElement('canvas');recordCanvas.width=image.naturalWidth;recordCanvas.height=image.naturalHeight;
+  drawRecordingFrame(image);recordStream=recordCanvas.captureStream(10);
+  const formats=['video/webm;codecs=vp8','video/webm','video/mp4'];
+  const mime=typeof MediaRecorder.isTypeSupported==='function'?formats.find(type=>MediaRecorder.isTypeSupported(type)):null;
+  recorder=mime?new MediaRecorder(recordStream,{mimeType:mime}):new MediaRecorder(recordStream);
+  recordChunks=[];recordFailed=false;
+  recorder.ondataavailable=event=>{if(event.data.size)recordChunks.push(event.data)};
+  recorder.onerror=()=>{
+   recordFailed=true;message('Помилка запису відео');
+   if(recorder&&recorder.state!=='inactive')recorder.stop();
+  };
+  recorder.onstop=()=>{
+   const type=recorder.mimeType||recordChunks[0]?.type||'video/webm';
+   if(!recordFailed&&recordChunks.length)download(new Blob(recordChunks,{type}),type.toLowerCase().includes('mp4')?'mp4':type.toLowerCase().includes('webm')?'webm':'bin');
+   else if(!recordFailed)message('Відео не містить даних');
+   recordStream.getTracks().forEach(track=>track.stop());recordStream=null;recordCanvas=null;recorder=null;recordChunks=[];
+   recordButton.textContent='Записати відео';recordButton.disabled=!currentFrame;recordStatus.textContent='';
+  };
+  recorder.start(1000);recordButton.textContent='Стоп';recordStatus.textContent='● Запис триває';
+ }catch(e){
+  if(recordStream)recordStream.getTracks().forEach(track=>track.stop());
+  recordStream=null;recordCanvas=null;recorder=null;recordChunks=[];message('Не вдалося розпочати запис відео');
+ }
+};
 async function command(name,value){
  try{const body=new URLSearchParams({name,value:String(value)});const response=await fetch('/api/control',{method:'POST',body,cache:'no-store'});
  if(!response.ok)throw Error();if(state[name])state[name].value=value;return true}
@@ -141,8 +199,11 @@ async function updateFrame(){
  try{const response=await fetch('/api/frame',{cache:'no-store'});if(!response.ok)throw Error();const blob=await response.blob();
  const next=URL.createObjectURL(blob);const image=document.getElementById('frame');
  await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=next}).catch(e=>{URL.revokeObjectURL(next);throw e});
- if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=next;image.hidden=false;document.getElementById('missing').hidden=true}
- catch(e){document.getElementById('frame').hidden=true;document.getElementById('missing').hidden=false}
+  if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=next;currentFrame=blob;image.hidden=false;document.getElementById('missing').hidden=true;
+  photoButton.disabled=false;if(!recorder)recordButton.disabled=!recordingSupported;else{
+   try{drawRecordingFrame(image)}catch(e){recordFailed=true;message('Помилка запису відео');if(recorder.state!=='inactive')recorder.stop()}
+  }}
+  catch(e){document.getElementById('frame').hidden=true;document.getElementById('missing').hidden=false;currentFrame=null;photoButton.disabled=true;if(!recorder)recordButton.disabled=true}
  finally{busy=false;setTimeout(updateFrame,150)}
 }
 loadName();loadState();updateFrame();
