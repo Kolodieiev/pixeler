@@ -469,14 +469,14 @@ namespace pixeler
     if (wifi_power.isEmpty())
     {
       log_e("Помилка зчитування налаштувань потужності WiFi");
-      return WIFI_POWER_MIN;
+      return WIFI_POWER_MAX;
     }
 
     const int power = std::atoi(wifi_power.c_str());
     if (power < WIFI_POWER_MIN || power > WIFI_POWER_MAX)
     {
       log_e("Некоректне значення потужності WiFi у налаштуваннях: %d", power);
-      return WIFI_POWER_MIN;
+      return WIFI_POWER_MAX;
     }
 
     return static_cast<WiFiPowerLevel>(power);
