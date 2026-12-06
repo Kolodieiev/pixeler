@@ -8,8 +8,10 @@
 #include "./res/sd.h"
 #include "./res/settings.h"
 #include "./res/wifi_ico.h"
+#include "context/camera/ContextCamera.h"
 #include "context/files/FilesContext.h"
 #include "context/home/HomeContext.h"
+#include "context/wifi/WiFiContext.h"
 #include "widget/layout/EmptyLayout.h"
 #include "widget/menu/item/MenuItem.h"
 
@@ -50,6 +52,24 @@ MenuContext::MenuContext()
   _scrollbar->setHeight(_menu->getHeight());
   _scrollbar->setPos(_menu->getWidth() + _menu->getXPos(), _menu->getYPos());
   _scrollbar->setBackColor(COLOR_MAIN_BACK);
+
+  // Камера
+  MenuItem* camera_item = WidgetCreator::getMenuItem(ID_ITEM_CAMERA);
+  _menu->addItem(camera_item);
+  camera_item->setLabel(WidgetCreator::getItemLabel("Камера", font_10x20));
+
+  // Підключення
+  MenuItem* wifi_item = WidgetCreator::getMenuItem(ID_ITEM_WIFI);
+  _menu->addItem(wifi_item);
+
+  Image* wifi_img = new Image(1);
+  wifi_item->setImage(wifi_img);
+  wifi_img->setTransparent(true);
+  wifi_img->setWidth(ICO_WH);
+  wifi_img->setHeight(ICO_WH);
+  wifi_img->setSrc(WIFI_IMG);
+
+  wifi_item->setLabel(WidgetCreator::getItemLabel(STR_WIFI_ITEM, font_10x20));
 
   // Файли
   MenuItem* files_item = WidgetCreator::getMenuItem(ID_ITEM_FILES);
@@ -146,6 +166,12 @@ void MenuContext::ok()
 
   switch (item_id)
   {
+    case ID_ITEM_CAMERA:
+      context = new ContextCamera();
+      break;
+    case ID_ITEM_WIFI:
+      context = new WiFiContext();
+      break;
     case ID_ITEM_FILES:
       context = new FilesContext();
       break;
