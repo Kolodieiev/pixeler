@@ -8,6 +8,8 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+extern "C" void pixeler_csi_patch_link();
+
 namespace pixeler
 {
   CsiCamera::CsiCamera(uint16_t sensor_id) : _SENSOR_ID(sensor_id)
@@ -28,6 +30,8 @@ namespace pixeler
     if (_video.isActive() || _device.isOpened() || !buffer_count)
       return false;
 
+    pixeler_csi_patch_link();
+    _sensor_mismatch = false;
     _config = config;
     _format = format;
     _buffer_count = buffer_count;
@@ -53,6 +57,7 @@ namespace pixeler
 
   bool CsiCamera::startConfigured(uint16_t width, uint16_t height)
   {
+    _sensor_mismatch = false;
     if (!_video.begin(_config))
       return false;
 
@@ -73,9 +78,15 @@ namespace pixeler
     controls.ctrl_class = V4L2_CTRL_CLASS_ESP_CAM_IOCTL;
     controls.count = 1;
     controls.controls = &control;
-    if (ioctl(fd, VIDIOC_G_EXT_CTRLS, &controls) != 0 || sensor_id.pid != _SENSOR_ID)
+    const bool identified = ioctl(fd, VIDIOC_G_EXT_CTRLS, &controls) == 0;
+    if (!identified || sensor_id.pid != _SENSOR_ID)
     {
-      log_e("Не вдалося підтвердити модель камери CSI");
+      _sensor_mismatch = identified;
+      if (identified)
+        log_e("Ідентифікатор камери CSI 0x%04x не відповідає очікуваному 0x%04x", static_cast<unsigned>(sensor_id.pid), static_cast<unsigned>(_SENSOR_ID));
+      else
+        log_e("Не вдалося прочитати ідентифікатор камери CSI");
+
       if (close(fd) != 0)
         log_e("Не вдалося закрити пристрій камери");
 
@@ -161,6 +172,11 @@ namespace pixeler
   bool CsiCamera::isRunning() const
   {
     return _device.isCaptureStarted();
+  }
+
+  bool CsiCamera::isSensorMismatch() const
+  {
+    return _sensor_mismatch;
   }
 
   bool CsiCamera::setResolution(uint16_t width, uint16_t height)

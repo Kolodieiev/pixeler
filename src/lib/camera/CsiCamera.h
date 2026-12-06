@@ -59,6 +59,13 @@ namespace pixeler
     bool isRunning() const;
 
     /**
+     * @brief Перевіряє, чи остання спроба запуску виявила іншу модель сенсора.
+     *
+     * @return true, якщо ідентифікатор прочитано й він не збігається; false, якщо модель збігається або її не вдалося визначити.
+     */
+    bool isSensorMismatch() const;
+
+    /**
      * @brief Перемикає роздільну здатність на режим, доступний у SDK.
      *
      * @param width Ширина кадру в пікселях.
@@ -178,6 +185,7 @@ namespace pixeler
     esp_video_format_t _format{ESP_VIDEO_FORMAT_UNKNOWN};
     uint32_t _buffer_count{0};
     const uint16_t _SENSOR_ID;
+    bool _sensor_mismatch{false};
   };
 }  // namespace pixeler
 
