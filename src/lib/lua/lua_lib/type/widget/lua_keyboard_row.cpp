@@ -73,17 +73,17 @@ int lua_keyboard_row_get_btns_height(lua_State* L)
   return 1;
 }
 
-int lua_keyboard_row_set_btn_width(lua_State* L)
+int lua_keyboard_row_set_btns_spacing(lua_State* L)
 {
   KeyboardRow* row = *static_cast<KeyboardRow**>(luaL_checkudata(L, 1, STR_TYPE_NAME_KEYBOARD_ROW));
-  row->setBtnWidth(luaL_checkinteger(L, 2));
+  row->setBtnsSpacing(luaL_checkinteger(L, 2));
   return 0;
 }
 
-int lua_keyboard_row_get_btns_width(lua_State* L)
+int lua_keyboard_row_get_btns_spacing(lua_State* L)
 {
   KeyboardRow* row = *static_cast<KeyboardRow**>(luaL_checkudata(L, 1, STR_TYPE_NAME_KEYBOARD_ROW));
-  lua_pushinteger(L, row->getBtnsWidth());
+  lua_pushinteger(L, row->getBtnsSpacing());
   return 1;
 }
 
@@ -122,8 +122,8 @@ const struct luaL_Reg TYPE_METH_KEYBOARD_ROW[] = {
     {"focusDown", lua_keyboard_row_focus_down},
     {"setBtnHeight", lua_keyboard_row_set_btn_height},
     {"getBtnsHeight", lua_keyboard_row_get_btns_height},
-    {"setBtnWidth", lua_keyboard_row_set_btn_width},
-    {"getBtnsWidth", lua_keyboard_row_get_btns_width},
+    {"setBtnsSpacing", lua_keyboard_row_set_btns_spacing},
+    {"getBtnsSpacing", lua_keyboard_row_get_btns_spacing},
     {"getCurFocusPos", lua_keyboard_row_get_cur_focus_pos},
     {"setFocus", lua_keyboard_row_set_focus},
     {"removeFocus", lua_keyboard_row_remove_focus},

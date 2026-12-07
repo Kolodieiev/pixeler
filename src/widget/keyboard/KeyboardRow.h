@@ -88,18 +88,19 @@ namespace pixeler
     uint16_t getBtnsHeight() const;
 
     /**
-     * @brief Встановлює ширину кнопок у цьому контейнері.
+     * @brief Встановлює відступ між кнопками та по краях рядка.
+     * Якщо відступи не вміщуються в рядку, під час малювання вони зменшуються до одного пікселя.
      *
-     * @param width Значення ширини кнопок у пікселях.
+     * @param spacing Відступ у пікселях, не менше одного.
      */
-    void setBtnWidth(uint16_t width);
+    void setBtnsSpacing(uint16_t spacing);
 
     /**
-     * @brief Повертає значення ширини кнопок у пікселях.
+     * @brief Повертає заданий відступ між кнопками та по краях рядка.
      *
      * @return uint16_t
      */
-    uint16_t getBtnsWidth() const;
+    uint16_t getBtnsSpacing() const;
 
     /**
      * @brief Повертає позицію кнопки для данного ряду, на якій встановлено фокус.
@@ -135,6 +136,7 @@ namespace pixeler
   private:
     uint16_t _cur_focus_pos{0};
     uint16_t _btn_height{1};
-    uint16_t _btn_width{1};
+    uint16_t _btns_spacing{2};
+    bool _layout_fits{true};
   };
 }  // namespace pixeler

@@ -181,7 +181,6 @@ void WiFiContext::showKeyboard()
     {
       KeyboardRow* row = static_cast<KeyboardRow*>(_keyboard->getWidgetByIndx(i));
       row->setHeight(80);
-      row->setBtnWidth(88);
       row->setBtnHeight(70);
     }
     getLayout()->addWidget(_keyboard);
@@ -200,7 +199,6 @@ void WiFiContext::showKeyboard()
   {
     KeyboardRow* row = new KeyboardRow(row_index + 1);
     row->setHeight(95);
-    row->setBtnWidth(92);
     row->setBtnHeight(80);
     _keyboard->addWidget(row);
     for (uint16_t column = 0; column < 10 && keys[index]; ++column, ++index)

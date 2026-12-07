@@ -13,7 +13,7 @@ namespace pixeler
     KeyboardRow* clone = static_cast<KeyboardRow*>(widget);
     clone->_cur_focus_pos = _cur_focus_pos;
     clone->_btn_height = _btn_height;
-    clone->_btn_width = _btn_width;
+    clone->_btns_spacing = _btns_spacing;
   }
 
   KeyboardRow* KeyboardRow::clone(uint16_t id) const
@@ -77,15 +77,15 @@ namespace pixeler
     return _btn_height;
   }
 
-  void KeyboardRow::setBtnWidth(uint16_t width)
+  void KeyboardRow::setBtnsSpacing(uint16_t spacing)
   {
-    _btn_width = width > 0 ? width : 1;
+    _btns_spacing = spacing > 0 ? spacing : 1;
     _is_changed = true;
   }
 
-  uint16_t KeyboardRow::getBtnsWidth() const
+  uint16_t KeyboardRow::getBtnsSpacing() const
   {
-    return _btn_width;
+    return _btns_spacing;
   }
 
   uint16_t KeyboardRow::getCurFocusPos() const
@@ -144,12 +144,37 @@ namespace pixeler
   {
     const size_t total = _widgets.size();
 
+    if (!_is_changed && _layout_fits)
+    {
+      for (const IWidget* widget : _widgets)
+      {
+        if (widget->isChanged())
+        {
+          _is_changed = true;
+          break;
+        }
+      }
+    }
+
+    if (!_is_changed && !_layout_fits)
+    {
+      for (IWidget* widget : _widgets)
+      {
+        if (static_cast<uint32_t>(widget->castTo<Label>()->getCharHgt()) + 4 > _height)
+        {
+          _is_changed = true;
+          break;
+        }
+      }
+    }
+
     if (!_is_changed)
     {
       if (_visibility != INVISIBLE && _is_enabled)
       {
         for (size_t i{0}; i < total; ++i)
-          _widgets[i]->onDraw();
+          if (_widgets[i]->getWidth() > 0)
+            _widgets[i]->onDraw();
       }
       return;
     }
@@ -162,38 +187,134 @@ namespace pixeler
       return;
     }
 
+    if (total == 0)
+    {
+      clear();
+      return;
+    }
+
+    uint32_t btn_height = _btn_height;
+    std::vector<uint32_t> widths;
+    try
+    {
+      widths.reserve(total);
+      for (IWidget* widget : _widgets)
+      {
+        Label* label = widget->castTo<Label>();
+        widths.push_back(static_cast<uint32_t>(label->getTextWidth()) + 4);
+        const uint32_t min_height = static_cast<uint32_t>(label->getCharHgt()) + 4;
+        if (btn_height < min_height)
+          btn_height = min_height;
+      }
+    }
+    catch (const std::bad_alloc& e)
+    {
+      log_e("%s", e.what());
+      esp_restart();
+    }
+
+    if (btn_height > UINT16_MAX)
+    {
+      clear();
+      log_e("Висота кнопки клавіатури перевищує допустиму");
+      _layout_fits = false;
+      for (IWidget* widget : _widgets)
+        widget->setWidth(0);
+      return;
+    }
+
+    if (_height < btn_height)
+      _height = btn_height;
+
     clear();
 
-    if (total == 0)
+    const uint16_t y = (_height - btn_height) / 2;
+    const size_t num_gaps = total + 1;
+    if (total > _width || num_gaps > _width - total)
+    {
+      log_e("Недостатньо місця для кнопок клавіатури");
+      _layout_fits = false;
+      for (IWidget* widget : _widgets)
+        widget->setWidth(0);
       return;
+    }
 
-    const uint16_t y = (_height > _btn_height) ? (_height - _btn_height) / 2 : 2;
+    _layout_fits = true;
+    const uint32_t max_btn_space = _width - num_gaps;
+    uint32_t min_width_sum{0};
+    for (const uint32_t width : widths)
+      min_width_sum += width;
 
-    const uint32_t total_btn_width = _btn_width * total;
-    const uint32_t total_free_space = (_width > total_btn_width) ? (_width - total_btn_width) : 0;
-    const uint16_t num_gaps = total + 1;
+    bool reduced_width{false};
+    if (min_width_sum > max_btn_space)
+    {
+      reduced_width = true;
+      min_width_sum = 0;
+      for (uint32_t& width : widths)
+      {
+        width -= 2;
+        min_width_sum += width;
+      }
+    }
 
-    const uint16_t step = total_free_space / num_gaps;
-    const uint16_t extra_pixels = total_free_space % num_gaps;
+    if (min_width_sum > max_btn_space)
+    {
+      min_width_sum = total;
+      for (uint32_t& width : widths)
+        width = 1;
+    }
 
-    uint16_t current_extra = extra_pixels;
-    uint16_t x = step;
+    const uint16_t spacing = reduced_width ? 1 : min_width_sum + static_cast<uint32_t>(_btns_spacing) * num_gaps <= _width ? _btns_spacing :
+                                                                                                                             (_width - min_width_sum) / num_gaps;
+    const uint32_t available_width = _width - spacing * num_gaps;
 
+    uint32_t low{1};
+    uint32_t high = available_width / total;
+    while (low < high)
+    {
+      const uint32_t mid = low + (high - low + 1) / 2;
+      uint32_t sum{0};
+      for (const uint32_t width : widths)
+      {
+        const uint32_t candidate = width > mid ? width : mid;
+        if (candidate > available_width - sum)
+        {
+          sum = available_width + 1;
+          break;
+        }
+        sum += candidate;
+      }
+
+      if (sum <= available_width)
+        low = mid;
+      else
+        high = mid - 1;
+    }
+
+    uint32_t used_width{0};
+    for (uint32_t& width : widths)
+    {
+      if (width < low)
+        width = low;
+      used_width += width;
+    }
+
+    uint32_t extra_pixels = available_width - used_width;
+    uint32_t x = spacing;
     for (size_t i{0}; i < total; ++i)
     {
-      _widgets[i]->setPos(x, y);
-      _widgets[i]->setWidth(_btn_width);
-      _widgets[i]->setHeight(_btn_height);
-      _widgets[i]->onDraw();
-
-      x += _btn_width + step;
-
-      current_extra += extra_pixels;
-      if (current_extra >= num_gaps)
+      uint32_t width = widths[i];
+      if (width == low && extra_pixels > 0)
       {
-        ++x;
-        current_extra -= num_gaps;
+        ++width;
+        --extra_pixels;
       }
+
+      _widgets[i]->setPos(x, y);
+      _widgets[i]->setWidth(width);
+      _widgets[i]->setHeight(btn_height);
+      _widgets[i]->onDraw();
+      x += width + spacing;
     }
   }
 }  // namespace pixeler

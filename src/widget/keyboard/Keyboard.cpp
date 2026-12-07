@@ -164,8 +164,27 @@ namespace pixeler
     {
       if (_visibility != INVISIBLE && _is_enabled)
       {
+        for (IWidget* widget : _widgets)
+        {
+          if (widget->isChanged())
+          {
+            _is_changed = true;
+            onDraw();
+            return;
+          }
+        }
+
         for (size_t i{0}; i < total; ++i)
+        {
+          const uint16_t old_height = _widgets[i]->getHeight();
           _widgets[i]->onDraw();
+          if (_widgets[i]->getHeight() != old_height)
+          {
+            _is_changed = true;
+            onDraw();
+            return;
+          }
+        }
       }
       return;
     }
@@ -191,10 +210,16 @@ namespace pixeler
 
     const uint16_t x{2};
     const uint16_t row_width = (_width > 4) ? (_width - 4) : 0;
-    uint16_t y{2};
+    uint32_t y{2};
 
     for (size_t i{0}; i < total; ++i)
     {
+      if (y > UINT16_MAX)
+      {
+        log_e("Позиція рядка клавіатури перевищує допустиму");
+        break;
+      }
+
       _widgets[i]->setPos(x, y);
       _widgets[i]->setWidth(row_width);
       _widgets[i]->onDraw();

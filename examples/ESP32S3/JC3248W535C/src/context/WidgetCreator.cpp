@@ -94,7 +94,6 @@ Keyboard* WidgetCreator::getEditorKeyboard(uint16_t id, bool ukrainian, bool upp
     KeyboardRow* row = new KeyboardRow(row_index + 1);
     row->setHeight(29);
     row->setBtnHeight(27);
-    row->setBtnWidth(row_index == 4 ? 42 : 24);
     keyboard->addWidget(row);
 
     const char* controls[] = {"LNG", "Aa", "SYM", "SP", "ENT", "DEL", "TAB"};
@@ -138,7 +137,6 @@ Keyboard* WidgetCreator::getStandardEnKeyboard(uint16_t id)
   _keyboard->addWidget(row1);
   row1->setHeight(40);
   row1->setBtnHeight(35);
-  row1->setBtnWidth(28);
   //
   KeyboardRow* row2 = row1->clone(2);
   _keyboard->addWidget(row2);
@@ -151,7 +149,6 @@ Keyboard* WidgetCreator::getStandardEnKeyboard(uint16_t id)
   //
   KeyboardRow* row5 = row1->clone(5);  // Символи
   _keyboard->addWidget(row5);
-  row5->setBtnWidth(40);
 
   Label* q = new Label(ID_KBTN_Q);
   q->setText("q");
@@ -344,7 +341,6 @@ Keyboard* WidgetCreator::getCapsdEnKeyboard(uint16_t id)
   _keyboard->addWidget(row1);
   row1->setHeight(40);
   row1->setBtnHeight(35);
-  row1->setBtnWidth(28);
   //
   KeyboardRow* row2 = row1->clone(2);
   _keyboard->addWidget(row2);
@@ -357,7 +353,6 @@ Keyboard* WidgetCreator::getCapsdEnKeyboard(uint16_t id)
   //
   KeyboardRow* row5 = row1->clone(5);  // Символи
   _keyboard->addWidget(row5);
-  row5->setBtnWidth(40);
 
   Label* q = new Label(ID_KBTN_Q);
   q->setText("Q");
