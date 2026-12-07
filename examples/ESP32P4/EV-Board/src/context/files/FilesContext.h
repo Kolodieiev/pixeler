@@ -2,6 +2,7 @@
 
 #include "lib/server/FileServer/FileServer.h"
 #include "manager/FileManager.h"
+#include "manager/res/ImageResource.h"
 //
 #include "lib/lua/context/LuaContext.h"
 #include "widget/notification/Notification.h"
@@ -72,6 +73,7 @@ private:
     MODE_RENAME_DIALOG,
     MODE_SD_UNCONN,
     MODE_CANCELING,
+    MODE_IMAGE_PREVIEW,
     MODE_FILE_SERVER
   };
   //
@@ -106,7 +108,7 @@ private:
   void openPrevlevel();
   //
   void indexCurDir();
-  void fillFilesTmpl();
+  void fillFilesTmpl(uint16_t file_pos = 0);
   void saveDialogResult();
 
   void makeMenuFilesItems(std::vector<MenuItem*>& items, uint16_t file_pos, uint8_t size);
@@ -130,6 +132,10 @@ private:
   void runServerInBg();
   void executeScript();
   void saveWallppSettings();
+  /**
+   * @brief Відкриває попередній перегляд вибраного BMP-файлу.
+   */
+  void showImagePreview();
   void loadSelectedItemText();
   uint16_t getSelectedItemID();
 
@@ -154,6 +160,7 @@ private:
   ProgressBar* _task_progress{nullptr};
   DynamicMenu* _files_list{nullptr};
   Image* _dir_img{nullptr};
+  ImageResource* _preview_resource{nullptr};
   Keyboard* _keyboard{nullptr};
   TextBox* _dialog_txt{nullptr};
   Label* _file_size_lbl{nullptr};
@@ -161,6 +168,7 @@ private:
 
   unsigned long _upd_msg_time{0};
   uint16_t _qr_width{0};
+  uint16_t _preview_page_pos{0};
 
   Mode _mode{MODE_NAVIGATION};
   uint8_t _upd_counter{0};

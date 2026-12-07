@@ -91,6 +91,7 @@ FilesContext::~FilesContext()
   delete _lua_img;
   delete _lua_context;
   delete _notification;
+  delete _preview_resource;
 }
 
 //-------------------------------------------------------------------------------------------
@@ -697,7 +698,12 @@ void FilesContext::ok()
   if (_mode == MODE_NAVIGATION)
   {
     loadSelectedItemText();
-    openNextLevel();
+    const uint16_t id = getSelectedItemID();
+    if (id > 0 && id <= _files.size() && !_files[id - 1].isDir() &&
+        (_files[id - 1].nameEndsWith(STR_BMP_EXT) || _files[id - 1].nameEndsWith(".BMP")))
+      showImagePreview();
+    else
+      openNextLevel();
   }
   else if (_mode == MODE_CONTEXT_MENU)
   {
@@ -752,7 +758,14 @@ void FilesContext::ok()
 
 void FilesContext::back()
 {
-  if (_fs.isWorking() && _mode != MODE_CANCELING)
+  if (_mode == MODE_IMAGE_PREVIEW)
+  {
+    showFilesTmpl();
+    delete _preview_resource;
+    _preview_resource = nullptr;
+    fillFilesTmpl(_preview_page_pos);
+  }
+  else if (_fs.isWorking() && _mode != MODE_CANCELING)
   {
     showCancelingTmpl();
     _fs.cancel();
@@ -765,6 +778,37 @@ void FilesContext::back()
     stopFileServer();
   else if (_mode == MODE_NEW_DIR_DIALOG || _mode == MODE_RENAME_DIALOG)
     hideDialog();
+}
+
+void FilesContext::showImagePreview()
+{
+  String path = makePathFromBreadcrumbs();
+  path += "/";
+  path += _sel_item_text;
+
+  BmpLoader loader;
+  _preview_resource = loader.load(path.c_str());
+  if (!_preview_resource)
+  {
+    showResultToast(false);
+    return;
+  }
+
+  _preview_page_pos = _files_list->getWidgetByIndx(0)->getID() - 1;
+
+  IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
+  layout->setBackColor(COLOR_BLACK);
+
+  Image* image = new Image(1);
+  image->setWidth(_preview_resource->getWidth());
+  image->setHeight(_preview_resource->getHeight());
+  image->setSrc(static_cast<const uint16_t*>(_preview_resource->getData()));
+  image->setPos(image->getWidth() < UI_WIDTH ? (UI_WIDTH - image->getWidth()) / 2 : 0,
+                image->getHeight() < UI_HEIGHT ? (UI_HEIGHT - image->getHeight()) / 2 : 0);
+  layout->addWidget(image);
+
+  _mode = MODE_IMAGE_PREVIEW;
+  setLayout(layout);
 }
 
 void FilesContext::up()
@@ -872,13 +916,13 @@ void FilesContext::indexCurDir()
   _files = _fs.indexAll(dir_path.c_str());
 }
 
-void FilesContext::fillFilesTmpl()
+void FilesContext::fillFilesTmpl(uint16_t file_pos)
 {
   _files_list->delWidgets();
 
   std::vector<MenuItem*> items;
 
-  makeMenuFilesItems(items, 0, _files_list->getItemsPerPage());
+  makeMenuFilesItems(items, file_pos, _files_list->getItemsPerPage());
 
   for (size_t i = 0; i < items.size(); ++i)
     _files_list->addItem(items[i]);
