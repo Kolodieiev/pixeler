@@ -95,7 +95,7 @@ Keyboard* WidgetCreator::getEditorKeyboard(uint16_t id, bool ukrainian, bool upp
     row->setBtnHeight(17);
     keyboard->addWidget(row);
 
-    const char* controls[] = {"LNG", "Aa", "SYM", "SP", "ENT", "DEL", "TAB"};
+    const char* controls[] = {"LNG", "Aa", "SYM", "SP", "ENT", "<-", "TAB"};
     const char* text = row_index < 4 ? rows[row_index] : nullptr;
     uint16_t key_id = 1;
     while (row_index == 4 ? key_id <= 7 : *text != '\0')

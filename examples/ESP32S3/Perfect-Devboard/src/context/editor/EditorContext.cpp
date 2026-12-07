@@ -172,7 +172,7 @@ void EditorContext::update()
         showToast(STR_FAIL);
     }
     else if (released_buttons & CHORD_LEFT)
-      _dirty |= _editor->delChar();
+      _dirty |= _editor->rmChar();
     else if (released_buttons & (CHORD_DOWN | CHORD_RIGHT))
     {
       const char ch = (released_buttons & CHORD_DOWN) ? '\n' : ' ';
@@ -387,7 +387,7 @@ void EditorContext::showShortcuts()
   _shortcuts->getMsgLbl()->setAlign(IWidget::ALIGN_START);
   _shortcuts->getMsgLbl()->setGravity(IWidget::GRAVITY_TOP);
   _shortcuts->setTitleText("Комбінації клавіш");
-  _shortcuts->setMsgText("Утримуйте OK та відпустіть:\nBACK - скасувати дію\nLEFT - видалити справа\nDOWN - новий рядок\nUP - регістр\nRIGHT - пробіл");
+  _shortcuts->setMsgText("Утримуйте OK та відпустіть:\nBACK - скасувати дію\nLEFT - видалити зліва\nDOWN - новий рядок\nUP - регістр\nRIGHT - пробіл");
   _shortcuts->setRightText("BACK");
   showNotification(_shortcuts);
 }
