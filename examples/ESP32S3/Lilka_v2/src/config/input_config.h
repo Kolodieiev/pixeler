@@ -93,4 +93,4 @@ namespace pixeler
 
 #define PRESS_LOCK_TIME_MS 500UL  // Час(мс) блокування кнопки після спрацювання тригеру PRESS
 #define CLICK_LOCK_TIME_MS 150UL  // Час(мс) блокування кнопки після спрацювання тригеру CLICK
-#define HOLD_LOCK_TIME_MS 100UL   // Час(мс) блокування кнопки після спрацювання тригеру HOLD
+#define HOLD_LOCK_TIME_MS 120UL   // Час(мс) блокування кнопки після спрацювання тригеру HOLD
