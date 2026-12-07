@@ -58,6 +58,74 @@ Label* WidgetCreator::getStatusMsgLable(uint16_t id, const char* text, uint8_t t
   return lbl;
 }
 
+Keyboard* WidgetCreator::getEditorKeyboard(uint16_t id, bool ukrainian, bool uppercase, bool symbols)
+{
+  const char* rows[4];
+  if (symbols)
+  {
+    rows[0] = "1234567890";
+    rows[1] = "!@#$%^&*()";
+    rows[2] = "-_=+[]{}\\|";
+    rows[3] = ";:'\",.<>/?`~";
+  }
+  else if (ukrainian)
+  {
+    rows[0] = uppercase ? "ЙЦУКЕНГШЩЗХ" : "йцукенгшщзх";
+    rows[1] = uppercase ? "ФІВАПРОЛДЖЄ" : "фівапролджє";
+    rows[2] = uppercase ? "ЯЧСМИТЬБЮЇ" : "ячсмитьбюї";
+    rows[3] = "1234567890";
+  }
+  else
+  {
+    rows[0] = uppercase ? "QWERTYUIOP" : "qwertyuiop";
+    rows[1] = uppercase ? "ASDFGHJKL" : "asdfghjkl";
+    rows[2] = uppercase ? "ZXCVBNM" : "zxcvbnm";
+    rows[3] = "1234567890";
+  }
+
+  Keyboard* keyboard = new Keyboard(id);
+  keyboard->setWidth(UI_WIDTH);
+  keyboard->setHeight(150);
+  keyboard->setPos(0, UI_HEIGHT - 150);
+  keyboard->setBackColor(COLOR_MAIN_BACK);
+
+  for (uint8_t row_index = 0; row_index < 5; ++row_index)
+  {
+    KeyboardRow* row = new KeyboardRow(row_index + 1);
+    row->setHeight(29);
+    row->setBtnHeight(27);
+    row->setBtnWidth(row_index == 4 ? 42 : 24);
+    keyboard->addWidget(row);
+
+    const char* controls[] = {"LNG", "Aa", "SYM", "SP", "ENT", "DEL", "TAB"};
+    const char* text = row_index < 4 ? rows[row_index] : nullptr;
+    uint16_t key_id = 1;
+    while (row_index == 4 ? key_id <= 7 : *text != '\0')
+    {
+      String key_text;
+      if (row_index == 4)
+        key_text = controls[key_id - 1];
+      else
+      {
+        const uint8_t len = (static_cast<uint8_t>(*text) & 0x80u) ? 2 : 1;
+        for (uint8_t i = 0; i < len; ++i)
+          key_text += *text++;
+      }
+
+      Label* key = new Label(key_id++);
+      key->setText(key_text);
+      key->setFont(font_6x12);
+      key->setGravity(IWidget::GRAVITY_CENTER);
+      key->setAlign(IWidget::ALIGN_CENTER);
+      key->setTextColor(COLOR_WHITE);
+      key->setBackColor(COLOR_BTN_BACK);
+      key->setTouchable(true);
+      row->addWidget(key);
+    }
+  }
+  return keyboard;
+}
+
 Keyboard* WidgetCreator::getStandardEnKeyboard(uint16_t id)
 {
   Keyboard* _keyboard = new Keyboard(id);

@@ -18,6 +18,8 @@
 
 using namespace pixeler;
 
+class EditorContext;
+
 class FilesContext : public IContext
 {
 public:
@@ -65,6 +67,7 @@ private:
   {
     MODE_NAVIGATION = 0,
     MODE_LUA,
+    MODE_EDITOR,
     MODE_NOTIFICATION,
     MODE_COPYING,
     MODE_REMOVING,
@@ -139,6 +142,10 @@ private:
    * @brief Відкриває попередній перегляд вибраного BMP-файлу.
    */
   void showImagePreview();
+  /**
+   * @brief Відкриває вибраний файл у переглядачі або редакторі.
+   */
+  void openSelectedFile();
 
   // static void keyPressedHandler(const EspUsbHostKeyboardEvent& event, void* arg);
 
@@ -154,6 +161,7 @@ private:
   std::vector<uint16_t> _dir_positions;
 
   LuaContext* _lua_context{nullptr};
+  EditorContext* _editor_context{nullptr};
   Notification* _notification{nullptr};
   Image* _lua_img{nullptr};
   Label* _msg_lbl{nullptr};

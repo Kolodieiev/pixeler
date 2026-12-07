@@ -31,6 +31,16 @@ public:
   static Label* getStatusMsgLable(uint16_t id, const String& text, uint8_t text_size = 1);
   static Keyboard* getStandardEnKeyboard(uint16_t id);
   static Keyboard* getCapsdEnKeyboard(uint16_t id);
+  /**
+   * @brief Створює клавіатуру для редагування тексту.
+   *
+   * @param id Ідентифікатор віджета.
+   * @param ukrainian Чи використовувати українську розкладку.
+   * @param uppercase Чи використовувати верхній регістр.
+   * @param symbols Чи показувати сторінку символів.
+   * @return Keyboard* Створена клавіатура.
+   */
+  static Keyboard* getEditorKeyboard(uint16_t id, bool ukrainian, bool uppercase, bool symbols);
   static Label* getWindowHeader(uint16_t id, const String& text);
   static FixedMenu* getContextMenu(uint16_t id);
 };

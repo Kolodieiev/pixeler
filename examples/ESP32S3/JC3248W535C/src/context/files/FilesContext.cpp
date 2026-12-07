@@ -8,6 +8,7 @@
 #include "./res/folder.h"
 #include "./res/lua.h"
 #include "context/menu/MenuContext.h"
+#include "context/editor/EditorContext.h"
 #include "widget/menu/item/MenuItem.h"
 #include "widget/menu/item/ToggleItem.h"
 #include "widget/progress/ProgressBar.h"
@@ -24,6 +25,22 @@ const char STR_BACK_IMPORT[] = "Отримати у фоні";
 
 bool FilesContext::loop()
 {
+  if (_mode == MODE_EDITOR)
+  {
+    if (_editor_context->isReleased())
+    {
+      delete _editor_context;
+      _editor_context = nullptr;
+      _mode = MODE_NAVIGATION;
+      getLayout()->drawForced();
+    }
+    else
+    {
+      _editor_context->tick();
+      return false;
+    }
+  }
+
   if (_mode == MODE_LUA)
   {
     if (_lua_context->isReleased())
@@ -90,6 +107,7 @@ FilesContext::~FilesContext()
   delete _dir_img;
   delete _lua_img;
   delete _lua_context;
+  delete _editor_context;
   delete _notification;
   delete _preview_resource;
 }
@@ -699,11 +717,10 @@ void FilesContext::ok()
   {
     loadSelectedItemText();
     const uint16_t id = getSelectedItemID();
-    if (id > 0 && id <= _files.size() && !_files[id - 1].isDir() &&
-        (_files[id - 1].nameEndsWith(STR_BMP_EXT) || _files[id - 1].nameEndsWith(".BMP")))
-      showImagePreview();
-    else
+    if (id == 0 || id > _files.size() || _files[id - 1].isDir())
       openNextLevel();
+    else
+      openSelectedFile();
   }
   else if (_mode == MODE_CONTEXT_MENU)
   {
@@ -778,6 +795,44 @@ void FilesContext::back()
     stopFileServer();
   else if (_mode == MODE_NEW_DIR_DIALOG || _mode == MODE_RENAME_DIALOG)
     hideDialog();
+}
+
+void FilesContext::openSelectedFile()
+{
+  const int32_t dot = _sel_item_text.lastIndexOf('.');
+  String extension = dot >= 0 ? _sel_item_text.substring(dot) : String();
+  extension.toLowerCase();
+  if (extension == STR_BMP_EXT)
+  {
+    showImagePreview();
+    return;
+  }
+
+  const char* text_extensions[] = {".txt", ".csv", ".lua", ".log"};
+  bool is_text = dot < 0;
+  for (const char* text_extension : text_extensions)
+  {
+    if (extension == text_extension)
+    {
+      is_text = true;
+      break;
+    }
+  }
+  if (!is_text)
+    return;
+
+  String path = makePathFromBreadcrumbs();
+  path += "/";
+  path += _sel_item_text;
+  _editor_context = new EditorContext(path);
+  if (!_editor_context->isReady())
+  {
+    delete _editor_context;
+    _editor_context = nullptr;
+    showResultToast(false);
+    return;
+  }
+  _mode = MODE_EDITOR;
 }
 
 void FilesContext::showImagePreview()
