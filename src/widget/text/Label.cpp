@@ -96,6 +96,11 @@ namespace pixeler
     return _text;
   }
 
+  uint16_t Label::getTextWidth() const
+  {
+    return calcTextPixels();
+  }
+
   void Label::setTextSize(uint8_t size)
   {
     if (size == 0)

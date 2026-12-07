@@ -26,6 +26,11 @@ namespace pixeler
     onDraw();
   }
 
+  bool IWidget::isChanged() const
+  {
+    return _is_changed;
+  }
+
   void IWidget::setPos(uint16_t x, uint16_t y)
   {
     _x_pos = x;

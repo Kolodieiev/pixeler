@@ -79,6 +79,13 @@ namespace pixeler
     const String& getText() const;
 
     /**
+     * @brief Повертає ширину тексту з урахуванням шрифту та його розміру.
+     *
+     * @return Ширина тексту в пікселях.
+     */
+    uint16_t getTextWidth() const;
+
+    /**
      * @brief Встановлює розмір тексту.
      *
      * @param size Розмір тексту. Значення може бути від 1 до 7.
