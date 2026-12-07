@@ -83,6 +83,9 @@ MenuContext::MenuContext()
   mp3_img->setHeight(ICO_WH);
   mp3_img->setSrc(HEADPHONES_IMG);
 
+  Label* mp3_lbl = WidgetCreator::getItemLabel(STR_MUSIC_ITEM, font_10x20);
+  mp3_item->setLabel(mp3_lbl);
+
   // Мапа
   MenuItem* map_item = WidgetCreator::getMenuItem(ID_ITEM_MAP);
   _menu->addItem(map_item);
