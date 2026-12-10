@@ -12,7 +12,6 @@
 #include "wifi_power/PrefWiFiPowerContext.h"
 
 static const char STR_WIFI_AUTOCONNECT[] = "Автопідключення до WiFi";
-static const char STR_LED_GREET[] = "Привітання LED";
 static const char STR_FILE_SERVER[] = "Файловий сервер";
 
 void PrefSelectContext::showSDErrTmpl()
@@ -73,18 +72,6 @@ void PrefSelectContext::showMainTmpl()
   _menu->addItem(bright_item);
   Label* bright_lbl = WidgetCreator::getItemLabel(STR_BRIGHT, font_10x20);
   bright_item->setLabel(bright_lbl);
-
-  //
-
-  ToggleItem* led_greet_item = wifi_autoconn_item->clone(ITEM_ID_LED_GREET);
-  _menu->addItem(led_greet_item);
-  led_greet_item->getLabel()->setText(STR_LED_GREET);
-
-  String led_greet_str = SettingsManager::get(STR_PREF_LED_GREET);
-  if (led_greet_str.equals("1"))
-    led_greet_item->getToggle()->setOn(true);
-  else
-    led_greet_item->getToggle()->setOn(false);
 
   //
 
@@ -177,21 +164,6 @@ void PrefSelectContext::ok()
     else
     {
       if (SettingsManager::set(STR_PREF_WIFI_AUTOCONNECT, "1", STR_WIFI_SUBDIR))
-        toggle->setOn(true);
-    }
-  }
-  else if (id == ITEM_ID_LED_GREET)
-  {
-    ToggleItem* toggle = _menu->getCurrItem()->castTo<ToggleItem>();
-
-    if (toggle->isOn())
-    {
-      if (SettingsManager::set(STR_PREF_LED_GREET, "0"))
-        toggle->setOn(false);
-    }
-    else
-    {
-      if (SettingsManager::set(STR_PREF_LED_GREET, "1"))
         toggle->setOn(true);
     }
   }
