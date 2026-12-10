@@ -10,9 +10,9 @@
 
 #include <vector>
 
-#include "../IWidget.h"
-#include "lib/map/MapController.h"
-#include "lib/map/MapVectorTile.h"
+#include "MapController.h"
+#include "MapVectorTile.h"
+#include "widget/IWidget.h"
 
 namespace pixeler
 {
@@ -273,10 +273,10 @@ namespace pixeler
                     const MapVectorTile::Feature& feature,
                     float tile_x,
                     float tile_y,
-                     float tile_size,
-                     uint16_t color,
-                     uint8_t thickness,
-                     RoadBoundsCacheEntry* bounds);
+                    float tile_size,
+                    uint16_t color,
+                    uint8_t thickness,
+                    RoadBoundsCacheEntry* bounds);
     void renderPolygon(const MapVectorTile::Layer& layer,
                        const MapVectorTile::Feature& feature,
                        float tile_x,
@@ -302,8 +302,7 @@ namespace pixeler
      * @param tile_y Координата Y тайла на екрані.
      * @param tile_size Розмір тайла на екрані.
      */
-    void drawMapLabel(MapVectorTile::Slice geometry_data, MapVectorTile::Slice value, uint32_t type,
-                      uint32_t extent, bool place, float tile_x, float tile_y, float tile_size);
+    void drawMapLabel(MapVectorTile::Slice geometry_data, MapVectorTile::Slice value, uint32_t type, uint32_t extent, bool place, float tile_x, float tile_y, float tile_size);
 
   private:
     MapController* _controller;

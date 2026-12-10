@@ -6,7 +6,7 @@
 #include <limits.h>
 #include <stdlib.h>
 
-#include "../zlib/zlib.h"
+#include "lib/zlib/zlib.h"
 
 static constexpr uInt OUTPUT_CHUNK_SIZE = 64u * 1024u;
 static constexpr unsigned long YIELD_INTERVAL = 25UL;
