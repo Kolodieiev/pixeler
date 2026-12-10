@@ -5,6 +5,7 @@
 #include "context/menu/MenuContext.h"
 #include "lib/synth/SynthGenerator.h"
 #include "manager/SettingsManager.h"
+#include "manager/res/JpegLoader.h"
 #include "res/def_wpp.h"
 #include "util/volt_util.h"
 
@@ -378,8 +379,19 @@ HomeContext::HomeContext()
   String walpp_path = SettingsManager::get(STR_WALLPP_FILENAME);
   if (!walpp_path.isEmpty())
   {
-    BmpLoader loader;
-    _wall_res = loader.load(walpp_path.c_str());
+    const int32_t dot = walpp_path.lastIndexOf('.');
+    String extension = dot >= 0 ? walpp_path.substring(dot) : String();
+    extension.toLowerCase();
+    if (extension == ".jpg" || extension == ".jpeg")
+    {
+      JpegLoader loader;
+      _wall_res = loader.load(walpp_path.c_str());
+    }
+    else
+    {
+      BmpLoader loader;
+      _wall_res = loader.load(walpp_path.c_str());
+    }
 
     if (_wall_res)
     {

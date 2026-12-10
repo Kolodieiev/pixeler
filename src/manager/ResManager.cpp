@@ -1,6 +1,7 @@
 #include "ResManager.h"
 
 #include "res/BmpLoader.h"
+#include "res/JpegLoader.h"
 #include "res/WavLoader.h"
 #include "util/string_util.h"
 
@@ -19,6 +20,11 @@ namespace pixeler
     if (endsWith(path, ".bmp"))
     {
       BmpLoader loader;
+      resource = loader.load(path, res_name);
+    }
+    else if (endsWith(path, ".jpg") || endsWith(path, ".jpeg"))
+    {
+      JpegLoader loader;
       resource = loader.load(path, res_name);
     }
     else if (endsWith(path, ".wav"))

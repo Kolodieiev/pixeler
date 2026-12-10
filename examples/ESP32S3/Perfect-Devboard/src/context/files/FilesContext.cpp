@@ -3,12 +3,16 @@
 #include "lib/qr/QR_Gen.h"
 #include "manager/SettingsManager.h"
 #include "manager/res/BmpLoader.h"
+#include "manager/res/JpegLoader.h"
 //
 #include "../WidgetCreator.h"
-#include "./res/folder.h"
-#include "./res/lua.h"
-#include "context/menu/MenuContext.h"
+#include "./res/ico_audio.h"
+#include "./res/ico_folder.h"
+#include "./res/ico_img.h"
+#include "./res/ico_txt.h"
 #include "context/editor/EditorContext.h"
+#include "context/menu/MenuContext.h"
+#include "util/string_util.h"
 #include "widget/menu/item/MenuItem.h"
 #include "widget/menu/item/ToggleItem.h"
 #include "widget/progress/ProgressBar.h"
@@ -17,11 +21,74 @@
 #define PADDING_BOTT 40
 #define MENU_ITEMS_NUM 6
 
-const char STR_SIZE[] = "File size:";
-const char STR_LUA_EXT[] = ".lua";
-const char STR_BMP_EXT[] = ".bmp";
-const char STR_SET_WALLPP[] = "На шпалери";
-const char STR_BACK_IMPORT[] = "Отримати у фоні";
+static const char STR_SIZE[] = "File size:";
+
+// Editable
+static const char STR_LUA_EXT[] = ".lua";
+static const char STR_TXT_EXT[] = ".txt";
+static const char STR_CSV_EXT[] = ".csv";
+static const char STR_LOG_EXT[] = ".log";
+static const char STR_MD_EXT[] = ".md";
+
+// Audio
+static const char STR_MP3_EXT[] = ".mp3";
+static const char STR_AAC_EXT[] = ".aac";
+static const char STR_FLAC_EXT[] = ".flac";
+static const char STR_M4A_EXT[] = ".m4a";
+static const char STR_OGG_EXT[] = ".ogg";
+static const char STR_ASX_EXT[] = ".asx";
+static const char STR_M3U_EXT[] = "m3u";
+static const char STR_PLS_EXT[] = ".pls";
+static const char STR_M3U8_EXT[] = ".m3u8";
+
+// Image
+static const char STR_BMP_EXT[] = ".bmp";
+static const char STR_JPEG_EXT[] = ".jpeg";
+static const char STR_JPG_EXT[] = ".jpg";
+
+//
+static const char STR_SET_WALLPP[] = "На шпалери";
+static const char STR_BACK_IMPORT[] = "Отримати у фоні";
+
+static bool isEditable(const char* filename)
+{
+  if (endsWith(filename, STR_LUA_EXT) ||
+      endsWith(filename, STR_TXT_EXT) ||
+      endsWith(filename, STR_CSV_EXT) ||
+      endsWith(filename, STR_LOG_EXT) ||
+      endsWith(filename, STR_MD_EXT))
+    return true;
+
+  return false;
+}
+
+static bool isAudio(const char* filename)
+{
+  if (endsWith(filename, STR_MP3_EXT) ||
+      endsWith(filename, STR_AAC_EXT) ||
+      endsWith(filename, STR_M4A_EXT) ||
+      endsWith(filename, STR_ASX_EXT) ||
+      endsWith(filename, STR_M3U_EXT) ||
+      endsWith(filename, STR_PLS_EXT) ||
+      endsWith(filename, STR_FLAC_EXT) ||
+      endsWith(filename, STR_M3U8_EXT) ||
+      endsWith(filename, STR_OGG_EXT))
+    return true;
+
+  return false;
+}
+
+static bool isImage(const char* filename)
+{
+  if (endsWith(filename, STR_BMP_EXT) ||
+      endsWith(filename, STR_JPEG_EXT) ||
+      endsWith(filename, STR_JPG_EXT) ||
+      endsWith(filename, ".JPEG") ||
+      endsWith(filename, ".JPG"))
+    return true;
+
+  return false;
+}
 
 bool FilesContext::loop()
 {
@@ -82,8 +149,17 @@ FilesContext::FilesContext()
   _dir_img->setSrc(FOLDER_IMG);
   _dir_img->setTransparent(true);
 
-  _lua_img = _dir_img->clone(1);
-  _lua_img->setSrc(LUA_IMG);
+  // Для всіх файлів, що відкриваються в текстовому редакторі
+  _ico_txt = _dir_img->clone(1);
+  _ico_txt->setSrc(ICO_TXT);
+
+  // Для всіх підтримуваних аудіо-файлів
+  _ico_audio = _dir_img->clone(1);
+  _ico_audio->setSrc(ICO_AUDIO);
+
+  // Для всіх підтримуваних файлів-зображень
+  _ico_img = _dir_img->clone(1);
+  _ico_img->setSrc(ICO_IMG);
 
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -110,7 +186,9 @@ FilesContext::~FilesContext()
   _fs.onCopyProgress(nullptr, nullptr);
 
   delete _dir_img;
-  delete _lua_img;
+  delete _ico_audio;
+  delete _ico_txt;
+  delete _ico_img;
   delete _lua_context;
   delete _editor_context;
   delete _notification;
@@ -335,6 +413,15 @@ void FilesContext::showContextMenu()
           }
           _fs.closeFile(bmp_file);
         }
+      }
+      else if (isImage(_files[id - 1].getName()))
+      {
+        MenuItem* set_wall_item = WidgetCreator::getMenuItem(ID_ITEM_SET_WALLPP);
+        _context_menu->addItem(set_wall_item);
+
+        Label* set_wall_lbl = WidgetCreator::getItemLabel(STR_SET_WALLPP, font_unifont);
+        set_wall_item->setLabel(set_wall_lbl);
+        set_wall_lbl->setHPadding(1);
       }
 
       // копіювати
@@ -758,28 +845,16 @@ void FilesContext::back()
 void FilesContext::openSelectedFile()
 {
   const String name = _files_list->getCurrItemText();
-  const int32_t dot = name.lastIndexOf('.');
-  String extension = dot >= 0 ? name.substring(dot) : String();
-  extension.toLowerCase();
 
-  if (extension == STR_BMP_EXT)
+  if (isImage(name.c_str()))
   {
     showImagePreview();
     return;
   }
 
-  const char* text_extensions[] = {".txt", ".csv", ".lua", ".log"};
-  bool is_text = dot < 0;
-  for (const char* text_extension : text_extensions)
-  {
-    if (extension == text_extension)
-    {
-      is_text = true;
-      break;
-    }
-  }
+  // TODO додати відтворення аудіо в окремому контексті
 
-  if (!is_text)
+  if (!isEditable(name.c_str()))
     return;
 
   String path = makePathFromBreadcrumbs();
@@ -804,8 +879,16 @@ void FilesContext::showImagePreview()
   path += "/";
   path += _files_list->getCurrItemText();
 
-  BmpLoader loader;
-  _preview_resource = loader.load(path.c_str());
+  if (endsWith(path.c_str(), STR_BMP_EXT))
+  {
+    BmpLoader loader;
+    _preview_resource = loader.load(path.c_str());
+  }
+  else
+  {
+    JpegLoader loader;
+    _preview_resource = loader.load(path.c_str());
+  }
   if (!_preview_resource)
   {
     showResultToast(false);
@@ -1083,12 +1166,17 @@ void FilesContext::makeMenuFilesItems(std::vector<MenuItem*>& items, uint16_t fi
     lbl->setAutoscrollInFocus(true);
     lbl->setFont(font_10x20);
 
+    const char* filename = _files[i].getName();
     if (_files[i].isDir())
       item->setImage(_dir_img->clone(1));
-    else if (_files[i].nameEndsWith(STR_LUA_EXT))
-      item->setImage(_lua_img->clone(1));
+    else if (isEditable(filename))
+      item->setImage(_ico_txt->clone(1));
+    else if (isAudio(filename))
+      item->setImage(_ico_audio->clone(1));
+    else if (isImage(filename))
+      item->setImage(_ico_img->clone(1));
 
-    lbl->setText(_files[i].getName());
+    lbl->setText(filename);
   }
 }
 
@@ -1236,6 +1324,18 @@ void FilesContext::saveWallppSettings()
   String path_to_bmp = makePathFromBreadcrumbs();
   path_to_bmp += "/";
   path_to_bmp += _files_list->getCurrItemText();
+
+  if (!endsWith(path_to_bmp.c_str(), STR_BMP_EXT))
+  {
+    JpegLoader loader;
+    ImageResource* image = loader.load(path_to_bmp.c_str());
+    if (!image)
+    {
+      showToast(STR_FAIL);
+      return;
+    }
+    delete image;
+  }
 
   if (!SettingsManager::set(STR_WALLPP_FILENAME, path_to_bmp))
     showToast(STR_FAIL);

@@ -139,7 +139,7 @@ private:
   void executeScript();
   void saveWallppSettings();
   /**
-   * @brief Відкриває попередній перегляд вибраного BMP-файлу.
+   * @brief Відкриває попередній перегляд вибраного зображення.
    */
   void showImagePreview();
   /**
@@ -161,7 +161,9 @@ private:
   LuaContext* _lua_context{nullptr};
   EditorContext* _editor_context{nullptr};
   Notification* _notification{nullptr};
-  Image* _lua_img{nullptr};
+  Image* _ico_audio{nullptr};
+  Image* _ico_txt{nullptr};
+  Image* _ico_img{nullptr};
   Label* _msg_lbl{nullptr};
   Image* _qr_img{nullptr};
   uint16_t* _qr_img_buff{nullptr};

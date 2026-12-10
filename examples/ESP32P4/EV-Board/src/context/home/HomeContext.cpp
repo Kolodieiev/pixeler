@@ -4,6 +4,7 @@
 #include "../resources/ico/battery.h"
 #include "context/menu/MenuContext.h"
 #include "manager/SettingsManager.h"
+#include "manager/res/JpegLoader.h"
 
 #define UPD_DISPLAY_INTERVAL_MS 5000UL
 
@@ -18,8 +19,19 @@ HomeContext::HomeContext()
 
   if (!walpp_path.isEmpty())
   {
-    BmpLoader loader;
-    _wall_res = loader.load(walpp_path.c_str());
+    const int32_t dot = walpp_path.lastIndexOf('.');
+    String extension = dot >= 0 ? walpp_path.substring(dot) : String();
+    extension.toLowerCase();
+    if (extension == ".jpg" || extension == ".jpeg")
+    {
+      JpegLoader loader;
+      _wall_res = loader.load(walpp_path.c_str());
+    }
+    else
+    {
+      BmpLoader loader;
+      _wall_res = loader.load(walpp_path.c_str());
+    }
 
     if (_wall_res)
     {

@@ -3,14 +3,20 @@
 #include "lib/qr/QR_Gen.h"
 #include "manager/SettingsManager.h"
 #include "manager/res/BmpLoader.h"
+#include "manager/res/JpegLoader.h"
 //
 #include "../WidgetCreator.h"
 #include "./res/folder.h"
-#include "./res/lua.h"
+#include "./res/ico_audio.h"
+#include "./res/ico_img.h"
+#include "./res/ico_txt.h"
 #include "context/menu/MenuContext.h"
 #include "widget/menu/item/MenuItem.h"
 #include "widget/menu/item/ToggleItem.h"
 #include "widget/progress/ProgressBar.h"
+
+static const char STR_JPG_EXT[] = ".jpg";
+static const char STR_JPEG_EXT[] = ".jpeg";
 
 #define UPD_TRACK_INF_INTERVAL 1000UL
 #define PADDING_BOTT 60
@@ -64,8 +70,12 @@ FilesContext::FilesContext()
   _dir_img->setSrc(FOLDER_IMG);
   _dir_img->setTransparent(true);
 
-  _lua_img = _dir_img->clone(1);
-  _lua_img->setSrc(LUA_IMG);
+  _ico_txt = _dir_img->clone(1);
+  _ico_txt->setSrc(ICO_TXT);
+  _ico_audio = _dir_img->clone(1);
+  _ico_audio->setSrc(ICO_AUDIO);
+  _ico_img = _dir_img->clone(1);
+  _ico_img->setSrc(ICO_IMG);
 
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -88,7 +98,9 @@ FilesContext::FilesContext()
 FilesContext::~FilesContext()
 {
   delete _dir_img;
-  delete _lua_img;
+  delete _ico_txt;
+  delete _ico_audio;
+  delete _ico_img;
   delete _lua_context;
   delete _notification;
   delete _preview_resource;
@@ -284,6 +296,11 @@ void FilesContext::showContextMenu()
   {
     if (!_files[id - 1].isDir())
     {
+      const String filename = _files[id - 1].getName();
+      const int32_t dot = filename.lastIndexOf('.');
+      String extension = dot >= 0 ? filename.substring(dot) : String();
+      extension.toLowerCase();
+
       // Виконати Lua-скрипт
       if (_files[id - 1].nameEndsWith(STR_LUA_EXT))
       {
@@ -315,6 +332,15 @@ void FilesContext::showContextMenu()
           }
           _fs.closeFile(bmp_file);
         }
+      }
+      else if (extension == STR_JPG_EXT || extension == STR_JPEG_EXT)
+      {
+        MenuItem* set_wall_item = WidgetCreator::getMenuItem(ID_ITEM_SET_WALLPP);
+        _context_menu->addItem(set_wall_item);
+
+        Label* set_wall_lbl = WidgetCreator::getItemLabel(STR_SET_WALLPP, font_unifont);
+        set_wall_item->setLabel(set_wall_lbl);
+        set_wall_lbl->setHPadding(1);
       }
 
       // копіювати
@@ -699,8 +725,11 @@ void FilesContext::ok()
   {
     loadSelectedItemText();
     const uint16_t id = getSelectedItemID();
+    const int32_t dot = _sel_item_text.lastIndexOf('.');
+    String extension = dot >= 0 ? _sel_item_text.substring(dot) : String();
+    extension.toLowerCase();
     if (id > 0 && id <= _files.size() && !_files[id - 1].isDir() &&
-        (_files[id - 1].nameEndsWith(STR_BMP_EXT) || _files[id - 1].nameEndsWith(".BMP")))
+        (extension == STR_BMP_EXT || extension == STR_JPG_EXT || extension == STR_JPEG_EXT))
       showImagePreview();
     else
       openNextLevel();
@@ -786,8 +815,19 @@ void FilesContext::showImagePreview()
   path += "/";
   path += _sel_item_text;
 
-  BmpLoader loader;
-  _preview_resource = loader.load(path.c_str());
+  const int32_t dot = path.lastIndexOf('.');
+  String extension = dot >= 0 ? path.substring(dot) : String();
+  extension.toLowerCase();
+  if (extension == STR_BMP_EXT)
+  {
+    BmpLoader loader;
+    _preview_resource = loader.load(path.c_str());
+  }
+  else
+  {
+    JpegLoader loader;
+    _preview_resource = loader.load(path.c_str());
+  }
   if (!_preview_resource)
   {
     showResultToast(false);
@@ -1012,12 +1052,25 @@ void FilesContext::makeMenuFilesItems(std::vector<MenuItem*>& items, uint16_t fi
     lbl->setAutoscrollInFocus(true);
     lbl->setFont(font_10x20);
 
+    const char* filename = _files[i].getName();
     if (_files[i].isDir())
       item->setImage(_dir_img->clone(1));
-    else if (_files[i].nameEndsWith(STR_LUA_EXT))
-      item->setImage(_lua_img->clone(1));
+    else
+    {
+      const String name = filename;
+      const int32_t dot = name.lastIndexOf('.');
+      String extension = dot >= 0 ? name.substring(dot) : String();
+      extension.toLowerCase();
+      if (extension == ".lua" || extension == ".txt" || extension == ".csv" || extension == ".log" || extension == ".md")
+        item->setImage(_ico_txt->clone(1));
+      else if (extension == ".mp3" || extension == ".aac" || extension == ".flac" || extension == ".m4a" ||
+               extension == ".ogg" || extension == ".asx" || extension == ".m3u" || extension == ".pls" || extension == ".m3u8")
+        item->setImage(_ico_audio->clone(1));
+      else if (extension == STR_BMP_EXT || extension == STR_JPG_EXT || extension == STR_JPEG_EXT)
+        item->setImage(_ico_img->clone(1));
+    }
 
-    lbl->setText(_files[i].getName());
+    lbl->setText(filename);
   }
 }
 
@@ -1172,11 +1225,27 @@ void FilesContext::saveWallppSettings()
 
   hideContextMenu();
 
-  String path_to_bmp = makePathFromBreadcrumbs();
-  path_to_bmp += "/";
-  path_to_bmp += _sel_item_text;
+  String path_to_image = makePathFromBreadcrumbs();
+  path_to_image += "/";
+  path_to_image += _sel_item_text;
 
-  if (!SettingsManager::set(STR_WALLPP_FILENAME, path_to_bmp))
+  const int32_t dot = path_to_image.lastIndexOf('.');
+  String extension = dot >= 0 ? path_to_image.substring(dot) : String();
+  extension.toLowerCase();
+  if (extension == STR_JPG_EXT || extension == STR_JPEG_EXT)
+  {
+    JpegLoader loader;
+    ImageResource* image = loader.load(path_to_image.c_str());
+    if (!image)
+    {
+      showToast(STR_FAIL);
+      return;
+    }
+
+    delete image;
+  }
+
+  if (!SettingsManager::set(STR_WALLPP_FILENAME, path_to_image))
     showToast(STR_FAIL);
   else
     showToast(STR_SUCCESS);
