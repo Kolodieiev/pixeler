@@ -4,9 +4,9 @@
  */
 #pragma once
 
-#include <sdkconfig.h>
+#include "defines.h"
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) || defined(__linux__)
 
 #include "MapGenerator.h"
 
@@ -58,6 +58,11 @@ namespace pixeler
      * @return true Якщо координати допустимі. false - інакше.
      */
     bool setPosition(float latitude, float longitude);
+
+    /**
+     * @brief Скидає позицію та вмикає режим стеження за наступною позицією.
+     */
+    void clearPosition();
 
     /**
      * @brief Встановлює масштаб відображення від мінімального zoom архіву до Z17.

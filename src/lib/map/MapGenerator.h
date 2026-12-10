@@ -4,9 +4,9 @@
  */
 #pragma once
 
-#include <sdkconfig.h>
+#include "defines.h"
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) || defined(__linux__)
 
 #include <Arduino.h>
 #include <stdio.h>
@@ -118,6 +118,16 @@ namespace pixeler
     bool getBounds(Bounds& bounds) const;
 
     /**
+     * @brief Шукає тайл поблизу центру меж архіву або перший доступний тайл.
+     *
+     * @param zoom Рівень масштабу тайла в архіві.
+     * @param[out] latitude Широта точки всередині тайла та меж архіву.
+     * @param[out] longitude Довгота точки всередині тайла та меж архіву.
+     * @return Result Результат пошуку.
+     */
+    Result getFirstTilePosition(uint8_t zoom, float& latitude, float& longitude);
+
+    /**
      * @brief Перевіряє, чи відкрито архів.
      *
      * @return true Якщо архів відкрито. false - інакше.
@@ -141,6 +151,19 @@ namespace pixeler
     Result readAt(uint32_t offset, void* buffer, size_t size);
     Result readSection(uint32_t offset, uint32_t size, uint8_t compression, uint8_t*& data, size_t& data_size);
     Result findTile(uint32_t id, uint32_t& offset, uint32_t& size);
+
+    /**
+     * @brief Шукає перший ідентифікатор тайла в діапазоні індексу.
+     *
+     * @param dir_offset Зміщення каталогу у файлі.
+     * @param dir_size Розмір стисненого каталогу.
+     * @param depth Глибина вкладеності каталогу.
+     * @param first_id Перший ідентифікатор шуканого діапазону.
+     * @param last_id Останній ідентифікатор шуканого діапазону.
+     * @param[out] id Знайдений ідентифікатор тайла.
+     * @return Result Результат пошуку.
+     */
+    Result findFirstTile(uint32_t dir_offset, uint32_t dir_size, uint8_t depth, uint32_t first_id, uint32_t last_id, uint32_t& id);
     static bool readVarint(const uint8_t* data, size_t size, size_t& pos, uint64_t& value);
     static uint32_t tileId(uint8_t zoom, uint32_t x, uint32_t y);
     bool evictTile();

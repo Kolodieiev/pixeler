@@ -1,8 +1,8 @@
 #include "MapContext.h"
 
 #include <cmath>
-#include <cstdlib>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "../WidgetCreator.h"
@@ -21,8 +21,6 @@ static constexpr size_t MAX_POINT_FILE_SIZE = 64;
 static constexpr uint32_t MAP_WORLD_SIZE = 1u << 25;
 static constexpr uint8_t DAYS_IN_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 static constexpr uint8_t UTC_OFFSET_HOURS = 2;
-static constexpr float INITIAL_LATITUDE = 50.25465f;
-static constexpr float INITIAL_LONGITUDE = 28.65867f;
 static constexpr uint8_t GPS_UART_NUMBER = 1;
 static constexpr int8_t GPS_PIN_RX = 13;
 static constexpr int8_t GPS_PIN_TX = 12;
@@ -53,11 +51,7 @@ MapContext::MapContext()
       _gps_service(_gps_receiver)
 {
   setCpuFrequency(FREQ_MAX);
-  if (!_controller.setPosition(INITIAL_LATITUDE, INITIAL_LONGITUDE))
-  {
-    showMessage("Некоректна початкова позиція");
-    return;
-  }
+
   if (!_fs.isMounted())
   {
     showMessage("Карта пам'яті недоступна");
@@ -107,9 +101,9 @@ void MapContext::pollGps()
   _gps_active = has_fix && fix.activity_valid && now - fix.activity_updated_at <= GPS_ACTIVITY_MAX_AGE;
   const bool valid_position = has_fix && fix.valid && now - fix.updated_at <= GPS_FIX_MAX_AGE;
   _satellites_used = _gps_active && valid_position && fix.satellites_used_valid &&
-                             now - fix.satellites_used_updated_at <= GPS_SATELLITES_MAX_AGE
-                            ? fix.satellites_used
-                            : 0;
+          now - fix.satellites_used_updated_at <= GPS_SATELLITES_MAX_AGE ?
+      fix.satellites_used :
+      0;
   updateHeader();
   if (!valid_position)
   {
@@ -492,6 +486,22 @@ bool MapContext::openMap(const char* name)
     showToast("Не вдалося відкрити мапу");
     return false;
   }
+
+  const uint8_t view_zoom = !_initial_zoom_set ? (_generator.getMinZoom() > INITIAL_ZOOM ? _generator.getMinZoom() : INITIAL_ZOOM) : _controller.getZoom();
+  const uint8_t tile_zoom = view_zoom > _generator.getMaxZoom() ? _generator.getMaxZoom() : view_zoom;
+  float latitude = 0.0f, longitude = 0.0f;
+  const MapGenerator::Result position_result = _generator.getFirstTilePosition(tile_zoom, latitude, longitude);
+
+  if (position_result != MapGenerator::Result::OK || !_controller.setPosition(latitude, longitude))
+  {
+    _controller.clearPosition();
+    log_e("Не вдалося визначити початкову позицію мапи: %u", static_cast<unsigned int>(position_result));
+  }
+  else
+  {
+    _controller.followPosition();
+  }
+
   _map_path = path;
   if (!_initial_zoom_set)
   {

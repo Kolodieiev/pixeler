@@ -1,6 +1,6 @@
 #include "MapController.h"
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) || defined(__linux__)
 
 #include <cmath>
 
@@ -19,12 +19,20 @@ namespace pixeler
 
   bool MapController::setPosition(float latitude, float longitude)
   {
-    if (!std::isfinite(latitude) || !std::isfinite(longitude) || latitude < -MAX_LATITUDE || latitude > MAX_LATITUDE || longitude < -180.0f || longitude > 180.0f)
+    if (!std::isfinite(latitude) ||
+        !std::isfinite(longitude) ||
+        latitude < -MAX_LATITUDE ||
+        latitude > MAX_LATITUDE ||
+        longitude < -180.0f ||
+        longitude > 180.0f)
       return false;
+
     if (longitude == 180.0f)
       longitude = -180.0f;
+
     if (_has_position && _latitude == latitude && _longitude == longitude)
       return true;
+
     _latitude = latitude;
     _longitude = longitude;
     const float radians = latitude * MAP_PI / 180.0f;
@@ -44,6 +52,16 @@ namespace pixeler
     }
     ++_revision;
     return true;
+  }
+
+  void MapController::clearPosition()
+  {
+    if (!_has_position && _mode == Mode::FOLLOW)
+      return;
+
+    _has_position = false;
+    _mode = Mode::FOLLOW;
+    ++_revision;
   }
 
   bool MapController::setZoom(uint8_t zoom)

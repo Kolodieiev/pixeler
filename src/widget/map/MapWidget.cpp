@@ -1,6 +1,6 @@
 #include "MapWidget.h"
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) || defined(__linux__)
 
 #include <stdlib.h>
 
@@ -232,7 +232,7 @@ namespace pixeler
     }
     if (coverage == MapController::Coverage::NO_POSITION)
     {
-      drawMessage("Координати не задано");
+      drawMessage("Мапа для цих координат відсутня");
       return;
     }
     if (coverage == MapController::Coverage::ERROR)
@@ -434,13 +434,13 @@ namespace pixeler
     const int32_t dx = world_dx / static_cast<int32_t>(display_scale);
     const int32_t dy = world_dy / static_cast<int32_t>(display_scale);
     const bool reuse = _drawing_terrain && _terrain_previous && _terrain_valid &&
-                       _terrain_map_revision == map_revision && _terrain_zoom == zoom &&
-                       _terrain_width == _width && _terrain_height == _height &&
-                       _terrain_x == getXPos() && _terrain_y == getYPos() &&
-                       _terrain_background == _back_color && _terrain_layers == layers &&
-                       world_dx % static_cast<int32_t>(display_scale) == 0 &&
-                       world_dy % static_cast<int32_t>(display_scale) == 0 &&
-                       (!dx || !dy) && abs(dx) < _width && abs(dy) < _height;
+        _terrain_map_revision == map_revision && _terrain_zoom == zoom &&
+        _terrain_width == _width && _terrain_height == _height &&
+        _terrain_x == getXPos() && _terrain_y == getYPos() &&
+        _terrain_background == _back_color && _terrain_layers == layers &&
+        world_dx % static_cast<int32_t>(display_scale) == 0 &&
+        world_dy % static_cast<int32_t>(display_scale) == 0 &&
+        (!dx || !dy) && abs(dx) < _width && abs(dy) < _height;
     _terrain_strip = reuse && (dx || dy);
     _terrain_clip_left = getXPos();
     _terrain_clip_top = getYPos();
@@ -485,13 +485,12 @@ namespace pixeler
     const int32_t new_min_y = origin_y + min_y;
     const int32_t new_max_y = origin_y + max_y;
     bool label_reuse = _cached_labels && _label_cache_valid && _label_cache_map_revision == map_revision &&
-                       _label_cache_zoom == zoom && _label_cache_layers == layers &&
-                       _label_cache_width == _width && _label_cache_height == _height &&
-                       _label_cache_x == getXPos() && _label_cache_y == getYPos() &&
-                       old_min_x <= new_max_x && old_max_x >= new_min_x &&
-                       old_min_y <= new_max_y && old_max_y >= new_min_y;
-    const bool label_update = label_reuse && (old_min_x != new_min_x || old_max_x != new_max_x ||
-                                              old_min_y != new_min_y || old_max_y != new_max_y);
+        _label_cache_zoom == zoom && _label_cache_layers == layers &&
+        _label_cache_width == _width && _label_cache_height == _height &&
+        _label_cache_x == getXPos() && _label_cache_y == getYPos() &&
+        old_min_x <= new_max_x && old_max_x >= new_min_x &&
+        old_min_y <= new_max_y && old_max_y >= new_min_y;
+    const bool label_update = label_reuse && (old_min_x != new_min_x || old_max_x != new_max_x || old_min_y != new_min_y || old_max_y != new_max_y);
     int32_t label_dx = static_cast<int32_t>(_label_cache_center_x) - static_cast<int32_t>(center_x);
     if (label_dx > static_cast<int32_t>(WORLD_PIXELS / 2u))
       label_dx -= static_cast<int32_t>(WORLD_PIXELS);
@@ -844,8 +843,10 @@ namespace pixeler
       const int32_t height = static_cast<int32_t>(text_height) + 3;
       for (uint8_t position = 0; position < 4; ++position)
       {
-        const int32_t left = position == 0 ? x + 5 : position == 1 ? x - width - 5 : x - width / 2;
-        const int32_t top = position < 2 ? y - height / 2 : position == 2 ? y - height - 5 : y + 5;
+        const int32_t left = position == 0 ? x + 5 : position == 1 ? x - width - 5 :
+                                                                     x - width / 2;
+        const int32_t top = position < 2 ? y - height / 2 : position == 2 ? y - height - 5 :
+                                                                            y + 5;
         const int32_t right = left + width;
         const int32_t bottom = top + height;
         if (left < getXPos() || top < getYPos() || right > getXPos() + _width || bottom > getYPos() + _height)
@@ -1302,10 +1303,11 @@ namespace pixeler
       {
         const uint32_t geometry_offset = static_cast<uint32_t>(feature.geometry.data - tile.data);
         const uint32_t index = (geometry_offset * 2654435761u ^ tile.x * 2246822519u ^
-                                tile.y * 3266489917u ^ tile.zoom) % BUILDING_BOUNDS_CACHE_SIZE;
+                                tile.y * 3266489917u ^ tile.zoom) %
+            BUILDING_BOUNDS_CACHE_SIZE;
         bounds = &_building_bounds[index];
         const bool hit = bounds->valid && bounds->geometry_offset == geometry_offset &&
-                         bounds->tile_x == tile.x && bounds->tile_y == tile.y && bounds->zoom == tile.zoom;
+            bounds->tile_x == tile.x && bounds->tile_y == tile.y && bounds->zoom == tile.zoom;
         if (hit)
         {
           if (_terrain_strip && _drawing_terrain && tile_size <= 4096.0f && layer.extent >= 256 &&
@@ -1331,7 +1333,7 @@ namespace pixeler
         }
       }
       const uint16_t color = pass == 0 ? 0xaed2 : pass == 1 ? 0x9dff :
-                                                               0xce59;
+                                                              0xce59;
       renderPolygon(layer, feature, tile_x, tile_y, tile_size, color, bounds);
     }
     else if (feature.type == 2)
@@ -1348,10 +1350,11 @@ namespace pixeler
         if (_road_bounds)
         {
           const uint32_t bounds_index = (geometry_offset * 2654435761u ^ tile.x * 2246822519u ^
-                                         tile.y * 3266489917u ^ tile.zoom) % ROAD_BOUNDS_CACHE_SIZE;
+                                         tile.y * 3266489917u ^ tile.zoom) %
+              ROAD_BOUNDS_CACHE_SIZE;
           bounds = &_road_bounds[bounds_index];
           bounds_hit = bounds->valid && bounds->geometry_offset == geometry_offset &&
-                       bounds->tile_x == tile.x && bounds->tile_y == tile.y && bounds->zoom == tile.zoom;
+              bounds->tile_x == tile.x && bounds->tile_y == tile.y && bounds->zoom == tile.zoom;
           if (bounds_hit && _terrain_strip && _drawing_terrain && tile_size <= 4096.0f && layer.extent >= 256 &&
               bounds->min_x >= -32768 && bounds->max_x <= 32768 &&
               bounds->min_y >= -32768 && bounds->max_y <= 32768)
@@ -1811,8 +1814,14 @@ namespace pixeler
     drawMapLabel(feature.geometry, value, feature.type, layer.extent, place, tile_x, tile_y, tile_size);
   }
 
-  void MapWidget::drawMapLabel(MapVectorTile::Slice geometry_data, MapVectorTile::Slice value, uint32_t type,
-                               uint32_t extent, bool place, float tile_x, float tile_y, float tile_size)
+  void MapWidget::drawMapLabel(MapVectorTile::Slice geometry_data,
+                               MapVectorTile::Slice value,
+                               uint32_t type,
+                               uint32_t extent,
+                               bool place,
+                               float tile_x,
+                               float tile_y,
+                               float tile_size)
   {
     MapVectorTile::Geometry geometry(geometry_data);
     MapVectorTile::Geometry::Command command;

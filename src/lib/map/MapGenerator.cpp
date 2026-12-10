@@ -1,11 +1,12 @@
 #include "MapGenerator.h"
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) || defined(__linux__)
 
 #include <limits.h>
-#include <new>
 #include <stdlib.h>
 #include <string.h>
+
+#include <cmath>
 
 #include "MapInflate.h"
 #include "manager/FileManager.h"
@@ -14,6 +15,9 @@ static constexpr size_t MAX_SECTION_SIZE = 4u * 1024u * 1024u;
 static constexpr uint8_t MAX_DIRECTORY_DEPTH = 4;
 static constexpr size_t MAX_CACHE_SIZE = 2u * 1024u * 1024u;
 static constexpr uint8_t MAX_CACHE_TILES = 8;
+static constexpr int32_t INITIAL_TILE_SEARCH_RADIUS = 8;
+static constexpr float MAP_PI = 3.14159265358979323846f;
+static constexpr float MAX_MAP_LATITUDE = 85.05112878f;
 
 namespace pixeler
 {
@@ -80,7 +84,7 @@ namespace pixeler
         return Result::TOO_LARGE;
       }
       *fields[i] = static_cast<uint32_t>(header[p]) | (static_cast<uint32_t>(header[p + 1]) << 8) |
-                   (static_cast<uint32_t>(header[p + 2]) << 16) | (static_cast<uint32_t>(header[p + 3]) << 24);
+          (static_cast<uint32_t>(header[p + 2]) << 16) | (static_cast<uint32_t>(header[p + 3]) << 24);
     }
     if (!_root_size || _root_offset > _file_size || _root_size > _file_size - _root_offset ||
         _leaf_offset > _file_size || _leaf_size > _file_size - _leaf_offset ||
@@ -94,7 +98,7 @@ namespace pixeler
     {
       const uint8_t pos = 102 + i * 4;
       const uint32_t raw = static_cast<uint32_t>(header[pos]) | (static_cast<uint32_t>(header[pos + 1]) << 8) |
-                           (static_cast<uint32_t>(header[pos + 2]) << 16) | (static_cast<uint32_t>(header[pos + 3]) << 24);
+          (static_cast<uint32_t>(header[pos + 2]) << 16) | (static_cast<uint32_t>(header[pos + 3]) << 24);
       *bounds[i] = raw <= INT32_MAX ? static_cast<int32_t>(raw) : -1 - static_cast<int32_t>(UINT32_MAX - raw);
     }
     if (_bounds.min_longitude < -1800000000 || _bounds.max_longitude > 1800000000 ||
@@ -162,7 +166,6 @@ namespace pixeler
     _cache_size -= entry->tile.size;
     --_cache_count;
     free(const_cast<uint8_t*>(entry->tile.data));
-    entry->~CacheEntry();
     free(entry);
     return true;
   }
@@ -236,6 +239,216 @@ namespace pixeler
       }
     }
     return ((1u << (2u * zoom)) - 1u) / 3u + distance;
+  }
+
+  MapGenerator::Result MapGenerator::findFirstTile(uint32_t dir_offset, uint32_t dir_size, uint8_t depth, uint32_t first_id, uint32_t last_id, uint32_t& id)
+  {
+    if (depth >= MAX_DIRECTORY_DEPTH)
+      return Result::UNSUPPORTED;
+
+    uint8_t* data = nullptr;
+    size_t length = 0;
+    Result result = readSection(dir_offset, dir_size, _internal_compression, data, length);
+    if (result != Result::OK)
+      return result;
+
+    size_t ids_pos = 0;
+    uint64_t count = 0, value = 0;
+    if (!readVarint(data, length, ids_pos, count) || !count || count > length)
+    {
+      free(data);
+      return Result::INVALID_ARCHIVE;
+    }
+    size_t runs_pos = ids_pos;
+    for (uint64_t i = 0; i < count; ++i)
+      if (!readVarint(data, length, runs_pos, value))
+      {
+        free(data);
+        return Result::INVALID_ARCHIVE;
+      }
+    size_t lengths_pos = runs_pos;
+    for (uint64_t i = 0; i < count; ++i)
+      if (!readVarint(data, length, lengths_pos, value))
+      {
+        free(data);
+        return Result::INVALID_ARCHIVE;
+      }
+    size_t offsets_pos = lengths_pos;
+    for (uint64_t i = 0; i < count; ++i)
+      if (!readVarint(data, length, offsets_pos, value))
+      {
+        free(data);
+        return Result::INVALID_ARCHIVE;
+      }
+
+    uint64_t current_id = 0, previous_end = 0;
+    result = Result::NOT_FOUND;
+    for (uint64_t i = 0; i < count; ++i)
+    {
+      uint64_t delta = 0, run = 0, entry_size = 0, encoded_offset = 0;
+      if (!readVarint(data, length, ids_pos, delta) || delta > UINT32_MAX - current_id ||
+          (i && delta == 0) || !readVarint(data, length, runs_pos, run) ||
+          !readVarint(data, length, lengths_pos, entry_size) || !entry_size || entry_size > UINT32_MAX ||
+          !readVarint(data, length, offsets_pos, encoded_offset) || (!i && !encoded_offset))
+      {
+        result = Result::INVALID_ARCHIVE;
+        break;
+      }
+      current_id += delta;
+      const uint64_t entry_offset = encoded_offset ? encoded_offset - 1 : previous_end;
+      if (entry_offset > UINT32_MAX || entry_size > UINT32_MAX - entry_offset)
+      {
+        result = Result::INVALID_ARCHIVE;
+        break;
+      }
+      previous_end = entry_offset + entry_size;
+      const uint32_t section_size = run ? _tiles_size : _leaf_size;
+      if (entry_offset > section_size || entry_size > section_size - entry_offset ||
+          (run && run - 1 > UINT32_MAX - current_id))
+      {
+        result = Result::INVALID_ARCHIVE;
+        break;
+      }
+      if (current_id > last_id)
+        break;
+
+      if (run)
+      {
+        const uint64_t candidate = current_id < first_id ? first_id : current_id;
+        if (candidate <= last_id && candidate - current_id < run)
+        {
+          id = static_cast<uint32_t>(candidate);
+          result = Result::OK;
+          break;
+        }
+      }
+      else
+      {
+        if (i + 1 < count)
+        {
+          size_t next_pos = ids_pos;
+          uint64_t next_delta = 0;
+          if (!readVarint(data, length, next_pos, next_delta) || !next_delta || next_delta > UINT32_MAX - current_id)
+          {
+            result = Result::INVALID_ARCHIVE;
+            break;
+          }
+          if (current_id + next_delta <= first_id)
+            continue;
+        }
+        result = findFirstTile(_leaf_offset + static_cast<uint32_t>(entry_offset),
+                               static_cast<uint32_t>(entry_size), depth + 1, first_id, last_id, id);
+        if (result != Result::NOT_FOUND)
+          break;
+      }
+    }
+    free(data);
+    return result;
+  }
+
+  MapGenerator::Result MapGenerator::getFirstTilePosition(uint8_t zoom, float& latitude, float& longitude)
+  {
+    if (!isOpen())
+      return Result::NOT_OPEN;
+    if (zoom < _min_zoom || zoom > _max_zoom)
+      return Result::INVALID_ARGUMENT;
+
+    const uint32_t side = 1u << zoom;
+    const uint32_t first_id = (side * side - 1u) / 3u;
+    uint32_t id = 0;
+    const float min_latitude = fmaxf(static_cast<float>(_bounds.min_latitude) / 10000000.0f, -MAX_MAP_LATITUDE);
+    const float max_latitude = fminf(static_cast<float>(_bounds.max_latitude) / 10000000.0f, MAX_MAP_LATITUDE);
+    if (min_latitude > max_latitude)
+      return Result::INVALID_ARCHIVE;
+
+    const float center_latitude = (min_latitude + max_latitude) * 0.5f;
+    const float center_longitude = (static_cast<float>(_bounds.min_longitude) / 10000000.0f +
+                                    static_cast<float>(_bounds.max_longitude) / 10000000.0f) *
+        0.5f;
+    const float radians = center_latitude * MAP_PI / 180.0f;
+    const float center_x = (center_longitude + 180.0f) / 360.0f * side;
+    const float center_y = (1.0f - logf(tanf(radians) + 1.0f / cosf(radians)) / MAP_PI) * 0.5f * side;
+    const int32_t origin_x = static_cast<int32_t>(fminf(static_cast<float>(side - 1u), fmaxf(0.0f, center_x)));
+    const int32_t origin_y = static_cast<int32_t>(fminf(static_cast<float>(side - 1u), fmaxf(0.0f, center_y)));
+    Result result = Result::NOT_FOUND;
+    for (int32_t radius = 0; radius <= INITIAL_TILE_SEARCH_RADIUS && result == Result::NOT_FOUND; ++radius)
+    {
+      for (int32_t dy = -radius; dy <= radius && result == Result::NOT_FOUND; ++dy)
+      {
+        for (int32_t dx = -radius; dx <= radius; ++dx)
+        {
+          if (radius && dx != -radius && dx != radius && dy != -radius && dy != radius)
+            continue;
+          const int32_t x = origin_x + dx;
+          const int32_t y = origin_y + dy;
+          if (x < 0 || y < 0 || x >= static_cast<int32_t>(side) || y >= static_cast<int32_t>(side))
+            continue;
+
+          uint32_t offset = 0, size = 0;
+          const uint32_t candidate = tileId(zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+          result = findTile(candidate, offset, size);
+          if (result == Result::OK)
+          {
+            const float west = static_cast<float>(x) / side * 360.0f - 180.0f;
+            const float east = static_cast<float>(x + 1) / side * 360.0f - 180.0f;
+            const float north = atanf(sinhf(MAP_PI * (1.0f - 2.0f * static_cast<float>(y) / side))) * 180.0f / MAP_PI;
+            const float south = atanf(sinhf(MAP_PI * (1.0f - 2.0f * static_cast<float>(y + 1) / side))) * 180.0f / MAP_PI;
+            if (east <= static_cast<float>(_bounds.min_longitude) / 10000000.0f ||
+                west >= static_cast<float>(_bounds.max_longitude) / 10000000.0f ||
+                north <= min_latitude || south >= max_latitude)
+            {
+              result = Result::NOT_FOUND;
+              continue;
+            }
+            id = candidate;
+            break;
+          }
+          if (result != Result::NOT_FOUND)
+            return result;
+        }
+      }
+    }
+    if (result == Result::NOT_FOUND)
+      result = findFirstTile(_root_offset, _root_size, 0, first_id, first_id + side * side - 1u, id);
+    if (result != Result::OK)
+      return result;
+
+    uint32_t distance = id - first_id;
+    uint32_t x = 0, y = 0;
+    for (uint32_t scale = 1; scale < side; scale *= 2)
+    {
+      const uint32_t rx = (distance / 2u) & 1u;
+      const uint32_t ry = (distance ^ rx) & 1u;
+      if (!ry)
+      {
+        if (rx)
+        {
+          x = scale - 1u - x;
+          y = scale - 1u - y;
+        }
+        const uint32_t temp = x;
+        x = y;
+        y = temp;
+      }
+      x += scale * rx;
+      y += scale * ry;
+      distance /= 4u;
+    }
+
+    const float west = static_cast<float>(x) / side * 360.0f - 180.0f;
+    const float east = static_cast<float>(x + 1u) / side * 360.0f - 180.0f;
+    const float north = atanf(sinhf(MAP_PI * (1.0f - 2.0f * static_cast<float>(y) / side))) * 180.0f / MAP_PI;
+    const float south = atanf(sinhf(MAP_PI * (1.0f - 2.0f * static_cast<float>(y + 1u) / side))) * 180.0f / MAP_PI;
+    const float min_lon = fmaxf(west, static_cast<float>(_bounds.min_longitude) / 10000000.0f);
+    const float max_lon = fminf(east, static_cast<float>(_bounds.max_longitude) / 10000000.0f);
+    const float min_lat = fmaxf(south, static_cast<float>(_bounds.min_latitude) / 10000000.0f);
+    const float max_lat = fminf(north, static_cast<float>(_bounds.max_latitude) / 10000000.0f);
+    if (min_lon >= max_lon || min_lat >= max_lat)
+      return Result::INVALID_ARCHIVE;
+
+    latitude = (min_lat + max_lat) * 0.5f;
+    longitude = (min_lon + max_lon) * 0.5f;
+    return Result::OK;
   }
 
   MapGenerator::Result MapGenerator::findTile(uint32_t id, uint32_t& offset, uint32_t& size)
@@ -418,7 +631,7 @@ namespace pixeler
       free(tile_data);
       return Result::NO_MEMORY;
     }
-    CacheEntry* entry = new (memory) CacheEntry{};
+    CacheEntry* entry = static_cast<CacheEntry*>(memory);
     entry->tile.data = tile_data;
     entry->tile.size = decoded_size;
     entry->tile.zoom = zoom;
