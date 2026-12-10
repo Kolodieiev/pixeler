@@ -890,14 +890,14 @@ namespace pixeler
     }
   }
 
-  std::vector<FileInfo> FileManager::index(const char* dir_path, IndexMode mode, const std::vector<String>& file_ext)
+  bool FileManager::index(const char* dir_path, IndexMode mode, const std::vector<String>& file_ext, std::vector<FileInfo>* out_entries)
   {
-    std::vector<FileInfo> result_vec;
+    out_entries->clear();
 
     if (!dirExist(dir_path))
-      return result_vec;
+      return false;
 
-    result_vec.reserve(40);
+    out_entries->reserve(40);
     String full_path = makeFullPath(dir_path);
 
     {
@@ -906,14 +906,27 @@ namespace pixeler
       if (!dir)
       {
         log_e("Помилка відкриття директорії %s", full_path.c_str());
-        return result_vec;
+        return false;
       }
 
       dirent* dir_entry{nullptr};
       unsigned long ts = millis();
 
-      while ((dir_entry = readdir(dir)) != nullptr)
+      while (true)
       {
+        errno = 0;
+        dir_entry = readdir(dir);
+        if (!dir_entry)
+        {
+          if (errno != 0)
+          {
+            log_e("Помилка читання директорії %s: %d", full_path.c_str(), errno);
+            closedir(dir);
+            out_entries->clear();
+            return false;
+          }
+          break;
+        }
         if (std::strcmp(dir_entry->d_name, ".") == 0 || std::strcmp(dir_entry->d_name, "..") == 0)
           continue;
 
@@ -938,12 +951,12 @@ namespace pixeler
         {
           case INDX_MODE_DIR:
             if (is_dir)
-              result_vec.emplace_back(dir_entry->d_name, true);
+              out_entries->emplace_back(dir_entry->d_name, true);
             break;
 
           case INDX_MODE_FILES:
             if (!is_dir)
-              result_vec.emplace_back(dir_entry->d_name, false);
+              out_entries->emplace_back(dir_entry->d_name, false);
             break;
 
           case INDX_MODE_FILES_EXT:
@@ -953,7 +966,7 @@ namespace pixeler
               {
                 if (endsWith(dir_entry->d_name, i.c_str()))
                 {
-                  result_vec.emplace_back(dir_entry->d_name, false);
+                  out_entries->emplace_back(dir_entry->d_name, false);
                   break;
                 }
               }
@@ -961,7 +974,7 @@ namespace pixeler
             break;
 
           case INDX_MODE_ALL:
-            result_vec.emplace_back(dir_entry->d_name, is_dir);
+            out_entries->emplace_back(dir_entry->d_name, is_dir);
             break;
         }
 
@@ -975,30 +988,30 @@ namespace pixeler
       closedir(dir);
     }
 
-    result_vec.shrink_to_fit();
-    std::sort(result_vec.begin(), result_vec.end());
+    out_entries->shrink_to_fit();
+    std::sort(out_entries->begin(), out_entries->end());
 
-    return result_vec;
+    return true;
   }
 
-  std::vector<FileInfo> FileManager::indexFilesByExt(const char* dir_path, const std::vector<String>& file_ext)
+  bool FileManager::indexFilesByExt(const char* dir_path, const std::vector<String>& file_ext, std::vector<FileInfo>* out_entries)
   {
-    return index(dir_path, INDX_MODE_FILES_EXT, file_ext);
+    return index(dir_path, INDX_MODE_FILES_EXT, file_ext, out_entries);
   }
 
-  std::vector<FileInfo> FileManager::indexFiles(const char* dir_path)
+  bool FileManager::indexFiles(const char* dir_path, std::vector<FileInfo>* out_entries)
   {
-    return index(dir_path, INDX_MODE_FILES, {});
+    return index(dir_path, INDX_MODE_FILES, {}, out_entries);
   }
 
-  std::vector<FileInfo> FileManager::indexDirs(const char* dir_path)
+  bool FileManager::indexDirs(const char* dir_path, std::vector<FileInfo>* out_entries)
   {
-    return index(dir_path, INDX_MODE_DIR, {});
+    return index(dir_path, INDX_MODE_DIR, {}, out_entries);
   }
 
-  std::vector<FileInfo> FileManager::indexAll(const char* dir_path)
+  bool FileManager::indexAll(const char* dir_path, std::vector<FileInfo>* out_entries)
   {
-    return index(dir_path, INDX_MODE_ALL, {});
+    return index(dir_path, INDX_MODE_ALL, {}, out_entries);
   }
 
   void FileManager::invokeTaskDone(bool result)

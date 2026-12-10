@@ -626,7 +626,12 @@ namespace pixeler
     const bool force_refresh = _server->hasArg("refresh");
     if (force_refresh || !_is_dir_cached || !_cached_dir.equals(rel_dir))
     {
-      _dir_entries = _fs.indexAll(full_dir.c_str());
+      if (!_fs.indexAll(full_dir.c_str(), &_dir_entries))
+      {
+        _is_dir_cached = false;
+        _server->send(500, "text/plain", "Directory read error");
+        return;
+      }
       std::sort(_dir_entries.begin(), _dir_entries.end(), [](const FileInfo& a, const FileInfo& b)
                 {
         if (a.isDir() != b.isDir())

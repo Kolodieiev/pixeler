@@ -2655,7 +2655,10 @@ void SynthContext::showFileListTmpl(FileListMode mode)
   _file_menu->setPos(DISPLAY_PADDING, header->getBottomYPos() + 4u);
   _file_menu->setLooped(true);
 
-  const std::vector<FileInfo> files = _fs.indexFiles(STR_SYNTH_DIR);
+  std::vector<FileInfo> files;
+  const bool indexed = _fs.indexFiles(STR_SYNTH_DIR, &files);
+  if (!indexed)
+    log_e("Не вдалося прочитати каталог синтезатора");
   uint16_t id = 1u;
   for (const FileInfo& info : files)
   {
@@ -2669,7 +2672,9 @@ void SynthContext::showFileListTmpl(FileListMode mode)
     }
   }
 
-  if (_file_menu->getSize() == 0u)
+  if (!indexed)
+    showToast(STR_ERR_NO_SD);
+  else if (_file_menu->getSize() == 0u)
     showToast(STR_ERR_NO_FILES);
 
   addHintLabel(STR_HINT_FILES, 1u);

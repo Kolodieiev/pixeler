@@ -118,33 +118,41 @@ namespace pixeler
      *
      * @param dir_path Шлях до папки, в якій повинна бути виконана індексація, вказаний без точки монтування
      * @param file_ext Розширення бінарних файлів, які повинні бути проіндексовані
-     * @return std::vector<FileInfo> Вектор, в який буде записано інформацію про виявленні бінарні файли
+     * @param[out] out_entries Адреса вектора результатів, не nullptr; очищується перед індексацією та у разі помилки.
+     * @return true Якщо каталог прочитано, зокрема якщо він порожній.
+     * @return false Якщо каталог недоступний або сталася помилка читання.
      */
-    std::vector<FileInfo> indexFilesByExt(const char* dir_path, const std::vector<String>& file_ext);
+    bool indexFilesByExt(const char* dir_path, const std::vector<String>& file_ext, std::vector<FileInfo>* out_entries);
 
     /**
      * @brief Індексує усі бінарні файли у вказаній папці без обходу вкладених директорій.
      *
      * @param dir_path  Шлях до папки, в якій повинна бути виконана індексація, вказаний без точки монтування
-     * @return std::vector<FileInfo> Вектор, в який буде записано інформацію про виявленні бінарні файли
+     * @param[out] out_entries Адреса вектора результатів, не nullptr; очищується перед індексацією та у разі помилки.
+     * @return true Якщо каталог прочитано, зокрема якщо він порожній.
+     * @return false Якщо каталог недоступний або сталася помилка читання.
      */
-    std::vector<FileInfo> indexFiles(const char* dir_path);
+    bool indexFiles(const char* dir_path, std::vector<FileInfo>* out_entries);
 
     /**
      * @brief Індексує усі папки у вказаній папці без обходу вкладених директорій.
      *
      * @param dir_path Шлях до папки, в якій повинна бути виконана індексація, вказаний без точки монтування
-     * @return std::vector<FileInfo> Вектор, в який буде записано інформацію про папки
+     * @param[out] out_entries Адреса вектора результатів, не nullptr; очищується перед індексацією та у разі помилки.
+     * @return true Якщо каталог прочитано, зокрема якщо він порожній.
+     * @return false Якщо каталог недоступний або сталася помилка читання.
      */
-    std::vector<FileInfo> indexDirs(const char* dir_path);
+    bool indexDirs(const char* dir_path, std::vector<FileInfo>* out_entries);
 
     /**
      * @brief Індексує усі папки та бінарні файли у вказаній папці без обходу вкладених директорій.
      *
      * @param dir_path Шлях до папки, в якій повинна бути виконана індексація, вказаний без точки монтування
-     * @return std::vector<FileInfo> Вектор, в який буде записано інформацію про папки та бінарні файли
+     * @param[out] out_entries Адреса вектора результатів, не nullptr; очищується перед індексацією та у разі помилки.
+     * @return true Якщо каталог успішно прочитано, навіть якщо він порожній.
+     * @return false Якщо каталог недоступний або сталася помилка читання.
      */
-    std::vector<FileInfo> indexAll(const char* dir_path);
+    bool indexAll(const char* dir_path, std::vector<FileInfo>* out_entries);
 
     /**
      * @brief Намагається створити та запустити задачу FreeRTOS, в процесі роботи якої, буде виконана спроба
@@ -415,7 +423,7 @@ namespace pixeler
 
     uint8_t getEntryTypeUnlocked(const char* path, dirent* entry = nullptr);
     //
-    std::vector<FileInfo> index(const char* dir_path, IndexMode mode, const std::vector<String>& file_ext);
+    bool index(const char* dir_path, IndexMode mode, const std::vector<String>& file_ext, std::vector<FileInfo>* out_entries);
     //
     void rm();
     void copyFile();
