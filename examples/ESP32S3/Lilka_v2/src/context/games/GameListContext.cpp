@@ -25,14 +25,15 @@ GameListContext::GameListContext()
   layout->addWidget(_menu);
   _menu->setBackColor(COLOR_MENU_ITEM);
   _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - 2);
-  _menu->setHeight(UI_HEIGHT - 2);
+  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+  _menu->setPos(0, DISPLAY_CUTOUT);
   _menu->setItemHeight((_menu->getHeight() - 2) / 4);
   //
   _scrollbar = new ScrollBar(ID_SCROLLBAR);
   layout->addWidget(_scrollbar);
   _scrollbar->setWidth(SCROLLBAR_WIDTH);
-  _scrollbar->setHeight(UI_HEIGHT);
-  _scrollbar->setPos(UI_WIDTH - SCROLLBAR_WIDTH, 0);
+  _scrollbar->setHeight(_menu->getHeight());
+  _scrollbar->setPos(UI_WIDTH - SCROLLBAR_WIDTH, DISPLAY_CUTOUT);
 
   //
 

@@ -1,5 +1,7 @@
 #include "ReaderContext.h"
 
+#include <cstring>
+
 #include "../WidgetCreator.h"
 #include "context/menu/MenuContext.h"
 
@@ -11,8 +13,8 @@ static const char STR_BOOK_BRIGHT_PREF[] = "book_bright";
 #define BOOK_DIR_ITEMS_NUM 7
 #define BOOKS_ITEMS_NUM 7
 
-const char ROOT_PATH[] = "/books";
-const char BOOK_EXT[] = ".txt";
+static const char ROOT_PATH[] = "/";
+static const char BOOK_EXT[] = ".txt";
 
 bool ReaderContext::loop()
 {
@@ -39,12 +41,13 @@ void ReaderContext::showContextMenuTmpl()
   _context_menu = WidgetCreator::getContextMenu(ID_BOOK_MENU);
   layout->addWidget(_context_menu);
 
-  if (_books_list_menu->getCurrItemID() != 0)
+  const uint16_t selected = _books_list_menu->getCurrItemID();
+  if (selected && selected <= _books.size() && !_books[selected - 1].isDir())
   {
     MenuItem* del_item = WidgetCreator::getMenuItem(ID_ITEM_DEL);
     _context_menu->addItem(del_item);
 
-    Label* upd_lbl = WidgetCreator::getItemLabel(STR_DELETE);
+    Label* upd_lbl = WidgetCreator::getItemLabel(STR_DELETE, font_9x15);
     del_item->setLabel(upd_lbl);
   }
 
@@ -82,7 +85,8 @@ void ReaderContext::showBookDirsTmpl()
   _scrollbar->setHeight(UI_HEIGHT);
   _scrollbar->setPos(UI_WIDTH - SCROLLBAR_WIDTH, 0);
 
-  if (!_book_name.isEmpty())
+  if (!_book_name.isEmpty() && !_dirname.isEmpty() &&
+      _fs.fileExistSilently(getBookPath(_dirname.c_str(), _book_name.c_str()).c_str()))
   {
     MenuItem* cont_item = WidgetCreator::getMenuItem(ID_CONT_ITEM);
     _book_dirs_menu->addItem(cont_item);
@@ -122,7 +126,9 @@ void ReaderContext::makeBookDirsItems(std::vector<MenuItem*>& items)
     Label* lbl = new Label(1);
     item->setLabel(lbl);
     lbl->setAutoscrollInFocus(true);
-    lbl->setFont(font_10x20);
+    lbl->setFont(font_9x15);
+    if (_dirs[i].isDir())
+      item->setImage(WidgetCreator::getFolderIcon());
     lbl->setText(_dirs[i].getName());
   }
 }
@@ -155,8 +161,10 @@ void ReaderContext::fillBooks(uint16_t pos)
   _books_list_menu->delWidgets();
 
   uint16_t pl_sz = _books.size();
-  if (pl_sz > 0 && pos >= pl_sz)
-    --pos;
+  if (!pl_sz)
+    pos = 0;
+  else if (pos >= pl_sz)
+    pos = pl_sz - 1;
 
   std::vector<MenuItem*> items;
   makeBooksItems(items, pos, _books_list_menu->getItemsPerPage());
@@ -193,7 +201,9 @@ void ReaderContext::makeBooksItems(std::vector<MenuItem*>& items, uint16_t file_
     Label* lbl = new Label(1);
     item->setLabel(lbl);
     lbl->setAutoscrollInFocus(true);
-    lbl->setFont(font_10x20);
+    lbl->setFont(font_9x15);
+    if (_books[i].isDir())
+      item->setImage(WidgetCreator::getFolderIcon());
     lbl->setText(_books[i].getName());
   }
 }
@@ -238,16 +248,18 @@ void ReaderContext::showSDErrTmpl()
 
 void ReaderContext::indexDirs()
 {
-  String dirs_path = ROOT_PATH;
-  _dirs = _fs.indexDirs(dirs_path.c_str());
+  if (_explorer.setRoot(ROOT_PATH) != FileExplorer::OK)
+    showToast(STR_FAIL);
 }
 
-void ReaderContext::indexBooks()
+bool ReaderContext::indexBooks()
 {
-  String books_path = ROOT_PATH;
-  books_path += "/";
-  books_path += _dirname;
- _books = _fs.indexFilesByExt(books_path.c_str(), {BOOK_EXT});
+  if (_explorer.open(_dirname) != FileExplorer::OK)
+  {
+    showToast(STR_FAIL);
+    return false;
+  }
+  return true;
 }
 
 void ReaderContext::handleNextItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id)
@@ -369,9 +381,24 @@ void ReaderContext::back()
   }
   else if (_mode == MODE_BOOK_SEL)
   {
-    indexDirs();
-    showBookDirsTmpl();
-    fillBookDirs();
+    if (_explorer.getPath() == ROOT_PATH)
+    {
+      showBookDirsTmpl();
+      fillBookDirs();
+    }
+    else if (_explorer.openParent() != FileExplorer::OK)
+    {
+      showToast(STR_FAIL);
+    }
+    else if (_explorer.getPath() == ROOT_PATH)
+    {
+      showBookDirsTmpl();
+      fillBookDirs();
+    }
+    else
+    {
+      fillBooks();
+    }
   }
   else if (_mode == MODE_CONTEXT_MENU)
   {
@@ -399,9 +426,20 @@ void ReaderContext::backPressed()
     _display.setBrightness(_old_brightness);
 
     savePref();
+    if (!indexBooks())
+    {
+      indexDirs();
+      showBookDirsTmpl();
+      fillBookDirs();
+      return;
+    }
     showBooksListTmpl();
-    if (_is_cont_read)
-      indexBooks();
+    for (size_t i = 0; i < _books.size(); ++i)
+      if (_book_name == _books[i].getName())
+      {
+        _book_pos = i;
+        break;
+      }
     fillBooks(_book_pos);
   }
 }
@@ -444,23 +482,28 @@ void ReaderContext::openBook(bool contn)
   _need_load_book = true;
   _is_book_loading = true;
 
-  xTaskCreatePinnedToCore(createBookPagesTask, "cbpt", 5 * 512, this, 10, NULL, 0);
+  if (xTaskCreatePinnedToCore(createBookPagesTask, "cbpt", 5 * 512, this, 10, NULL, 0) != pdPASS)
+  {
+    _is_book_loading = false;
+    _need_load_book = false;
+    showToast(STR_FAIL);
+    return;
+  }
   showLoadBookTmpl();
 }
 
 String ReaderContext::getBookPath(const char* dirname, const char* book_name)
 {
-  String book_path = ROOT_PATH;
-  book_path += "/";
-  book_path += dirname;
-  book_path += "/";
+  String book_path = dirname;
+  if (book_path != "/")
+    book_path += "/";
   book_path += book_name;
   return book_path;
 }
 
 //-------------------------------------------------------------------------------------------
 
-ReaderContext::ReaderContext()
+ReaderContext::ReaderContext(const String& directory, const String& book)
 {
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -484,9 +527,26 @@ ReaderContext::ReaderContext()
   _book_name = SettingsManager::get(STR_BOOK_NAME_PREF);
   _cur_book_page = atoi(SettingsManager::get(STR_READ_BOOK_PAGE).c_str());
 
+  _explorer.setExtensions({BOOK_EXT});
   showBookDirsTmpl();
   indexDirs();
   fillBookDirs();
+  if (!directory.isEmpty() && !book.isEmpty())
+  {
+    if (_explorer.open(directory) != FileExplorer::OK ||
+        !_fs.fileExistSilently(_explorer.getEntryPath(book).c_str()))
+    {
+      indexDirs();
+      showToast("Книгу не знайдено");
+      return;
+    }
+    _dirname = _explorer.getPath();
+    _book_name = book;
+    _cur_book_page = 0;
+    showBooksListTmpl();
+    fillBooks();
+    openBook(true);
+  }
 }
 
 ReaderContext::~ReaderContext()
@@ -511,6 +571,24 @@ void ReaderContext::update()
     }
     else if (!_is_book_loading)
     {
+      if (_pages.empty())
+      {
+        showToast(STR_FAIL);
+        if (indexBooks())
+        {
+          showBooksListTmpl();
+          fillBooks();
+        }
+        else
+        {
+          indexDirs();
+          showBookDirsTmpl();
+          fillBookDirs();
+        }
+        return;
+      }
+      if (_cur_book_page >= _pages.size())
+        _cur_book_page = _pages.size() - 1;
       showReadTmpl();
       loadBookPage(false, true);
     }
@@ -560,22 +638,56 @@ void ReaderContext::ok()
 
     if (item_ID == ID_CONT_ITEM)
     {
+      if (_explorer.open(_dirname) != FileExplorer::OK)
+      {
+        showToast(STR_FAIL);
+        return;
+      }
+      showBooksListTmpl();
+      fillBooks();
       openBook(true);
     }
     else
     {
-      _dirname = _book_dirs_menu->getCurrItemText();
-      _book_pos = 0;
-      indexBooks();
-      showBooksListTmpl();
-      fillBooks(_book_pos);
+      if (item_ID <= ID_CONT_ITEM || item_ID - ID_CONT_ITEM - 1 >= _dirs.size())
+        return;
+      const FileInfo& entry = _dirs[item_ID - ID_CONT_ITEM - 1];
+      if (entry.isDir())
+      {
+        if (_explorer.openChild(entry.getName()) != FileExplorer::OK)
+        {
+          showToast(STR_FAIL);
+          return;
+        }
+        showBooksListTmpl();
+        fillBooks();
+      }
+      else
+      {
+        _dirname = ROOT_PATH;
+        _book_name = entry.getName();
+        _cur_book_page = 0;
+        openBook(true);
+      }
     }
   }
   else if (_mode == MODE_BOOK_SEL)
   {
-    if (_books_list_menu->getSize() > 0)
+    const uint16_t id = _books_list_menu->getCurrItemID();
+    if (id && id <= _books.size())
     {
-      openBook(false);
+      if (_books[id - 1].isDir())
+      {
+        if (_explorer.openChild(_books[id - 1].getName()) == FileExplorer::OK)
+          fillBooks();
+        else
+          showToast(STR_FAIL);
+      }
+      else
+      {
+        _dirname = _explorer.getPath();
+        openBook(false);
+      }
     }
   }
   else if (_mode == MODE_CONTEXT_MENU)
@@ -584,13 +696,11 @@ void ReaderContext::ok()
 
     if (id == ID_ITEM_DEL)
     {
-      _book_name = _books_list_menu->getCurrItemText();
-      if (_book_name.isEmpty())
+      const String selected_name = _books_list_menu->getCurrItemText();
+      if (selected_name.isEmpty())
         return;
 
-      String book_path = getBookPath(_dirname.c_str(), _book_name.c_str());
-
-      if (_fs.rmFile(book_path.c_str()))
+      if (_explorer.removeFile(selected_name))
       {
         if (_books_list_menu->getCurrItemID() - 2 > -1)
           _book_pos = _books_list_menu->getCurrItemID() - 2;
@@ -598,9 +708,13 @@ void ReaderContext::ok()
           _book_pos = 0;
 
         hideContextMenu();
-        indexBooks();
+        _explorer.refresh();
         updateBookPos();
         fillBooks(_book_pos);
+      }
+      else
+      {
+        showToast(STR_FAIL);
       }
     }
   }
@@ -627,11 +741,10 @@ void ReaderContext::ok()
 
 void ReaderContext::updateBookPos()
 {
-  if (_book_pos > 0)
-  {
-    if (_book_pos >= _books.size())
-      _book_pos = _books.size() - 1;
-  }
+  if (_books.empty())
+    _book_pos = 0;
+  else if (_book_pos >= _books.size())
+    _book_pos = _books.size() - 1;
 }
 
 void ReaderContext::updateReadProgress()
@@ -697,7 +810,7 @@ void ReaderContext::createBookPagesTask(void* params)
 
   FILE* file = _fs.openFile(book_path.c_str(), "rb");
 
-  while (self->_need_load_book)
+  while (file && self->_need_load_book)
   {
     bytes_read = _fs.readFromFile(file, self->_bytes_buff, NUM_BYTES_TO_READ, seek_pos);
 
@@ -775,13 +888,14 @@ size_t ReaderContext::placeUniMultiline(const char* str, uint16_t rows, uint16_t
 
 void ReaderContext::cancelBookLoad()
 {
-  if (!_is_cont_read)
+  if (indexBooks())
   {
     showBooksListTmpl();
     fillBooks(_book_pos);
   }
   else
   {
+    indexDirs();
     showBookDirsTmpl();
     fillBookDirs();
   }

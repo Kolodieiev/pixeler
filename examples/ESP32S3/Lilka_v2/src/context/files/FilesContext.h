@@ -3,6 +3,7 @@
 #include "context/IContext.h"
 #include "lib/server/FileServer/FileServer.h"
 #include "manager/FileManager.h"
+#include "manager/file/FileExplorer.h"
 #include "manager/res/ImageResource.h"
 //
 #include "lib/lua/context/LuaContext.h"
@@ -45,6 +46,7 @@ private:
     ID_SIZE_TITLE_LBL,
     ID_SIZE_LBL,
     ID_FILE_POS_LBL,
+    ID_CONTEXT_SCROLLBAR,
   };
 
   enum Item_ID : uint8_t
@@ -61,6 +63,8 @@ private:
     ID_ITEM_IMPORT,
     ID_ITEM_BACK_IMPORT,
     ID_ITEM_EXPORT,
+    ID_ITEM_READ,
+    ID_ITEM_PLAY_DIR,
   };
 
   enum Mode : uint8_t
@@ -156,8 +160,8 @@ private:
   String _name_from;
   String _copy_to_path;
   String _old_name;
-  std::vector<FileInfo> _files;
-  std::vector<String> _breadcrumbs;
+  FileExplorer _explorer;
+  const std::vector<FileInfo>& _files{_explorer.getEntries()};
   std::vector<uint16_t> _dir_positions;
 
   LuaContext* _lua_context{nullptr};
@@ -170,6 +174,7 @@ private:
   Image* _qr_img{nullptr};
   uint16_t* _qr_img_buff{nullptr};
   FixedMenu* _context_menu{nullptr};
+  ScrollBar* _context_scrollbar{nullptr};
   ScrollBar* _scrollbar{nullptr};
   ProgressBar* _task_progress{nullptr};
   DynamicMenu* _files_list{nullptr};

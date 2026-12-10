@@ -101,7 +101,8 @@ void WiFiContext::showMainTmpl()
   _main_menu = new FixedMenu(ID_MAIN_MENU);
   layout->addWidget(_main_menu);
   _main_menu->setWidth(UI_WIDTH);
-  _main_menu->setHeight(UI_HEIGHT);
+  _main_menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+  _main_menu->setPos(0, DISPLAY_CUTOUT);
   _main_menu->setItemHeight(40);
   _main_menu->setLooped(true);
 

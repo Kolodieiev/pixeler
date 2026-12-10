@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "context/IContext.h"
-#include "manager/file/FileInfo.h"
+#include "manager/file/FileExplorer.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/progress/ProgressBar.h"
 
@@ -39,8 +39,9 @@ private:
   void bootAlternative();
   bool loadAlternative();
 
-  std::vector<FileInfo> _files;
+  FileExplorer _explorer;
   String _selected_name;
+  String _selected_path;
   String _alternative_name;
   FixedMenu* _menu{nullptr};
   ProgressBar* _progress{nullptr};

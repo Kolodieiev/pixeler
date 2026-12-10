@@ -3,6 +3,7 @@
 #include "lib/server/FileServer/FileServer.h"
 #include "context/IContext.h"
 #include "manager/FileManager.h"
+#include "manager/file/FileExplorer.h"
 #include "manager/res/ImageResource.h"
 //
 #include "lib/lua/context/LuaContext.h"
@@ -61,6 +62,7 @@ private:
     ID_ITEM_IMPORT,
     ID_ITEM_BACK_IMPORT,
     ID_ITEM_EXPORT,
+    ID_ITEM_PLAY_DIR,
   };
 
   enum Mode : uint8_t
@@ -155,8 +157,8 @@ private:
   String _copy_to_path;
   String _old_name;
   String _sel_item_text;
-  std::vector<FileInfo> _files;
-  std::vector<String> _breadcrumbs;
+  FileExplorer _explorer;
+  const std::vector<FileInfo>& _files{_explorer.getEntries()};
 
   LuaContext* _lua_context{nullptr};
   EditorContext* _editor_context{nullptr};

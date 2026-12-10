@@ -24,7 +24,7 @@ static const char STR_TRACK_TIME_PREF[] = "tracktime";
 static const char STR_EQ_ENABLED_PREF[] = "eqenabled";
 static const char STR_EQ_GAINS_PREF[] = "eqgains";
 
-static const char ROOT_PATH[] = "/music";
+static const char ROOT_PATH[] = "/";
 static const char AUDIO_MP3_EXT[] = ".mp3";
 static const char AUDIO_FLAC_EXT[] = ".flac";
 static const char AUDIO_AAC_EXT[] = ".aac";
@@ -174,7 +174,7 @@ void Mp3Context::saveEqualizer()
 
 //-------------------------------------------------------------------------------------------
 
-Mp3Context::Mp3Context()
+Mp3Context::Mp3Context(const String& directory, const String& track)
 {
   setCpuFrequency(FREQ_BALANCED);
 
@@ -190,9 +190,33 @@ Mp3Context::Mp3Context()
   _audio.begin();
   _audio.setVolumeSteps(30);
 
+  _explorer.setExtensions({AUDIO_MP3_EXT, AUDIO_FLAC_EXT, AUDIO_AAC_EXT, AUDIO_RADIO_EXT});
   indexPlaylists();
   showPlaylistsTmpl();
   fillPlaylists();
+  if (!directory.isEmpty())
+  {
+    if (_explorer.open(directory) != FileExplorer::OK)
+    {
+      showToast("Плейлист не знайдено");
+      return;
+    }
+    _playlist_name = _explorer.getPath();
+    indexTracks();
+    showTracksTmpl();
+    fillTracks(0);
+    for (size_t i = 0; i < _tracks.size(); ++i)
+    {
+      if (track.isEmpty() || track == _tracks[i].getName())
+      {
+        _track_name = _tracks[i].getName();
+        _track_pos = i;
+        playTrack(false);
+        return;
+      }
+    }
+    showToast(track.isEmpty() ? "Аудіофайли не знайдено" : "Трек не знайдено");
+  }
 }
 
 Mp3Context::~Mp3Context()
@@ -385,7 +409,7 @@ void Mp3Context::showPlaylistsTmpl()
   _playlists_list->setWidth(UI_WIDTH - SCROLLBAR_WIDTH);
   _playlists_list->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
   _playlists_list->setPos(0, DISPLAY_CUTOUT);
-  _playlists_list->setItemHeight((UI_HEIGHT - 2) / PLAYLIST_ITEMS_NUM);
+  _playlists_list->setItemHeight((_playlists_list->getHeight() - 2) / PLAYLIST_ITEMS_NUM);
 
   _scrollbar = new ScrollBar(ID_SCROLL);
   layout->addWidget(_scrollbar);
@@ -442,7 +466,9 @@ void Mp3Context::makeMenuPlaylistsItems(std::vector<MenuItem*>& items)
     Label* lbl = new Label(1);
     item->setLabel(lbl);
     lbl->setAutoscrollInFocus(true);
-    lbl->setFont(font_10x20);
+    lbl->setFont(font_9x15);
+    if (_playlists[i].isDir())
+      item->setImage(WidgetCreator::getFolderIcon());
     lbl->setText(_playlists[i].getName());
   }
 }
@@ -450,7 +476,7 @@ void Mp3Context::makeMenuPlaylistsItems(std::vector<MenuItem*>& items)
 void Mp3Context::fillTracks(uint16_t track_pos)
 {
   _tracks_list->delWidgets();
-  size_t pl_sz = _tracks.size();
+  size_t pl_sz = _explorer.getEntries().size();
 
   if (pl_sz > 0 && track_pos >= pl_sz)
     track_pos = pl_sz - 1;
@@ -469,13 +495,14 @@ void Mp3Context::fillTracks(uint16_t track_pos)
 
 void Mp3Context::makeMenuTracksItems(std::vector<MenuItem*>& items, uint16_t file_pos, uint8_t size)
 {
-  if (file_pos >= _tracks.size())
+  const std::vector<FileInfo>& entries = _explorer.getEntries();
+  if (file_pos >= entries.size())
     return;
 
   uint16_t read_to = file_pos + size;
 
-  if (read_to > _tracks.size())
-    read_to = _tracks.size();
+  if (read_to > entries.size())
+    read_to = entries.size();
 
   items.clear();
   items.reserve(read_to - file_pos);
@@ -490,9 +517,11 @@ void Mp3Context::makeMenuTracksItems(std::vector<MenuItem*>& items, uint16_t fil
     Label* lbl = new Label(1);
     item->setLabel(lbl);
     lbl->setAutoscrollInFocus(true);
-    lbl->setFont(font_10x20);
+    lbl->setFont(font_9x15);
 
-    lbl->setText(_tracks[i].getName());
+    if (entries[i].isDir())
+      item->setImage(WidgetCreator::getFolderIcon());
+    lbl->setText(entries[i].getName());
   }
 }
 
@@ -510,12 +539,13 @@ void Mp3Context::showPlMenu()
   _context_menu->setHeight(44);
   _context_menu->setPos(UI_WIDTH - _context_menu->getWidth(), UI_HEIGHT - _context_menu->getHeight() - DISPLAY_CUTOUT);
 
-  if (_tracks_list->getCurrItemID() != 0)
+  const uint16_t selected = _tracks_list->getCurrItemID();
+  if (selected && selected <= _explorer.getEntries().size() && !_explorer.getEntries()[selected - 1].isDir())
   {
     MenuItem* del_item = WidgetCreator::getMenuItem(ID_ITEM_DEL);
     _context_menu->addItem(del_item);
 
-    Label* upd_lbl = WidgetCreator::getItemLabel(STR_DELETE);
+    Label* upd_lbl = WidgetCreator::getItemLabel(STR_DELETE, font_9x15);
     del_item->setLabel(upd_lbl);
   }
 
@@ -937,6 +967,11 @@ void Mp3Context::ok()
     }
     else if (item_ID == ID_CONT_ITEM)
     {
+      if (_explorer.open(_playlist_name) != FileExplorer::OK)
+      {
+        showToast("Плейлист не знайдено");
+        return;
+      }
       indexTracks();
       bool found = false;
       for (size_t i = 0; i < _tracks.size(); i++)
@@ -949,9 +984,14 @@ void Mp3Context::ok()
         }
       }
       if (found)
+      {
+        showTracksTmpl();
+        fillTracks(0);
         playTrack(true);
+      }
       else
       {
+        indexPlaylists();
         showPlaylistsTmpl();
         fillPlaylists();
         showToast("Збережений трек не знайдено");
@@ -959,20 +999,59 @@ void Mp3Context::ok()
     }
     else
     {
-      _playlist_name = _playlists_list->getCurrItemText();
-      _track_pos = 0;
-      indexTracks();
-      showTracksTmpl();
-      fillTracks(_track_pos);
+      if (item_ID <= ID_CONT_ITEM || item_ID - ID_CONT_ITEM - 1 >= _playlists.size())
+        return;
+
+      const FileInfo& entry = _playlists[item_ID - ID_CONT_ITEM - 1];
+      if (entry.isDir())
+      {
+        if (_explorer.openChild(entry.getName()) != FileExplorer::OK)
+        {
+          showToast(STR_FAIL);
+          return;
+        }
+        showTracksTmpl();
+        fillTracks(0);
+      }
+      else
+      {
+        _playlist_name = ROOT_PATH;
+        _track_name = entry.getName();
+        indexTracks();
+        for (size_t i = 0; i < _tracks.size(); ++i)
+          if (_track_name == _tracks[i].getName())
+          {
+            _track_pos = i;
+            playTrack(false);
+            break;
+          }
+      }
     }
   }
   else if (_mode == MODE_TRACK_SEL)
   {
-    if (_tracks_list->getSize() > 0)
+    const uint16_t id = _tracks_list->getCurrItemID();
+    if (id && id <= _explorer.getEntries().size())
     {
-      _track_name = _tracks_list->getCurrItemText();
-      _track_pos = _tracks_list->getCurrItemID() - 1;
-      playTrack(false);
+      const FileInfo& entry = _explorer.getEntries()[id - 1];
+      if (entry.isDir())
+      {
+        if (_explorer.openChild(entry.getName()) == FileExplorer::OK)
+          fillTracks(0);
+        else
+          showToast(STR_FAIL);
+        return;
+      }
+      _track_name = entry.getName();
+      _playlist_name = _explorer.getPath();
+      indexTracks();
+      for (size_t i = 0; i < _tracks.size(); ++i)
+        if (_track_name == _tracks[i].getName())
+        {
+          _track_pos = i;
+          playTrack(false);
+          break;
+        }
     }
   }
   else if (_mode == MODE_AUDIO_PLAY)
@@ -1004,13 +1083,11 @@ void Mp3Context::ok()
 
     if (id == ID_ITEM_DEL)
     {
-      _track_name = _tracks_list->getCurrItemText();
-      if (_track_name.isEmpty())
+      const String selected_name = _tracks_list->getCurrItemText();
+      if (selected_name.isEmpty())
         return;
 
-      String path_to_rem = getTrackPath(_playlist_name.c_str(), _track_name.c_str());
-
-      if (_fs.rmFile(path_to_rem.c_str()))
+      if (_explorer.removeFile(selected_name))
       {
         if (_tracks_list->getCurrItemID() - 2 > -1)
           _track_pos = _tracks_list->getCurrItemID() - 2;
@@ -1018,9 +1095,13 @@ void Mp3Context::ok()
           _track_pos = 0;
 
         hidePlMenu();
-        indexTracks();
-        updateTrackPos();
+        if (_explorer.refresh() != FileExplorer::OK)
+          showToast(STR_FAIL);
         fillTracks(_track_pos);
+      }
+      else
+      {
+        showToast(STR_FAIL);
       }
     }
   }
@@ -1054,8 +1135,8 @@ void Mp3Context::ok()
 
 void Mp3Context::indexPlaylists()
 {
-  String playlists_path = ROOT_PATH;
-  _playlists = _fs.indexDirs(playlists_path.c_str());
+  if (_explorer.setRoot(ROOT_PATH) != FileExplorer::OK)
+    showToast(STR_FAIL);
 }
 
 void Mp3Context::indexTracks()
@@ -1063,18 +1144,15 @@ void Mp3Context::indexTracks()
   if (_playlist_name.isEmpty())
     return;
 
-  String playlist_path = ROOT_PATH;
-  playlist_path += "/";
-  playlist_path += _playlist_name;
-  _tracks = _fs.indexFilesByExt(playlist_path.c_str(), {AUDIO_MP3_EXT, AUDIO_FLAC_EXT, AUDIO_AAC_EXT, AUDIO_RADIO_EXT});
+  if (!_fs.indexFilesByExt(_playlist_name.c_str(), {AUDIO_MP3_EXT, AUDIO_FLAC_EXT, AUDIO_AAC_EXT, AUDIO_RADIO_EXT}, &_tracks))
+    showToast(STR_FAIL);
 }
 
 String Mp3Context::getTrackPath(const char* dirname, const char* track_name) const
 {
-  String track_path = ROOT_PATH;
-  track_path += "/";
-  track_path += dirname;
-  track_path += "/";
+  String track_path = dirname;
+  if (track_path != "/")
+    track_path += "/";
   track_path += track_name;
   return track_path;
 }
@@ -1164,9 +1242,24 @@ void Mp3Context::back()
   }
   else if (_mode == MODE_TRACK_SEL)
   {
-    indexPlaylists();
-    showPlaylistsTmpl();
-    fillPlaylists();
+    if (_explorer.getPath() == ROOT_PATH)
+    {
+      showPlaylistsTmpl();
+      fillPlaylists();
+    }
+    else if (_explorer.openParent() != FileExplorer::OK)
+    {
+      showToast(STR_FAIL);
+    }
+    else if (_explorer.getPath() == ROOT_PATH)
+    {
+      showPlaylistsTmpl();
+      fillPlaylists();
+    }
+    else
+    {
+      fillTracks(0);
+    }
   }
   else if (_mode == MODE_PLST_MENU)
   {
@@ -1206,7 +1299,22 @@ void Mp3Context::backPressed()
     _is_playing = false;
     setCpuFrequency(FREQ_BALANCED);
     savePref();
+    if (_explorer.open(_playlist_name) != FileExplorer::OK)
+    {
+      indexPlaylists();
+      showPlaylistsTmpl();
+      fillPlaylists();
+      showToast(STR_FAIL);
+      return;
+    }
     showTracksTmpl();
-    fillTracks(_track_pos);
+    size_t selected = 0;
+    for (size_t i = 0; i < _explorer.getEntries().size(); ++i)
+      if (_track_name == _explorer.getEntries()[i].getName())
+      {
+        selected = i;
+        break;
+      }
+    fillTracks(selected);
   }
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "manager/SettingsManager.h"
+#include "manager/file/FileExplorer.h"
 #include "context/IContext.h"
 #include "widget/menu/DynamicMenu.h"
 #include "widget/menu/FixedMenu.h"
@@ -11,7 +12,13 @@ using namespace pixeler;
 class ReaderContext : public IContext
 {
 public:
-  ReaderContext();
+  /**
+   * @brief Створює читалку та за потреби відкриває книгу.
+   *
+   * @param directory Абсолютний шлях до каталогу книги; порожній для звичайного запуску.
+   * @param book Назва книги у вказаному каталозі.
+   */
+  explicit ReaderContext(const String& directory = String(), const String& book = String());
   virtual ~ReaderContext();
 
 protected:
@@ -79,7 +86,7 @@ private:
   void updateBookPos();
   //
   void indexDirs();
-  void indexBooks();
+  bool indexBooks();
   //
   void handleNextItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id);
   static void onNextItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id, void* arg);
@@ -112,8 +119,9 @@ private:
     uint32_t bytes_to_read;
   };
 
-  std::vector<FileInfo> _dirs;
-  std::vector<FileInfo> _books;
+  FileExplorer _explorer;
+  const std::vector<FileInfo>& _dirs{_explorer.getEntries()};
+  const std::vector<FileInfo>& _books{_explorer.getEntries()};
   std::vector<BookPage> _pages;
 
   //

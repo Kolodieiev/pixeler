@@ -111,9 +111,9 @@ namespace chess
     layout->addWidget(ssids_menu);
     ssids_menu->setBackColor(COLOR_MAIN_BACK);
     ssids_menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
-    ssids_menu->setHeight(UI_HEIGHT);
-    ssids_menu->setItemHeight(UI_HEIGHT / ITEMS_PER_PAGE - 2);
-    ssids_menu->setPos(DISPLAY_PADDING, 0);
+    ssids_menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+    ssids_menu->setItemHeight((ssids_menu->getHeight() - 4) / ITEMS_PER_PAGE);
+    ssids_menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT);
     ssids_menu->setLooped(true);
 
     for (size_t i = 0; i < ssids.size(); ++i)

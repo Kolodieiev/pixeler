@@ -13,7 +13,6 @@ static constexpr uint16_t ID_ALTERNATIVE{1};
 static constexpr uint16_t ID_FIRST_FILE{2};
 static constexpr uint16_t ID_PRIMARY{1};
 static constexpr uint16_t ID_ADDITIONAL{2};
-static const char FIRMWARE_DIR[] = "/firmware";
 static const char PREF_NAMESPACE[] = "pixeler_fw";
 
 extern "C" bool verifyRollbackLater()
@@ -24,8 +23,9 @@ extern "C" bool verifyRollbackLater()
 FirmwareContext::FirmwareContext()
 {
   setCpuFrequency(FREQ_MAX);
-  if (_fs.isMounted() && _fs.dirExistSilently(FIRMWARE_DIR))
-    _files = _fs.indexFilesByExt(FIRMWARE_DIR, {".bin"});
+  _explorer.setExtensions({".bin"});
+  if (_explorer.setRoot("/") != FileExplorer::OK && _fs.isMounted())
+    showToast(STR_FAIL);
 
   loadAlternative();
   showFiles();
@@ -59,15 +59,30 @@ void FirmwareContext::update()
   }
 
   if (_input.isHolded(BtnID::BTN_UP))
+  {
     _menu->focusUp();
+  }
   else if (_input.isHolded(BtnID::BTN_DOWN))
+  {
     _menu->focusDown();
+  }
   else if (_input.isReleased(BtnID::BTN_BACK))
   {
     if (_mode == MODE_INSTALL)
+    {
       showFiles();
+    }
+    else if (_explorer.getPath() != "/")
+    {
+      if (_explorer.openParent() == FileExplorer::OK)
+        showFiles();
+      else
+        showToast(STR_FAIL);
+    }
     else
+    {
       openContext(new MenuContext());
+    }
   }
   else if (_input.isReleased(BtnID::BTN_OK))
   {
@@ -78,11 +93,25 @@ void FirmwareContext::update()
         startWriting(id == ID_PRIMARY);
     }
     else if (id == ID_ALTERNATIVE && !_alternative_name.isEmpty())
-      bootAlternative();
-    else if (id >= ID_FIRST_FILE && id - ID_FIRST_FILE < _files.size())
     {
-      _selected_name = _files[id - ID_FIRST_FILE].getName();
-      showInstallMenu();
+      bootAlternative();
+    }
+    else if (id >= ID_FIRST_FILE && id - ID_FIRST_FILE < _explorer.getEntries().size())
+    {
+      const FileInfo& entry = _explorer.getEntries()[id - ID_FIRST_FILE];
+      if (entry.isDir())
+      {
+        if (_explorer.openChild(entry.getName()) == FileExplorer::OK)
+          showFiles();
+        else
+          showToast(STR_FAIL);
+      }
+      else
+      {
+        _selected_name = entry.getName();
+        _selected_path = _explorer.getEntryPath(_selected_name);
+        showInstallMenu();
+      }
     }
   }
 }
@@ -93,27 +122,31 @@ void FirmwareContext::showFiles()
   _menu = new FixedMenu(1);
   layout->addWidget(_menu);
   _menu->setWidth(UI_WIDTH);
-  _menu->setHeight(UI_HEIGHT);
-  _menu->setItemHeight(UI_HEIGHT / 6);
+  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+  _menu->setPos(0, DISPLAY_CUTOUT);
+  _menu->setItemHeight(30);
   _menu->setBackColor(COLOR_MAIN_BACK);
 
   if (!_alternative_name.isEmpty())
   {
     MenuItem* item = WidgetCreator::getMenuItem(ID_ALTERNATIVE);
-    item->setLabel(WidgetCreator::getItemLabel(String("Запустити: ") + _alternative_name));
+    item->setLabel(WidgetCreator::getItemLabel(String("Запустити: ") + _alternative_name, font_10x20));
     _menu->addItem(item);
   }
 
-  for (size_t i = 0; i < _files.size() && i < UINT16_MAX - ID_FIRST_FILE; ++i)
+  const std::vector<FileInfo>& entries = _explorer.getEntries();
+  for (size_t i = 0; i < entries.size() && i < UINT16_MAX - ID_FIRST_FILE; ++i)
   {
     MenuItem* item = WidgetCreator::getMenuItem(ID_FIRST_FILE + i);
-    item->setLabel(WidgetCreator::getItemLabel(_files[i].getName(), font_10x20));
+    if (entries[i].isDir())
+      item->setImage(WidgetCreator::getFolderIcon());
+    item->setLabel(WidgetCreator::getItemLabel(entries[i].getName(), font_9x15));
     _menu->addItem(item);
   }
 
   if (_menu->getSize() == 0)
   {
-    const char* message = _fs.isMounted() ? "Немає прошивок у /firmware" : STR_SD_ERR;
+    const char* message = _fs.isMounted() ? "Порожній каталог" : STR_SD_ERR;
     layout->addWidget(WidgetCreator::getStatusMsgLable(2, message));
   }
 
@@ -127,14 +160,16 @@ void FirmwareContext::showInstallMenu()
   Label* title = WidgetCreator::getWindowHeader(1, _selected_name);
   layout->addWidget(title);
   title->setHeight(30);
+  title->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
+  title->setPos(DISPLAY_CUTOUT, 0);
   title->setAutoscroll(true);
 
   _menu = new FixedMenu(2);
   layout->addWidget(_menu);
   _menu->setWidth(UI_WIDTH);
-  _menu->setHeight(UI_HEIGHT - title->getHeight());
-  _menu->setPos(0, title->getHeight());
-  _menu->setItemHeight((UI_HEIGHT - title->getHeight()) / 4);
+  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+  _menu->setPos(0, DISPLAY_CUTOUT);
+  _menu->setItemHeight((_menu->getHeight() - 4) / 4);
   _menu->setBackColor(COLOR_MAIN_BACK);
 
   MenuItem* primary = WidgetCreator::getMenuItem(ID_PRIMARY);
@@ -180,7 +215,7 @@ void FirmwareContext::startWriting(bool primary)
 {
   const esp_partition_t* running = esp_ota_get_running_partition();
   _target = esp_ota_get_next_update_partition(nullptr);
-  const String path = String(FIRMWARE_DIR) + "/" + _selected_name;
+  const String path = _selected_path;
   _file_size = _fs.getFileSize(path.c_str());
 
   esp_ota_img_states_t state;

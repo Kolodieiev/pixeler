@@ -1,5 +1,17 @@
 #include "WidgetCreator.h"
 
+#include "files/res/ico_folder.h"
+
+Image* WidgetCreator::getFolderIcon()
+{
+  Image* image = new Image(1);
+  image->setWidth(16);
+  image->setHeight(16);
+  image->setTransparent(true);
+  image->setSrc(FOLDER_IMG);
+  return image;
+}
+
 EmptyLayout* WidgetCreator::getEmptyLayout()
 {
   EmptyLayout* layout = new EmptyLayout(1);

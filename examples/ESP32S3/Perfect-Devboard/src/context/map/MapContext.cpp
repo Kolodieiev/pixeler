@@ -11,10 +11,10 @@
 #include "manager/FileManager.h"
 #include "manager/SettingsManager.h"
 
-static constexpr char MAP_DIRECTORY[] = "/map";
 static constexpr char MAP_SETTINGS_DIR[] = "map";
 static constexpr char SUMMER_TIME_SETTING[] = "summer_time";
 static constexpr char CROSSHAIR_SETTING[] = "crosshair";
+static constexpr char LAST_DIRECTORY_SETTING[] = "last_directory";
 static constexpr char POINTS_SETTINGS_DIR[] = "map/points";
 static constexpr uint8_t MAX_POINTS = 64;
 static constexpr uint8_t MAX_POINT_NAME_LENGTH = 24;
@@ -34,7 +34,9 @@ static constexpr unsigned long GPS_POLL_INTERVAL = 1000UL;
 static constexpr int32_t PAN_STEP = 24;
 static constexpr uint16_t HEADER_HEIGHT = 24;
 static constexpr uint16_t FOOTER_HEIGHT = 24;
-static constexpr uint16_t MAX_MAP_ITEMS = 128;
+static constexpr uint16_t MAP_PAGE_SIZE = 128;
+static constexpr uint16_t MAP_PREVIOUS_PAGE_ID = MAP_PAGE_SIZE + 1;
+static constexpr uint16_t MAP_NEXT_PAGE_ID = MAP_PAGE_SIZE + 2;
 static constexpr uint8_t MAX_COORD_LENGTH = 16;
 static constexpr uint8_t INITIAL_ZOOM = 13;
 static constexpr uint16_t HEADER_SIDE_PADDING = 2;
@@ -78,6 +80,19 @@ MapContext::MapContext()
       log_e("Не вдалося вимкнути живлення GPS");
     log_e("Не вдалося запустити GPS");
     showToast("GPS недоступний");
+  }
+  _explorer.setExtensions({".pmtiles", ".PMTILES"});
+  if (_explorer.setRoot("/") != FileExplorer::OK)
+  {
+    showMessage("Не вдалося прочитати карту пам'яті");
+    return;
+  }
+  const String last_directory = SettingsManager::get(LAST_DIRECTORY_SETTING, MAP_SETTINGS_DIR);
+  if (!last_directory.isEmpty() && last_directory != "/")
+  {
+    const FileExplorer::Result result = _explorer.open(last_directory);
+    if (result != FileExplorer::OK && result != FileExplorer::NOT_FOUND)
+      showToast("Не вдалося відкрити каталог мап");
   }
   showMaps();
 }
@@ -341,10 +356,12 @@ FixedMenu* MapContext::createMenu()
   return _menu;
 }
 
-void MapContext::addMenuItem(FixedMenu* menu, uint16_t id, const String& text)
+void MapContext::addMenuItem(FixedMenu* menu, uint16_t id, const String& text, bool is_dir, bool file_list)
 {
   MenuItem* item = WidgetCreator::getMenuItem(id);
-  item->setLabel(WidgetCreator::getItemLabel(text));
+  if (is_dir)
+    item->setImage(WidgetCreator::getFolderIcon());
+  item->setLabel(WidgetCreator::getItemLabel(text, file_list ? font_9x15 : font_unifont));
   menu->addItem(item);
 }
 
@@ -486,50 +503,109 @@ void MapContext::showMaps()
     showMessage("Карта пам'яті недоступна");
     return;
   }
-  if (!_fs.dirExistSilently(MAP_DIRECTORY))
+  if (_explorer.refresh() != FileExplorer::OK)
   {
-    showMessage("Папку /map не знайдено");
-    return;
-  }
-  _maps = _fs.indexFilesByExt(MAP_DIRECTORY, {String(".pmtiles"), String(".PMTILES")});
-  if (_maps.empty())
-  {
-    showMessage("Немає мап або помилка читання /map");
-    return;
+    showToast("Помилка читання каталогу");
   }
   FixedMenu* menu = createMenu();
-  const size_t count = _maps.size() < MAX_MAP_ITEMS ? _maps.size() : MAX_MAP_ITEMS;
+  menu->setItemHeight(30);
+  const std::vector<FileInfo>& entries = _explorer.getEntries();
+  const size_t page_count = entries.empty() ? 1 : (entries.size() - 1) / MAP_PAGE_SIZE + 1;
+  if (_map_page >= page_count)
+    _map_page = page_count - 1;
+
+  const size_t start = _map_page * MAP_PAGE_SIZE;
+  const size_t remaining = entries.size() - start;
+  const size_t count = remaining < MAP_PAGE_SIZE ? remaining : MAP_PAGE_SIZE;
+  if (_map_page > 0)
+    addMenuItem(menu, MAP_PREVIOUS_PAGE_ID, "Попередня сторінка", false, true);
+  if (_map_page + 1 < page_count)
+    addMenuItem(menu, MAP_NEXT_PAGE_ID, "Наступна сторінка", false, true);
+
   for (size_t i = 0; i < count; ++i)
   {
-    String path = MAP_DIRECTORY;
-    path += "/";
-    path += _maps[i].getName();
+    const FileInfo& entry = entries[start + i];
+    const String path = _explorer.getEntryPath(entry.getName());
     String label = path == _map_path ? "* " : "";
-    label += _maps[i].getName();
-    addMenuItem(menu, static_cast<uint16_t>(i + 1), label);
+    label += entry.getName();
+    addMenuItem(menu, static_cast<uint16_t>(i + 1), label, entry.isDir(), true);
   }
   _state_handler = &MapContext::handleMaps;
-  if (_maps.size() > MAX_MAP_ITEMS)
-    showToast("Показано перші 128 мап");
 }
 
 void MapContext::handleMaps()
 {
   if (_input.isHolded(BtnID::BTN_UP))
+  {
     _menu->focusUp();
+  }
   else if (_input.isHolded(BtnID::BTN_DOWN))
+  {
     _menu->focusDown();
+  }
   else if (_input.isReleased(BtnID::BTN_BACK))
   {
-    if (_generator.isOpen())
+    if (_explorer.getPath() != "/")
+    {
+      if (_explorer.openParent() == FileExplorer::OK)
+      {
+        _map_page = 0;
+        showMaps();
+      }
+      else
+      {
+        showToast("Помилка читання каталогу");
+      }
+    }
+    else if (_generator.isOpen())
+    {
       showMenu();
+    }
     else
+    {
       openContext(new MenuContext());
+    }
   }
   else if (_input.isReleased(BtnID::BTN_OK))
   {
     const uint16_t id = _menu->getCurrItemID();
-    if (id > 0 && id <= _maps.size() && openMap(_maps[id - 1].getName()))
+    if (id == MAP_PREVIOUS_PAGE_ID)
+    {
+      if (_map_page > 0)
+      {
+        --_map_page;
+        showMaps();
+      }
+      return;
+    }
+    if (id == MAP_NEXT_PAGE_ID)
+    {
+      ++_map_page;
+      showMaps();
+      return;
+    }
+
+    if (!id || id > MAP_PAGE_SIZE)
+      return;
+
+    const std::vector<FileInfo>& entries = _explorer.getEntries();
+    const size_t index = _map_page * MAP_PAGE_SIZE + id - 1;
+    if (index >= entries.size())
+      return;
+
+    if (entries[index].isDir())
+    {
+      if (_explorer.openChild(entries[index].getName()) == FileExplorer::OK)
+      {
+        _map_page = 0;
+        showMaps();
+      }
+      else
+      {
+        showToast("Помилка читання каталогу");
+      }
+    }
+    else if (openMap(entries[index].getName()))
     {
       if (_attribution_shown)
         showMap();
@@ -541,9 +617,7 @@ void MapContext::handleMaps()
 
 bool MapContext::openMap(const char* name)
 {
-  String path = MAP_DIRECTORY;
-  path += "/";
-  path += name;
+  const String path = _explorer.getEntryPath(name);
   const String previous_path = _map_path;
   const MapGenerator::Result result = _generator.open(path.c_str());
   if (result != MapGenerator::Result::OK)
@@ -572,6 +646,9 @@ bool MapContext::openMap(const char* name)
   }
 
   _map_path = path;
+  if (!SettingsManager::set(LAST_DIRECTORY_SETTING, _explorer.getPath(), MAP_SETTINGS_DIR))
+    showToast("Не вдалося зберегти каталог мап");
+
   if (!_initial_zoom_set)
   {
     const uint8_t zoom = _generator.getMinZoom() > INITIAL_ZOOM ? _generator.getMinZoom() : INITIAL_ZOOM;

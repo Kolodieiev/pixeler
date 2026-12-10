@@ -83,9 +83,9 @@ namespace chess
     layout->addWidget(clients_menu);
     clients_menu->setBackColor(COLOR_MAIN_BACK);
     clients_menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
-    clients_menu->setHeight(UI_HEIGHT);
-    clients_menu->setItemHeight(UI_HEIGHT / 4 - 2);
-    clients_menu->setPos(DISPLAY_PADDING, 0);
+    clients_menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+    clients_menu->setItemHeight((clients_menu->getHeight() - 4) / 4);
+    clients_menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT);
     clients_menu->setLooped(true);
 
     uint16_t item_id_counter = 1;

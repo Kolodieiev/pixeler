@@ -247,7 +247,12 @@ void BattChargerContext::showMainTmpl()
   if (dir_path.isEmpty())
     return;
 
-  std::vector<FileInfo> profiles = _fs.indexFiles(dir_path.c_str());
+  std::vector<FileInfo> profiles;
+  if (!_fs.indexFiles(dir_path.c_str(), &profiles))
+  {
+    log_e("Не вдалося прочитати профілі");
+    return;
+  }
 
   uint16_t i = ID_ITEM_TEMP_PROFILE + 1;
   for (const FileInfo& f_info : profiles)

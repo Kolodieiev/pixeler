@@ -3,6 +3,7 @@
 #include "lib/audio/mp3/Audio.h"
 #include "context/IContext.h"
 #include "manager/SettingsManager.h"
+#include "manager/file/FileExplorer.h"
 #include "widget/image/Image.h"
 #include "widget/menu/DynamicMenu.h"
 #include "widget/menu/FixedMenu.h"
@@ -14,7 +15,13 @@ using namespace pixeler;
 class Mp3Context : public IContext
 {
 public:
-  Mp3Context();
+  /**
+   * @brief Створює плеєр та за потреби запускає трек або каталог.
+   *
+   * @param directory Абсолютний шлях до каталогу або порожній рядок.
+   * @param track Назва треку або порожній рядок для першого треку.
+   */
+  explicit Mp3Context(const String& directory = String(), const String& track = String());
   virtual ~Mp3Context();
 
 protected:
@@ -116,7 +123,8 @@ private:
   String _playlist_name;
   String _track_name;
 
-  std::vector<FileInfo> _playlists;
+  FileExplorer _explorer;
+  const std::vector<FileInfo>& _playlists{_explorer.getEntries()};
   std::vector<FileInfo> _tracks;
 
   Label* _track_name_lbl;
@@ -144,4 +152,5 @@ private:
   bool _is_new_track{true};
   bool _is_playing{false};
   bool _is_locked{false};
+  bool _is_radio_mode{false};
 };

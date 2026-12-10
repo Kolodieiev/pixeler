@@ -12,9 +12,17 @@
 #include "./res/ico_txt.h"
 #include "context/menu/MenuContext.h"
 #include "context/editor/EditorContext.h"
+#include "context/mp3/Mp3Context.h"
+#include "context/reader/ReaderContext.h"
 #include "widget/menu/item/MenuItem.h"
 #include "widget/menu/item/ToggleItem.h"
 #include "widget/progress/ProgressBar.h"
+
+static constexpr uint16_t CONTEXT_MENU_MARGIN{2};
+static constexpr uint16_t CONTEXT_MENU_GAP{1};
+static constexpr uint16_t CONTEXT_SCROLLBAR_WIDTH{4};
+static constexpr uint16_t CONTEXT_TOGGLE_WIDTH{24};
+static constexpr uint16_t CONTEXT_TOGGLE_HEIGHT{12};
 
 static const char STR_JPG_EXT[] = ".jpg";
 static const char STR_JPEG_EXT[] = ".jpeg";
@@ -106,7 +114,11 @@ FilesContext::FilesContext()
 
   _fs.onTaskDone(taskDone, this);
 
-  indexCurDir();
+  if (_explorer.setRoot("/") != FileExplorer::OK)
+  {
+    showSDErrTmpl();
+    return;
+  }
   showFilesTmpl();
   fillFilesTmpl();
 
@@ -272,12 +284,7 @@ void FilesContext::showFilesTmpl()
 
 String FilesContext::makePathFromBreadcrumbs() const
 {
-  String out_str;
-
-  for (uint8_t i{0}; i < _breadcrumbs.size(); ++i)
-    out_str += _breadcrumbs[i];
-
-  return out_str;
+  return _explorer.getPath() == "/" ? String() : _explorer.getPath();
 }
 
 void FilesContext::showContextMenu()
@@ -300,7 +307,7 @@ void FilesContext::showContextMenu()
     MenuItem* paste_item = WidgetCreator::getMenuItem(ID_ITEM_PASTE);
     _context_menu->addItem(paste_item);
 
-    Label* paste_lbl = WidgetCreator::getItemLabel(STR_PASTE, font_unifont);
+    Label* paste_lbl = WidgetCreator::getItemLabel(STR_PASTE, font_9x15);
     paste_item->setLabel(paste_lbl);
     paste_lbl->setHPadding(1);
   }
@@ -309,14 +316,14 @@ void FilesContext::showContextMenu()
   MenuItem* new_dir_item = WidgetCreator::getMenuItem(ID_ITEM_NEW_DIR);
   _context_menu->addItem(new_dir_item);
 
-  Label* new_dir_lbl = WidgetCreator::getItemLabel(STR_NEW_DIR, font_unifont);
+  Label* new_dir_lbl = WidgetCreator::getItemLabel(STR_NEW_DIR, font_9x15);
   new_dir_item->setLabel(new_dir_lbl);
   new_dir_lbl->setHPadding(1);
 
   // контекст для вибраного файлу
   uint16_t id = _files_list->getCurrItemID();
 
-  if (id > 0)
+  if (id > 0 && id <= _files.size())
   {
     if (!_files[id - 1].isDir())
     {
@@ -325,13 +332,20 @@ void FilesContext::showContextMenu()
       String extension = dot >= 0 ? filename.substring(dot) : String();
       extension.toLowerCase();
 
+      if (filename.endsWith(".txt"))
+      {
+        MenuItem* read_item = WidgetCreator::getMenuItem(ID_ITEM_READ);
+        _context_menu->addItem(read_item);
+        read_item->setLabel(WidgetCreator::getItemLabel("Читати", font_9x15));
+      }
+
       // Виконати Lua-скрипт
       if (_files[id - 1].nameEndsWith(STR_LUA_EXT))
       {
         MenuItem* exec_item = WidgetCreator::getMenuItem(ID_ITEM_EXECUTE);
         _context_menu->addItem(exec_item);
 
-        Label* exec_lbl = WidgetCreator::getItemLabel(STR_EXECUTE, font_unifont);
+        Label* exec_lbl = WidgetCreator::getItemLabel(STR_EXECUTE, font_9x15);
         exec_item->setLabel(exec_lbl);
         exec_lbl->setHPadding(1);
       }
@@ -350,7 +364,7 @@ void FilesContext::showContextMenu()
             MenuItem* set_wall_item = WidgetCreator::getMenuItem(ID_ITEM_SET_WALLPP);
             _context_menu->addItem(set_wall_item);
 
-            Label* set_wall_lbl = WidgetCreator::getItemLabel(STR_SET_WALLPP, font_unifont);
+            Label* set_wall_lbl = WidgetCreator::getItemLabel(STR_SET_WALLPP, font_9x15);
             set_wall_item->setLabel(set_wall_lbl);
             set_wall_lbl->setHPadding(1);
           }
@@ -362,7 +376,7 @@ void FilesContext::showContextMenu()
         MenuItem* set_wall_item = WidgetCreator::getMenuItem(ID_ITEM_SET_WALLPP);
         _context_menu->addItem(set_wall_item);
 
-        Label* set_wall_lbl = WidgetCreator::getItemLabel(STR_SET_WALLPP, font_unifont);
+        Label* set_wall_lbl = WidgetCreator::getItemLabel(STR_SET_WALLPP, font_9x15);
         set_wall_item->setLabel(set_wall_lbl);
         set_wall_lbl->setHPadding(1);
       }
@@ -371,16 +385,22 @@ void FilesContext::showContextMenu()
       MenuItem* copy_item = WidgetCreator::getMenuItem(ID_ITEM_COPY);
       _context_menu->addItem(copy_item);
 
-      Label* copy_lbl = WidgetCreator::getItemLabel(STR_COPY, font_unifont);
+      Label* copy_lbl = WidgetCreator::getItemLabel(STR_COPY, font_9x15);
       copy_item->setLabel(copy_lbl);
       copy_lbl->setHPadding(1);
+    }
+    else
+    {
+      MenuItem* play_item = WidgetCreator::getMenuItem(ID_ITEM_PLAY_DIR);
+      _context_menu->addItem(play_item);
+      play_item->setLabel(WidgetCreator::getItemLabel("Відтворити", font_9x15));
     }
 
     // перейменувати
     MenuItem* rename_item = WidgetCreator::getMenuItem(ID_ITEM_RENAME);
     _context_menu->addItem(rename_item);
 
-    Label* rename_lbl = WidgetCreator::getItemLabel(STR_RENAME, font_unifont);
+    Label* rename_lbl = WidgetCreator::getItemLabel(STR_RENAME, font_9x15);
     rename_item->setLabel(rename_lbl);
     rename_lbl->setHPadding(1);
 
@@ -388,7 +408,7 @@ void FilesContext::showContextMenu()
     MenuItem* move_item = WidgetCreator::getMenuItem(ID_ITEM_MOVE);
     _context_menu->addItem(move_item);
 
-    Label* move_lbl = WidgetCreator::getItemLabel(STR_MOVE, font_unifont);
+    Label* move_lbl = WidgetCreator::getItemLabel(STR_MOVE, font_9x15);
     move_item->setLabel(move_lbl);
     move_lbl->setHPadding(1);
 
@@ -396,7 +416,7 @@ void FilesContext::showContextMenu()
     MenuItem* delete_item = WidgetCreator::getMenuItem(ID_ITEM_REMOVE);
     _context_menu->addItem(delete_item);
 
-    Label* delete_lbl = WidgetCreator::getItemLabel(STR_DELETE, font_unifont);
+    Label* delete_lbl = WidgetCreator::getItemLabel(STR_DELETE, font_9x15);
     delete_item->setLabel(delete_lbl);
     delete_lbl->setHPadding(1);
   }
@@ -405,7 +425,7 @@ void FilesContext::showContextMenu()
   MenuItem* import_item = WidgetCreator::getMenuItem(ID_ITEM_IMPORT);
   _context_menu->addItem(import_item);
 
-  Label* import_lbl = WidgetCreator::getItemLabel(STR_GET, font_unifont);
+  Label* import_lbl = WidgetCreator::getItemLabel(STR_GET, font_9x15);
   import_item->setLabel(import_lbl);
   import_lbl->setHPadding(1);
 
@@ -413,7 +433,7 @@ void FilesContext::showContextMenu()
   MenuItem* export_item = WidgetCreator::getMenuItem(ID_ITEM_EXPORT);
   _context_menu->addItem(export_item);
 
-  Label* export_lbl = WidgetCreator::getItemLabel(STR_SHARE, font_unifont);
+  Label* export_lbl = WidgetCreator::getItemLabel(STR_SHARE, font_9x15);
   export_item->setLabel(export_lbl);
   export_lbl->setHPadding(1);
 
@@ -426,15 +446,15 @@ void FilesContext::showContextMenu()
   import_back_item->setChangingBorder(true);
   import_back_item->setChangingBack(true);
 
-  Label* import_back_lbl = WidgetCreator::getItemLabel(STR_BACK_IMPORT, font_unifont);
+  Label* import_back_lbl = WidgetCreator::getItemLabel(STR_BACK_IMPORT, font_9x15);
   import_back_item->setLabel(import_back_lbl);
   import_back_lbl->setHPadding(1);
   import_back_lbl->setFullAutoscroll(false);
 
   ToggleSwitch* import_back_toggle = new ToggleSwitch(1);
   import_back_item->setToggle(import_back_toggle);
-  import_back_toggle->setWidth(30);
-  import_back_toggle->setHeight(_context_menu->getItemHeight() - 4);
+  import_back_toggle->setWidth(CONTEXT_TOGGLE_WIDTH);
+  import_back_toggle->setHeight(CONTEXT_TOGGLE_HEIGHT);
   import_back_toggle->setCornerRadius(4);
   import_back_toggle->setOn(_server.isWorking());
 
@@ -442,19 +462,37 @@ void FilesContext::showContextMenu()
   MenuItem* upd_item = WidgetCreator::getMenuItem(ID_ITEM_UPDATE);
   _context_menu->addItem(upd_item);
 
-  Label* upd_lbl = WidgetCreator::getItemLabel(STR_UPDATE, font_unifont);
+  Label* upd_lbl = WidgetCreator::getItemLabel(STR_UPDATE, font_9x15);
   upd_item->setLabel(upd_lbl);
   upd_lbl->setHPadding(1);
 
   //
-  _context_menu->setHeight(_context_menu->getSize() * _context_menu->getItemHeight() + 4);
-  _context_menu->setPos(UI_WIDTH - _context_menu->getWidth() - 1,
-                        UI_HEIGHT - PADDING_BOTT - _context_menu->getHeight() - 2);
+  const uint16_t menu_bottom = _file_size_lbl->getYPos() - CONTEXT_MENU_MARGIN;
+  const uint16_t available_height = menu_bottom - DISPLAY_CUTOUT;
+  const uint16_t max_items = (available_height - 4) / _context_menu->getItemHeight();
+  const uint16_t visible_items = _context_menu->getSize() < max_items ? _context_menu->getSize() : max_items;
+  const uint16_t menu_height = visible_items * _context_menu->getItemHeight() + 4;
+  const uint16_t scrollbar_x = _scrollbar->getXPos() - CONTEXT_SCROLLBAR_WIDTH - CONTEXT_MENU_GAP;
+  const uint16_t menu_y = menu_bottom - menu_height;
+  _context_menu->setHeight(menu_height);
+  _context_menu->setPos(scrollbar_x - CONTEXT_MENU_GAP - _context_menu->getWidth(), menu_y);
+
+  _context_scrollbar = new ScrollBar(ID_CONTEXT_SCROLLBAR);
+  getLayout()->addWidget(_context_scrollbar);
+  _context_scrollbar->setWidth(CONTEXT_SCROLLBAR_WIDTH);
+  _context_scrollbar->setHeight(menu_height);
+  _context_scrollbar->setPos(scrollbar_x, menu_y);
+  _context_scrollbar->setBackColor(COLOR_MAIN_BACK);
+  _context_scrollbar->setMax(_context_menu->getSize());
+  _context_scrollbar->setValue(_context_menu->getCurrFocusPos());
 }
 
 void FilesContext::hideContextMenu()
 {
   getLayout()->delWidgetByID(ID_CNTXT_MENU);
+  getLayout()->delWidgetByID(ID_CONTEXT_SCROLLBAR);
+  _context_menu = nullptr;
+  _context_scrollbar = nullptr;
   _mode = MODE_NAVIGATION;
   _files_list->enable();
 }
@@ -505,25 +543,13 @@ void FilesContext::saveDialogResult()
 {
   if (_mode == MODE_NEW_DIR_DIALOG)
   {
-    String dir_path = makePathFromBreadcrumbs();
-    dir_path += "/";
-    dir_path += _dialog_txt->getText();
-
-    _dialog_success_res = _fs.createDir(dir_path.c_str());
+    _dialog_success_res = _explorer.createDir(_dialog_txt->getText());
     showResultToast(_dialog_success_res);
   }
   else if (_mode == MODE_RENAME_DIALOG)
   {
-    String old_name = makePathFromBreadcrumbs();
-    String new_name = old_name;
-    old_name += "/";
-    old_name += _old_name;
+    _dialog_success_res = _explorer.rename(_old_name, _dialog_txt->getText());
     _old_name = "";
-
-    new_name += "/";
-    new_name += _dialog_txt->getText();
-
-    _dialog_success_res = _fs.rename(old_name.c_str(), new_name.c_str());
     showResultToast(_dialog_success_res);
   }
 
@@ -573,13 +599,9 @@ void FilesContext::pasteFile()
   old_file_path += "/";
   old_file_path += _name_from;
 
-  String new_file_path = makePathFromBreadcrumbs();
-  new_file_path += "/";
-  new_file_path += _name_from;
-
   if (_has_moving_file)
   {
-    if (_fs.exists(old_file_path.c_str()) && _fs.rename(old_file_path.c_str(), new_file_path.c_str()))
+    if (_explorer.move(old_file_path, _name_from))
     {
       indexCurDir();
       fillFilesTmpl();
@@ -587,11 +609,13 @@ void FilesContext::pasteFile()
       showResultToast(true);
     }
     else
+    {
       showResultToast(false);
+    }
   }
   else if (_has_copying_file)
   {
-    if (!_fs.startCopyingFile(old_file_path.c_str(), new_file_path.c_str()))
+    if (!_explorer.startCopyingFile(old_file_path, _name_from))
     {
       showResultToast(false);
     }
@@ -611,11 +635,7 @@ void FilesContext::pasteFile()
 
 void FilesContext::removeFile()
 {
-  String filename = makePathFromBreadcrumbs();
-  filename += "/";
-  filename += _files_list->getCurrItemText();
-
-  if (!_fs.startRemoving(filename.c_str()))
+  if (!_explorer.startRemoving(_files_list->getCurrItemText()))
   {
     showResultToast(false);
   }
@@ -760,27 +780,58 @@ void FilesContext::ok()
       fillFilesTmpl();
     }
     else if (id == ID_ITEM_REMOVE)
+    {
       removeFile();
+    }
     else if (id == ID_ITEM_MOVE)
+    {
       prepareFileMoving();
+    }
     else if (id == ID_ITEM_COPY)
+    {
       prepareFileCopying();
+    }
     else if (id == ID_ITEM_PASTE)
+    {
       pasteFile();
+    }
     else if (id == ID_ITEM_NEW_DIR)
+    {
       showDialog(MODE_NEW_DIR_DIALOG);
+    }
     else if (id == ID_ITEM_RENAME)
+    {
       showDialog(MODE_RENAME_DIALOG);
+    }
     else if (id == ID_ITEM_IMPORT)
+    {
       startFileServer(FileServer::SERVER_MODE_RECEIVE);
+    }
     else if (id == ID_ITEM_EXPORT)
+    {
       startFileServer(FileServer::SERVER_MODE_SEND);
+    }
     else if (id == ID_ITEM_EXECUTE)
+    {
       executeScript();
+    }
     else if (id == ID_ITEM_BACK_IMPORT)
+    {
       runServerInBg();
+    }
     else if (id == ID_ITEM_SET_WALLPP)
+    {
       saveWallppSettings();
+    }
+    else if (id == ID_ITEM_READ)
+    {
+      openContext(new ReaderContext(_explorer.getPath(), _files_list->getCurrItemText()));
+    }
+    else if (id == ID_ITEM_PLAY_DIR)
+    {
+      const String path = _explorer.getEntryPath(_files_list->getCurrItemText());
+      openContext(new Mp3Context(path));
+    }
   }
   else if (_mode == MODE_NEW_DIR_DIALOG || _mode == MODE_RENAME_DIALOG)
   {
@@ -824,6 +875,11 @@ void FilesContext::openSelectedFile()
   const int32_t dot = name.lastIndexOf('.');
   String extension = dot >= 0 ? name.substring(dot) : String();
   extension.toLowerCase();
+  if (name.endsWith(".mp3") || name.endsWith(".flac") || name.endsWith(".aac") || name.endsWith(".fm"))
+  {
+    openContext(new Mp3Context(_explorer.getPath(), name));
+    return;
+  }
   if (extension == STR_BMP_EXT || extension == STR_JPG_EXT || extension == STR_JPEG_EXT)
   {
     showImagePreview();
@@ -910,9 +966,14 @@ void FilesContext::up()
     }
   }
   else if (_mode == MODE_CONTEXT_MENU)
+  {
     _context_menu->focusUp();
+    _context_scrollbar->setValue(_context_menu->getCurrFocusPos());
+  }
   else if (_mode == MODE_NEW_DIR_DIALOG || _mode == MODE_RENAME_DIALOG)
+  {
     _keyboard->focusUp();
+  }
 }
 
 void FilesContext::down()
@@ -926,9 +987,14 @@ void FilesContext::down()
     }
   }
   else if (_mode == MODE_CONTEXT_MENU)
+  {
     _context_menu->focusDown();
+    _context_scrollbar->setValue(_context_menu->getCurrFocusPos());
+  }
   else if (_mode == MODE_NEW_DIR_DIALOG || _mode == MODE_RENAME_DIALOG)
+  {
     _keyboard->focusDown();
+  }
 }
 
 void FilesContext::updateFileInfo()
@@ -976,30 +1042,33 @@ void FilesContext::exit()
 
 void FilesContext::openNextLevel()
 {
-  String next_dir = "/";
-  next_dir += _files_list->getCurrItemText();
-
-  String next_dir_path = makePathFromBreadcrumbs();
-  next_dir_path += next_dir;
-
-  if (!_fs.dirExistSilently(next_dir_path.c_str()))
+  const uint16_t id = _files_list->getCurrItemID();
+  if (!id || id > _files.size() || !_files[id - 1].isDir())
     return;
 
-  _dir_positions.push_back(_files_list->getCurrItemID() - 1);
-  _breadcrumbs.push_back(next_dir);
-  indexCurDir();
+  if (_explorer.openChild(_files[id - 1].getName()) != FileExplorer::OK)
+  {
+    showResultToast(false);
+    return;
+  }
+  _dir_positions.push_back(id - 1);
   fillFilesTmpl();
 }
 
 void FilesContext::openPrevlevel()
 {
-  if (_breadcrumbs.size() > 0)
+  if (_explorer.getPath() != "/")
   {
-    const String previous_dir = _breadcrumbs.back().substring(1);
-    uint16_t file_pos = _dir_positions.back();
-    _dir_positions.pop_back();
-    _breadcrumbs.pop_back();
-    indexCurDir();
+    const String path = _explorer.getPath();
+    const String previous_dir = path.substring(path.lastIndexOf('/') + 1);
+    uint16_t file_pos = _dir_positions.empty() ? 0 : _dir_positions.back();
+    if (_explorer.openParent() != FileExplorer::OK)
+    {
+      showResultToast(false);
+      return;
+    }
+    if (!_dir_positions.empty())
+      _dir_positions.pop_back();
     for (size_t i = 0; i < _files.size(); ++i)
     {
       if (_files[i].isDir() && previous_dir == _files[i].getName())
@@ -1018,8 +1087,8 @@ void FilesContext::openPrevlevel()
 
 void FilesContext::indexCurDir()
 {
-  String dir_path = makePathFromBreadcrumbs();
-  _files = _fs.indexAll(dir_path.c_str());
+  if (_explorer.refresh() != FileExplorer::OK)
+    showToast(STR_FAIL);
 }
 
 void FilesContext::fillFilesTmpl(uint16_t file_pos)
@@ -1131,7 +1200,7 @@ void FilesContext::makeMenuFilesItems(std::vector<MenuItem*>& items, uint16_t fi
     Label* lbl = new Label(1);
     item->setLabel(lbl);
     lbl->setAutoscrollInFocus(true);
-    lbl->setFont(font_10x20);
+    lbl->setFont(font_9x15);
 
     const char* filename = _files[i].getName();
     if (_files[i].isDir())
@@ -1145,7 +1214,7 @@ void FilesContext::makeMenuFilesItems(std::vector<MenuItem*>& items, uint16_t fi
       if (extension == ".lua" || extension == ".txt" || extension == ".csv" || extension == ".log" || extension == ".md")
         item->setImage(_ico_txt->clone(1));
       else if (extension == ".mp3" || extension == ".aac" || extension == ".flac" || extension == ".m4a" ||
-               extension == ".ogg" || extension == ".asx" || extension == ".m3u" || extension == ".pls" || extension == ".m3u8")
+               extension == ".ogg" || extension == ".asx" || extension == ".pls" || extension == ".fm")
         item->setImage(_ico_audio->clone(1));
       else if (extension == STR_BMP_EXT || extension == STR_JPG_EXT || extension == STR_JPEG_EXT)
         item->setImage(_ico_img->clone(1));

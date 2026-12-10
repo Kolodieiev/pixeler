@@ -11,9 +11,9 @@
 #include "lib/gps/Neo6m.h"
 #include "lib/map/MapController.h"
 #include "lib/map/MapGenerator.h"
-#include "manager/file/FileInfo.h"
+#include "lib/map/MapWidget.h"
+#include "manager/file/FileExplorer.h"
 #include "widget/keyboard/Keyboard.h"
-#include "widget/map/MapWidget.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/text/TextBox.h"
 
@@ -97,14 +97,14 @@ private:
   bool openMap(const char* name);
   bool parseCoordinate(const String& text, float& result) const;
   pixeler::FixedMenu* createMenu();
-  void addMenuItem(pixeler::FixedMenu* menu, uint16_t id, const String& text);
+  void addMenuItem(pixeler::FixedMenu* menu, uint16_t id, const String& text, bool is_dir = false, bool file_list = false);
 
 private:
   pixeler::Neo6m _gps_receiver;
   pixeler::GpsService _gps_service;
   pixeler::MapGenerator _generator;
   pixeler::MapController _controller{_generator};
-  std::vector<pixeler::FileInfo> _maps;
+  pixeler::FileExplorer _explorer;
   std::vector<pixeler::MapWidget::Point> _points;
   String _map_path;
   String _latitude_input;
@@ -123,6 +123,7 @@ private:
   pixeler::Keyboard* _keyboard{nullptr};
   unsigned long _gps_last_poll{0};
   unsigned long _about_started{0};
+  size_t _map_page{0};
   uint32_t _info_revision{0};
   uint32_t _info_map_revision{0};
   uint32_t _new_point_x{0};

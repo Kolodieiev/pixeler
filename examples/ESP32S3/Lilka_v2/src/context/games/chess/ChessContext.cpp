@@ -51,8 +51,9 @@ namespace chess
     layout->addWidget(menu);
     menu->setBackColor(COLOR_MAIN_BACK);
     menu->setWidth(UI_WIDTH);
-    menu->setHeight(UI_HEIGHT);
-    menu->setItemHeight(UI_HEIGHT / MENU_ITEM_NUM - 2);
+    menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+    menu->setPos(0, DISPLAY_CUTOUT);
+    menu->setItemHeight((menu->getHeight() - 4) / MENU_ITEM_NUM);
     menu->setLooped(true);
 
     // Один гравець
