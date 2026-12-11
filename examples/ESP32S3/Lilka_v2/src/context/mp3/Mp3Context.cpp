@@ -901,9 +901,9 @@ void Mp3Context::update()
     up();
   else if (_input.isHolded(BtnID::BTN_DOWN))
     down();
-  else if (_input.isReleased(BtnID::BTN_RIGHT))
+  else if (_input.isShortReleased(BtnID::BTN_RIGHT))
     right();
-  else if (_input.isReleased(BtnID::BTN_LEFT))
+  else if (_input.isShortReleased(BtnID::BTN_LEFT))
     left();
   else if (_input.isReleased(BtnID::BTN_OK))
     ok();

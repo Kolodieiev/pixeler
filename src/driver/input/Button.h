@@ -28,30 +28,18 @@ namespace pixeler
     void __extUpdate(bool is_holded);
     void reset();
 
-    uint8_t getID() const
-    {
-      return _BTN_ID;
-    }
+    uint8_t getID() const;
+    bool isHolded() const;
+    bool isPressed() const;
+    bool isReleased() const;
 
-    bool isHolded() const
-    {
-      return _is_holded;
-    }
-
-    bool isPressed() const
-    {
-      return _is_pressed;
-    }
-
-    bool isReleased() const
-    {
-      return _is_released;
-    }
-
-    bool operator<(const Button& other) const
-    {
-      return _BTN_ID < other.getID();
-    }
+    /**
+     * @brief Перевіряє відпускання після короткого натискання.
+     *
+     * @return true Якщо натискання було коротким; false інакше.
+     */
+    bool isShortReleased() const;
+    bool operator<(const Button& other) const;
 
     void enable();
     void disable();
@@ -69,6 +57,8 @@ namespace pixeler
     bool _is_holded{false};
     bool _is_pressed{false};
     bool _is_released{false};
+    bool _is_short_released{false};
+    bool _was_long_pressed{false};
     bool _is_enabled;
 
     void updateState();

@@ -179,6 +179,25 @@ namespace pixeler
     }
   }
 
+  bool Input::isShortReleased(BtnID btn_id)
+  {
+    try
+    {
+      Button& btn = _buttons.at(btn_id);
+      const bool result = btn.isShortReleased();
+
+      if (result)
+        btn.lock(_click_lock_time);
+
+      return result;
+    }
+    catch (const std::out_of_range& ignored)
+    {
+      log_e("%s : id[%u]", STR_UNKNOWN_PIN, static_cast<unsigned int>(btn_id));
+      return false;
+    }
+  }
+
   void Input::setHoldLockTime(unsigned long lock_duration_ms)
   {
     _hold_lock_time = lock_duration_ms;
