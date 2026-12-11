@@ -81,6 +81,12 @@ namespace pixeler
     }
   }
 
+  void ProgressBar::drawForced()
+  {
+    _is_first_draw = true;
+    IWidget::drawForced();
+  }
+
   void ProgressBar::onDraw()
   {
     if (!_is_changed)
@@ -106,47 +112,20 @@ namespace pixeler
 
       if (!_is_first_draw)
       {
-        uint16_t prev_prgrs_pos = static_cast<uint32_t>(_width) * _prev_progress / _max_val;
-        if (prev_prgrs_pos < 3)
-          prev_prgrs_pos = 3;
+        uint16_t prev_progress = static_cast<uint32_t>(_width) * _prev_progress / _max_val;
+        if (prev_progress < 3)
+          prev_progress = 3;
 
-        if (progress_w > prev_prgrs_pos)  // Заливка тільки прогресу
-        {
-          _display.fillRect(abs_x + prev_prgrs_pos - 1,
-                            abs_y + 1,
-                            progress_w - prev_prgrs_pos,
-                            _height - 2,
-                            _progress_color);
-        }
-        else if (progress_w < prev_prgrs_pos)  // Заливка тільки фону
-        {
-          _display.fillRect(abs_x + progress_w - 1,
-                            abs_y + 1,
-                            prev_prgrs_pos - progress_w,
-                            _height - 2,
-                            _back_color);
-        }
+        if (progress_w > prev_progress)
+          _display.fillRect(abs_x + prev_progress - 1, abs_y + 1, progress_w - prev_progress, _height - 2, _progress_color);
+        else if (progress_w < prev_progress)
+          _display.fillRect(abs_x + progress_w - 1, abs_y + 1, prev_progress - progress_w, _height - 2, _back_color);
       }
       else
       {
-        _display.drawRect(abs_x,
-                          abs_y,
-                          _width,
-                          _height,
-                          _border_color);  // рамка
-
-        _display.fillRect(abs_x + 1,
-                          abs_y + 1,
-                          progress_w - 2,
-                          _height - 2,
-                          _progress_color);  // прогрес
-
-        _display.fillRect(abs_x + progress_w - 1,
-                          abs_y + 1,
-                          _width - progress_w,
-                          _height - 2,
-                          _back_color);  // фон
-
+        _display.drawRect(abs_x, abs_y, _width, _height, _border_color);
+        _display.fillRect(abs_x + 1, abs_y + 1, progress_w - 2, _height - 2, _progress_color);
+        _display.fillRect(abs_x + progress_w - 1, abs_y + 1, _width - progress_w, _height - 2, _back_color);
         _is_first_draw = false;
       }
     }
@@ -158,51 +137,23 @@ namespace pixeler
 
       if (!_is_first_draw)
       {
-        uint16_t prev_prgrs_pos = static_cast<uint32_t>(_height) * _prev_progress / _max_val;
-        if (prev_prgrs_pos < 3)
-          prev_prgrs_pos = 3;
+        uint16_t prev_progress = static_cast<uint32_t>(_height) * _prev_progress / _max_val;
+        if (prev_progress < 3)
+          prev_progress = 3;
 
-        if (progress_h > prev_prgrs_pos)  // Заливка тільки прогресу
-        {
-          _display.fillRect(abs_x + 1,
-                            abs_y + prev_prgrs_pos - 1,
-                            _width - 2,
-                            progress_h - prev_prgrs_pos,
-                            _progress_color);
-        }
-        else if (progress_h < prev_prgrs_pos)  // Заливка тільки фону
-        {
-          _display.fillRect(abs_x + 1,
-                            abs_y + progress_h - 1,
-                            _width - 2,
-                            prev_prgrs_pos - progress_h,
-                            _back_color);
-        }
+        if (progress_h > prev_progress)
+          _display.fillRect(abs_x + 1, abs_y + prev_progress - 1, _width - 2, progress_h - prev_progress, _progress_color);
+        else if (progress_h < prev_progress)
+          _display.fillRect(abs_x + 1, abs_y + progress_h - 1, _width - 2, prev_progress - progress_h, _back_color);
       }
       else
       {
-        _display.drawRect(abs_x,
-                          abs_y,
-                          _width,
-                          _height,
-                          _border_color);  // рамка
-
-        _display.fillRect(abs_x + 1,
-                          abs_y + 1,
-                          _width - 2,
-                          progress_h - 2,
-                          _progress_color);  // прогрес
-
-        _display.fillRect(abs_x + 1,
-                          abs_y + progress_h - 1,
-                          _width - 2,
-                          _height - progress_h,
-                          _back_color);  // фон
-
+        _display.drawRect(abs_x, abs_y, _width, _height, _border_color);
+        _display.fillRect(abs_x + 1, abs_y + 1, _width - 2, progress_h - 2, _progress_color);
+        _display.fillRect(abs_x + 1, abs_y + progress_h - 1, _width - 2, _height - progress_h, _back_color);
         _is_first_draw = false;
       }
     }
-
     _prev_progress = _progress;
   }
 
@@ -221,23 +172,10 @@ namespace pixeler
 
     const uint16_t abs_x = getXPos();
     const uint16_t abs_y = getYPos();
-
     if (_orientation == HORIZONTAL)
-    {
-      _display.fillRect(abs_x + 2,
-                        abs_y + 1,
-                        _width - 3,
-                        _height - 2,
-                        _back_color);
-    }
+      _display.fillRect(abs_x + 2, abs_y + 1, _width - 3, _height - 2, _back_color);
     else
-    {
-      _display.fillRect(abs_x + 1,
-                        abs_y + 2,
-                        _width - 2,
-                        _height - 3,
-                        _back_color);
-    }
+      _display.fillRect(abs_x + 1, abs_y + 2, _width - 2, _height - 3, _back_color);
   }
 
   uint32_t ProgressBar::getProgress() const

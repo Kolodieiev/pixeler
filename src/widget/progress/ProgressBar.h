@@ -26,6 +26,11 @@ namespace pixeler
     virtual void onDraw() override;
 
     /**
+     * @brief Повністю перемальовує шкалу після очищення її області.
+     */
+    void drawForced() override;
+
+    /**
      * @brief Повертає вказівник на глибоку копію віджета.
      *
      * @param id Ідентифікатор, який буде присвоєно новому віджету.
@@ -129,7 +134,6 @@ namespace pixeler
     uint16_t _progress_color{COLOR_WHITE};
     //
     Orientation _orientation{HORIZONTAL};
-    // opt
     bool _is_first_draw{true};
   };
 
