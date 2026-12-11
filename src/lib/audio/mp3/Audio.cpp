@@ -2704,7 +2704,16 @@ bool Audio::getSpectrum(uint8_t* bands, float gain, float high_gain, float low_g
   if (written < 1024)
     return false;
 
-  const float sample_rate = _spectrum_effective_rate.load(std::memory_order_relaxed);
+  const uint32_t sample_rate = _spectrum_effective_rate.load(std::memory_order_relaxed);
+  if (sample_rate != _spectrum_analysis_rate)
+  {
+    for (uint8_t band = 0; band < 16; ++band)
+    {
+      const float band_sample_rate = band < 10 ? sample_rate * 0.5f : static_cast<float>(sample_rate);
+      _spectrum_coefficients[band] = 2.0f * cosf(EQUALIZER_TWO_PI * SPECTRUM_FREQUENCIES[band] / band_sample_rate);
+    }
+    _spectrum_analysis_rate = sample_rate;
+  }
   float samples[512];
   for (uint32_t i = 0; i < 512; ++i)
   {
@@ -2721,7 +2730,7 @@ bool Audio::getSpectrum(uint8_t* bands, float gain, float high_gain, float low_g
   high_gain = fmaxf(1.0f, fminf(10.0f, high_gain));
   low_gain = fmaxf(1.0f, fminf(10.0f, low_gain));
   mid_gain = fmaxf(1.0f, fminf(10.0f, mid_gain));
-  for (uint8_t band = 0; band < 16; ++band)
+  for (uint8_t band = 0; band < 16; band += 2)
   {
     if (band == 10)
     {
@@ -2740,20 +2749,33 @@ bool Audio::getSpectrum(uint8_t* bands, float gain, float high_gain, float low_g
     const float band_sample_rate = band < 10 ? sample_rate * 0.5f : sample_rate;
     if (SPECTRUM_FREQUENCIES[band] >= band_sample_rate * 0.5f)
       continue;
-    const float coefficient = 2.0f * cosf(EQUALIZER_TWO_PI * SPECTRUM_FREQUENCIES[band] / band_sample_rate);
+    const float coefficient = _spectrum_coefficients[band];
+    const float next_coefficient = _spectrum_coefficients[band + 1];
     float previous = 0.0f, previous2 = 0.0f;
+    float next_previous = 0.0f, next_previous2 = 0.0f;
     for (uint16_t i = 0; i < 512; ++i)
     {
       const float current = samples[i] + coefficient * previous - previous2;
+      const float next_current = samples[i] + next_coefficient * next_previous - next_previous2;
       previous2 = previous;
       previous = current;
+      next_previous2 = next_previous;
+      next_previous = next_current;
     }
-    const float power = previous * previous + previous2 * previous2 - coefficient * previous * previous2;
-    const float low_mix = band < 4 ? 1.0f : band < 8 ? (8 - band) / 4.0f : 0.0f;
-    const float high_mix = band > 10 ? (band - 10) / 5.0f : 0.0f;
-    const float band_gain = gain * (low_gain * low_mix + high_gain * high_mix + mid_gain * (1.0f - low_mix - high_mix));
-    const float level = sqrtf(fmaxf(power, 0.0f)) * (255.0f * 5.0f / (32768.0f * 128.0f)) * band_gain;
-    bands[band] = static_cast<uint8_t>(fminf(level, 255.0f));
+    const float powers[] = {
+        previous * previous + previous2 * previous2 - coefficient * previous * previous2,
+        next_previous * next_previous + next_previous2 * next_previous2 - next_coefficient * next_previous * next_previous2};
+    for (uint8_t i = 0; i < 2; ++i)
+    {
+      const uint8_t current_band = band + i;
+      if (SPECTRUM_FREQUENCIES[current_band] >= band_sample_rate * 0.5f)
+        continue;
+      const float low_mix = current_band < 4 ? 1.0f : current_band < 8 ? (8 - current_band) / 4.0f : 0.0f;
+      const float high_mix = current_band > 10 ? (current_band - 10) / 5.0f : 0.0f;
+      const float band_gain = gain * (low_gain * low_mix + high_gain * high_mix + mid_gain * (1.0f - low_mix - high_mix));
+      const float level = sqrtf(fmaxf(powers[i], 0.0f)) * (255.0f * 5.0f / (32768.0f * 128.0f)) * band_gain;
+      bands[current_band] = static_cast<uint8_t>(fminf(level, 255.0f));
+    }
   }
   return true;
 }

@@ -521,6 +521,8 @@ private:
   std::atomic<uint32_t> _spectrum_effective_rate{0};
   std::atomic<uint32_t> _spectrum_generation{0};
   std::atomic<uint32_t> _spectrum_ready_generation{0};
+  float _spectrum_coefficients[16]{};
+  uint32_t _spectrum_analysis_rate{0};
   std::atomic<bool> _spectrum_enabled{false};
   int32_t _spectrum_sum{0};
   uint32_t _spectrum_sample_rate{0};
