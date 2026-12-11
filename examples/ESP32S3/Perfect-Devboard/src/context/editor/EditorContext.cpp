@@ -1,9 +1,12 @@
 #include "EditorContext.h"
 
+#include <cstdio>
 #include <cstring>
+#include <cstdlib>
 
 #include "../WidgetCreator.h"
 #include "manager/FileManager.h"
+#include "manager/SettingsManager.h"
 
 static constexpr uint16_t ID_EDITOR{1};
 static constexpr uint16_t ID_KEYBOARD{2};
@@ -11,15 +14,34 @@ static constexpr uint16_t ID_MENU{3};
 static constexpr uint16_t ID_EDITOR_CONTAINER{4};
 static constexpr uint16_t ID_SAVE{1};
 static constexpr uint16_t ID_DISCARD{2};
-static constexpr uint16_t ID_CANCEL{3};
 static constexpr uint16_t ID_SAVE_KEEP{4};
 static constexpr uint16_t ID_SHORTCUTS{5};
+static constexpr uint16_t ID_COLORS{6};
+static constexpr uint16_t ID_COLOR_BACK{100};
 static constexpr uint16_t KEYBOARD_HEIGHT{100};
 static constexpr uint8_t CHORD_BACK{1u};
 static constexpr uint8_t CHORD_LEFT{2u};
 static constexpr uint8_t CHORD_DOWN{4u};
 static constexpr uint8_t CHORD_UP{8u};
 static constexpr uint8_t CHORD_RIGHT{16u};
+static constexpr char EDITOR_SETTINGS_DIR[]{"editor"};
+static constexpr const char* COLOR_KEYS[]{"text", "line_number", "line_background",
+    "lua_keyword", "lua_function", "lua_string", "lua_comment"};
+static constexpr const char* COLOR_LABELS[]{"Основний текст", "Номери рядків", "Фон номерів рядків",
+    "Ключові слова", "Функції", "Рядки", "Коментарі"};
+
+struct PaletteColor
+{
+  const char* name;
+  uint16_t color;
+};
+
+static constexpr PaletteColor COLOR_PALETTE[]{
+    {"Чорний", 0x0000u}, {"Білий", 0xFFFFu}, {"Сірий", 0xBDF7u}, {"Червоний", 0xF800u},
+    {"Рожевий", 0xFC18u}, {"Помаранчевий", 0xFD20u}, {"Жовтий", 0xFFE0u},
+    {"Зелений", 0x07E0u}, {"Світло-зелений", 0xAFE5u}, {"Бірюзовий", 0x07FFu},
+    {"Блакитний", 0x5DFFu}, {"Синій", 0x001Fu}, {"Фіолетовий", 0xA81Fu},
+    {"Золотистий", 0xC3E0u}, {"Блакитно-синій", 0x05FFu}, {"Темно-сірий", 0x7BEFu}};
 
 EditorContext::EditorContext(const String& path) : _path{path}
 {
@@ -41,6 +63,8 @@ EditorContext::EditorContext(const String& path) : _path{path}
   _editor->setTextColor(COLOR_WHITE);
   _editor->setCursorColor(COLOR_WHITE);
   _editor->setShowLineNumbers(true);
+  _editor->setLuaSyntaxHighlighting(_path.endsWith(".lua"));
+  loadSyntaxColors();
   _editor_container->addWidget(_editor);
 
   struct stat file_stat;
@@ -201,7 +225,36 @@ void EditorContext::update()
     else
     {
       const uint16_t id = _menu->getCurrItemID();
-      if (id == ID_SAVE)
+      if (_menu_page == MENU_COLORS)
+      {
+        if (id == ID_COLOR_BACK)
+          showMenu(_exiting);
+        else
+          showColorPalette(static_cast<uint8_t>(id - 1u));
+      }
+      else if (_menu_page == MENU_PALETTE)
+      {
+        if (id == ID_COLOR_BACK)
+        {
+          showColorMenu();
+        }
+        else
+        {
+          const uint16_t color = COLOR_PALETTE[id - 1u].color;
+          char value[5];
+          snprintf(value, sizeof(value), "%04X", static_cast<unsigned>(color));
+          if (SettingsManager::set(COLOR_KEYS[_color_index], value, EDITOR_SETTINGS_DIR))
+          {
+            applySyntaxColor(_color_index, color);
+            showColorMenu();
+          }
+          else
+          {
+            showToast(STR_FAIL);
+          }
+        }
+      }
+      else if (id == ID_SAVE)
       {
         if (save())
         {
@@ -213,12 +266,12 @@ void EditorContext::update()
       }
       else if (id == ID_DISCARD)
         releaseContext();
-      else if (id == ID_CANCEL)
-        hideMenu();
       else if (id == ID_SAVE_KEEP && save())
         hideMenu();
       else if (id == ID_SHORTCUTS)
         showShortcuts();
+      else if (id == ID_COLORS)
+        showColorMenu();
     }
   }
   else if (chord_mode)
@@ -267,11 +320,16 @@ void EditorContext::update()
       getLayout()->drawForced();
     }
     else if (_mode == MODE_MENU)
-      hideMenu();
-    else if (_dirty)
-      showMenu(true);
+    {
+      if (_menu_page == MENU_PALETTE)
+        showColorMenu();
+      else if (_menu_page == MENU_COLORS)
+        showMenu(_exiting);
+      else
+        hideMenu();
+    }
     else
-      releaseContext();
+      showMenu(true);
   }
 }
 
@@ -345,13 +403,16 @@ void EditorContext::keyboardClick()
 void EditorContext::showMenu(bool exiting)
 {
   _exiting = exiting;
+  if (_menu)
+    getLayout()->delWidgetByID(ID_MENU);
+
   _editor_container->disable();
   _menu = WidgetCreator::getContextMenu(ID_MENU);
   _menu->setWidth(UI_WIDTH - 20);
   _menu->setHeight(5 * _menu->getItemHeight() + 4);
   _menu->setPos(10, (UI_HEIGHT - _menu->getHeight()) / 2);
-  const char* labels[] = {"Зберегти без виходу", "Зберегти", "Не зберігати", "Комбінації клавіш", "Скасувати"};
-  const uint16_t ids[] = {ID_SAVE_KEEP, ID_SAVE, ID_DISCARD, ID_SHORTCUTS, ID_CANCEL};
+  const char* labels[] = {"Зберегти без виходу", "Зберегти і вийти", _dirty ? "Вийти без збереження" : "Вийти з редактора", "Кольори редактора", "Комбінації клавіш"};
+  const uint16_t ids[] = {ID_SAVE_KEEP, ID_SAVE, ID_DISCARD, ID_COLORS, ID_SHORTCUTS};
   for (uint16_t i = 0; i < 5; ++i)
   {
     MenuItem* item = WidgetCreator::getMenuItem(ids[i]);
@@ -359,7 +420,9 @@ void EditorContext::showMenu(bool exiting)
     _menu->addItem(item);
   }
   getLayout()->addWidget(_menu);
+  _menu_page = MENU_MAIN;
   _mode = MODE_MENU;
+  getLayout()->drawForced();
 }
 
 void EditorContext::hideMenu()
@@ -368,6 +431,102 @@ void EditorContext::hideMenu()
   _menu = nullptr;
   _editor_container->enable();
   _mode = MODE_CURSOR;
+  getLayout()->drawForced();
+}
+
+void EditorContext::loadSyntaxColors()
+{
+  for (uint8_t i = 0; i < sizeof(COLOR_KEYS) / sizeof(COLOR_KEYS[0]); ++i)
+  {
+    const String value = SettingsManager::get(COLOR_KEYS[i], EDITOR_SETTINGS_DIR);
+    if (value.length() != 4)
+      continue;
+
+    char* end = nullptr;
+    const unsigned long color = strtoul(value.c_str(), &end, 16);
+    if (end == value.c_str() + 4 && color <= 0xFFFFu)
+      applySyntaxColor(i, static_cast<uint16_t>(color));
+  }
+}
+
+void EditorContext::applySyntaxColor(uint8_t index, uint16_t color)
+{
+  switch (index)
+  {
+    case 0: _editor->setTextColor(color); break;
+    case 1: _editor->setLineNumTextColor(color); break;
+    case 2: _editor->setLineNumBackColor(color); break;
+    case 3: _editor->setLuaKeywordColor(color); break;
+    case 4: _editor->setLuaFunctionColor(color); break;
+    case 5: _editor->setLuaStringColor(color); break;
+    case 6: _editor->setLuaCommentColor(color); break;
+  }
+}
+
+void EditorContext::showColorMenu()
+{
+  getLayout()->delWidgetByID(ID_MENU);
+  _menu = WidgetCreator::getContextMenu(ID_MENU);
+  _menu->setWidth(UI_WIDTH - 20);
+  _menu->setHeight(5 * _menu->getItemHeight() + 4);
+  _menu->setPos(10, (UI_HEIGHT - _menu->getHeight()) / 2);
+
+  const uint16_t colors[]{_editor->getTextColor(), _editor->getLineNumTextColor(), _editor->getLineNumBackColor(),
+      _editor->getLuaKeywordColor(), _editor->getLuaFunctionColor(),
+      _editor->getLuaStringColor(), _editor->getLuaCommentColor()};
+  for (uint8_t i = 0; i < sizeof(colors) / sizeof(colors[0]); ++i)
+  {
+    MenuItem* item = WidgetCreator::getMenuItem(i + 1u);
+    if (colors[i] == COLOR_BLACK)
+    {
+      item->setBackColor(0xBDF7u);
+      item->setFocusBackColor(0xBDF7u);
+    }
+
+    Label* label = WidgetCreator::getItemLabel(COLOR_LABELS[i]);
+    label->setTextColor(colors[i]);
+    item->setLabel(label);
+    _menu->addItem(item);
+  }
+
+  MenuItem* back = WidgetCreator::getMenuItem(ID_COLOR_BACK);
+  back->setLabel(WidgetCreator::getItemLabel("Назад"));
+  _menu->addItem(back);
+  getLayout()->addWidget(_menu);
+  _menu_page = MENU_COLORS;
+  _menu->setCurrFocusPos(_color_index);
+  getLayout()->drawForced();
+}
+
+void EditorContext::showColorPalette(uint8_t index)
+{
+  _color_index = index;
+  getLayout()->delWidgetByID(ID_MENU);
+  _menu = WidgetCreator::getContextMenu(ID_MENU);
+  _menu->setWidth(UI_WIDTH - 20);
+  _menu->setHeight(5 * _menu->getItemHeight() + 4);
+  _menu->setPos(10, (UI_HEIGHT - _menu->getHeight()) / 2);
+
+  for (uint8_t i = 0; i < sizeof(COLOR_PALETTE) / sizeof(COLOR_PALETTE[0]); ++i)
+  {
+    MenuItem* item = WidgetCreator::getMenuItem(i + 1u);
+    if (COLOR_PALETTE[i].color == COLOR_BLACK)
+    {
+      item->setBackColor(0xBDF7u);
+      item->setFocusBackColor(0xBDF7u);
+    }
+
+    Label* label = WidgetCreator::getItemLabel(COLOR_PALETTE[i].name);
+    label->setTextColor(COLOR_PALETTE[i].color);
+    item->setLabel(label);
+    _menu->addItem(item);
+  }
+
+  MenuItem* back = WidgetCreator::getMenuItem(ID_COLOR_BACK);
+  back->setLabel(WidgetCreator::getItemLabel("Назад"));
+  _menu->addItem(back);
+  getLayout()->addWidget(_menu);
+  _menu_page = MENU_PALETTE;
   getLayout()->drawForced();
 }
 

@@ -372,6 +372,77 @@ namespace pixeler
     bool hasLineNumbers() const;
 
     /**
+     * @brief Вмикає або вимикає підсвітку ключових слів Lua.
+     *
+     * @param state true - увімкнути підсвітку, false - вимкнути.
+     */
+    void setLuaSyntaxHighlighting(bool state);
+
+    /**
+     * @brief Повертає стан підсвітки синтаксису Lua.
+     *
+     * @return true - Якщо підсвітка увімкнена.
+     * @return false - Якщо підсвітка вимкнена.
+     */
+    bool hasLuaSyntaxHighlighting() const;
+
+    /**
+     * @brief Встановлює колір ключових слів Lua.
+     *
+     * @param color Колір у форматі RGB565.
+     */
+    void setLuaKeywordColor(uint16_t color);
+
+    /**
+     * @brief Повертає колір ключових слів Lua.
+     *
+     * @return uint16_t Колір у форматі RGB565.
+     */
+    uint16_t getLuaKeywordColor() const;
+
+    /**
+     * @brief Встановлює колір імен функцій Lua.
+     *
+     * @param color Колір у форматі RGB565.
+     */
+    void setLuaFunctionColor(uint16_t color);
+
+    /**
+     * @brief Повертає колір імен функцій Lua.
+     *
+     * @return uint16_t Колір у форматі RGB565.
+     */
+    uint16_t getLuaFunctionColor() const;
+
+    /**
+     * @brief Встановлює колір текстових рядків Lua.
+     *
+     * @param color Колір у форматі RGB565.
+     */
+    void setLuaStringColor(uint16_t color);
+
+    /**
+     * @brief Повертає колір текстових рядків Lua.
+     *
+     * @return uint16_t Колір у форматі RGB565.
+     */
+    uint16_t getLuaStringColor() const;
+
+    /**
+     * @brief Встановлює колір коментарів Lua.
+     *
+     * @param color Колір у форматі RGB565.
+     */
+    void setLuaCommentColor(uint16_t color);
+
+    /**
+     * @brief Повертає колір коментарів Lua.
+     *
+     * @return uint16_t Колір у форматі RGB565.
+     */
+    uint16_t getLuaCommentColor() const;
+
+    /**
      * @brief Встановлює колір фону колонки нумерації рядків.
      *
      * @param color Колір у форматі RGB565.
@@ -605,6 +676,22 @@ namespace pixeler
       uint16_t h;
     };
 
+    enum class LuaTokenType : uint8_t
+    {
+      TEXT,
+      KEYWORD,
+      FUNCTION,
+      STRING,
+      COMMENT
+    };
+
+    struct LuaToken
+    {
+      size_t start;
+      size_t end;
+      LuaTokenType type;
+    };
+
     struct UndoStep
     {
       char* removed_buf;
@@ -661,7 +748,11 @@ namespace pixeler
 
     void drawLineNumber(uint32_t line_num, uint16_t gutter_x, uint16_t gutter_w, uint16_t rect_y, uint16_t rect_h, uint16_t line_top_y) const;
     void drawTextSlice(size_t from, size_t to) const;
-    void drawVisualLine(const VisualLine& line, const ContentRect& rect, uint16_t line_top_y, size_t sel_start, size_t sel_end) const;
+    void nextLuaToken(LuaToken& token) const;
+    uint16_t luaTokenColor(LuaTokenType type) const;
+    void drawSyntaxSlice(size_t from, size_t to, LuaToken& token) const;
+    uint16_t syntaxColorAt(size_t pos) const;
+    void drawVisualLine(const VisualLine& line, const ContentRect& rect, uint16_t line_top_y, size_t sel_start, size_t sel_end, LuaToken& token) const;
     void drawCursorAt(int16_t x, int16_t y, size_t pos);
     void eraseDrawnCursor();
 
@@ -691,6 +782,10 @@ namespace pixeler
     mutable uint32_t _utf8_cp[64]{};
 
     uint16_t _text_color{COLOR_BLACK};
+    uint16_t _lua_keyword_color{0xA81Fu};
+    uint16_t _lua_function_color{0x05FFu};
+    uint16_t _lua_string_color{0xC3E0u};
+    uint16_t _lua_comment_color{0x7BEFu};
     uint16_t _cursor_color{COLOR_BLACK};
     uint16_t _hint_color{0x8410u};
     uint16_t _sel_back_color{0x033Fu};
@@ -725,6 +820,7 @@ namespace pixeler
     uint8_t _undo_count{0u};
 
     bool _show_line_numbers{false};
+    bool _lua_syntax_highlighting{false};
     bool _is_selecting{false};
     bool _cursor_visible{true};
     bool _is_cursor_drawn{false};

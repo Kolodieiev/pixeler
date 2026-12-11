@@ -275,9 +275,6 @@ void MenuContext::ok()
       context = new MapContext();
       break;
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
-    case ID_ITEM_EDITOR:
-      context = new EditorContext();
-      break;
     case ID_ITEM_SYNTH:
       context = new SynthContext();
       break;

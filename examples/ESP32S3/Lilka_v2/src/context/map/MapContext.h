@@ -11,9 +11,9 @@
 #include "lib/gps/Neo6m.h"
 #include "lib/map/MapController.h"
 #include "lib/map/MapGenerator.h"
+#include "lib/map/MapWidget.h"
 #include "manager/file/FileExplorer.h"
 #include "widget/keyboard/Keyboard.h"
-#include "widget/map/MapWidget.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/text/TextBox.h"
 

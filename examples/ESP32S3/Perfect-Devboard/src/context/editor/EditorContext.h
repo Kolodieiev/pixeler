@@ -38,6 +38,13 @@ private:
     MODE_MENU
   };
 
+  enum MenuPage : uint8_t
+  {
+    MENU_MAIN,
+    MENU_COLORS,
+    MENU_PALETTE
+  };
+
   /**
    * @brief Показує або оновлює екранну клавіатуру.
    */
@@ -59,6 +66,31 @@ private:
    * @brief Закриває меню редактора.
    */
   void hideMenu();
+
+  /**
+   * @brief Показує список кольорів підсвітки.
+   */
+  void showColorMenu();
+
+  /**
+   * @brief Показує палітру для вибраного типу підсвітки.
+   *
+   * @param index Індекс типу підсвітки.
+   */
+  void showColorPalette(uint8_t index);
+
+  /**
+   * @brief Завантажує збережені кольори підсвітки.
+   */
+  void loadSyntaxColors();
+
+  /**
+   * @brief Застосовує колір до вибраного типу підсвітки.
+   *
+   * @param index Індекс типу підсвітки.
+   * @param color Колір у форматі RGB565.
+   */
+  void applySyntaxColor(uint8_t index, uint16_t color);
 
   /**
    * @brief Показує довідку про комбінації клавіш.
@@ -87,6 +119,8 @@ private:
   Notification* _shortcuts{nullptr};
   unsigned long _left_move_time{0};
   Mode _mode{MODE_CURSOR};
+  MenuPage _menu_page{MENU_MAIN};
+  uint8_t _color_index{0};
   uint8_t _chord_buttons{0};
   bool _left_active{false};
   bool _ok_active{false};

@@ -17,6 +17,10 @@ static constexpr size_t DRAW_CHUNK_SIZE{64u};
 static constexpr uint16_t MIN_NL_HIGHLIGHT_W{4u};
 static constexpr uint8_t MIN_GUTTER_DIGITS{2u};
 static constexpr uint16_t GUTTER_HPAD{3u};
+static constexpr const char* LUA_KEYWORDS[]{
+    "and", "break", "do", "else", "elseif", "end", "false", "for",
+    "function", "goto", "if", "in", "local", "nil", "not", "or",
+    "repeat", "return", "then", "true", "until", "while"};
 
 namespace pixeler
 {
@@ -53,6 +57,10 @@ namespace pixeler
     clone->_font = _font;
     clone->_text_size = _text_size;
     clone->_text_color = _text_color;
+    clone->_lua_keyword_color = _lua_keyword_color;
+    clone->_lua_function_color = _lua_function_color;
+    clone->_lua_string_color = _lua_string_color;
+    clone->_lua_comment_color = _lua_comment_color;
     clone->_cursor_color = _cursor_color;
     clone->_hint_color = _hint_color;
     clone->_sel_back_color = _sel_back_color;
@@ -61,6 +69,7 @@ namespace pixeler
     clone->_line_num_text_color = _line_num_text_color;
     clone->_line_num_border_color = _line_num_border_color;
     clone->_show_line_numbers = _show_line_numbers;
+    clone->_lua_syntax_highlighting = _lua_syntax_highlighting;
     clone->_cursor_blink_delay = _cursor_blink_delay;
     clone->_h_padding = _h_padding;
     clone->_v_padding = _v_padding;
@@ -1901,6 +1910,68 @@ namespace pixeler
     return _show_line_numbers;
   }
 
+  void TextArea::setLuaSyntaxHighlighting(const bool state)
+  {
+    if (_lua_syntax_highlighting == state)
+      return;
+
+    _lua_syntax_highlighting = state;
+    _is_changed = true;
+  }
+
+  bool TextArea::hasLuaSyntaxHighlighting() const
+  {
+    return _lua_syntax_highlighting;
+  }
+
+  void TextArea::setLuaKeywordColor(const uint16_t color)
+  {
+    _lua_keyword_color = color;
+    if (_lua_syntax_highlighting)
+      _is_changed = true;
+  }
+
+  uint16_t TextArea::getLuaKeywordColor() const
+  {
+    return _lua_keyword_color;
+  }
+
+  void TextArea::setLuaFunctionColor(const uint16_t color)
+  {
+    _lua_function_color = color;
+    if (_lua_syntax_highlighting)
+      _is_changed = true;
+  }
+
+  uint16_t TextArea::getLuaFunctionColor() const
+  {
+    return _lua_function_color;
+  }
+
+  void TextArea::setLuaStringColor(const uint16_t color)
+  {
+    _lua_string_color = color;
+    if (_lua_syntax_highlighting)
+      _is_changed = true;
+  }
+
+  uint16_t TextArea::getLuaStringColor() const
+  {
+    return _lua_string_color;
+  }
+
+  void TextArea::setLuaCommentColor(const uint16_t color)
+  {
+    _lua_comment_color = color;
+    if (_lua_syntax_highlighting)
+      _is_changed = true;
+  }
+
+  uint16_t TextArea::getLuaCommentColor() const
+  {
+    return _lua_comment_color;
+  }
+
   void TextArea::setLineNumBackColor(const uint16_t color)
   {
     _line_num_back_color = color;
@@ -2148,7 +2219,211 @@ namespace pixeler
     }
   }
 
-  void TextArea::drawVisualLine(const VisualLine& line, const ContentRect& rect, const uint16_t line_top_y, const size_t sel_start, const size_t sel_end) const
+  void TextArea::nextLuaToken(LuaToken& token) const
+  {
+    const size_t len = getByteLen();
+    size_t pos = token.end;
+    token.start = pos;
+    token.type = LuaTokenType::TEXT;
+    if (pos >= len)
+      return;
+
+    const char first = byteAt(pos);
+    const bool comment = first == '-' && pos + 1u < len && byteAt(pos + 1u) == '-';
+    if (comment)
+      pos += 2u;
+
+    if (pos < len && byteAt(pos) == '[')
+    {
+      size_t delimiter = pos + 1u;
+      while (delimiter < len && byteAt(delimiter) == '=')
+        ++delimiter;
+
+      if (delimiter < len && byteAt(delimiter) == '[')
+      {
+        token.type = comment ? LuaTokenType::COMMENT : LuaTokenType::STRING;
+        const size_t equals = delimiter - pos - 1u;
+        pos = delimiter + 1u;
+        while (pos < len)
+        {
+          if (byteAt(pos++) != ']')
+            continue;
+
+          size_t close = pos;
+          while (close < len && byteAt(close) == '=')
+            ++close;
+
+          if (close - pos == equals && close < len && byteAt(close) == ']')
+          {
+            pos = close + 1u;
+            break;
+          }
+        }
+        token.end = pos;
+        return;
+      }
+    }
+
+    if (comment)
+    {
+      token.type = LuaTokenType::COMMENT;
+      while (pos < len && byteAt(pos) != '\n')
+        ++pos;
+    }
+    else if (first == '\'' || first == '"')
+    {
+      token.type = LuaTokenType::STRING;
+      ++pos;
+      while (pos < len)
+      {
+        const char c = byteAt(pos++);
+        if (c == '\\' && pos < len)
+        {
+          const char escaped = byteAt(pos++);
+          if (escaped == 'z')
+          {
+            while (pos < len)
+            {
+              const char space = byteAt(pos);
+              if (space != ' ' && space != '\t' && space != '\n' && space != '\r' && space != '\f' && space != '\v')
+                break;
+
+              ++pos;
+            }
+          }
+        }
+        else if (c == first || c == '\n')
+          break;
+      }
+    }
+    else if ((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z') || first == '_' || static_cast<uint8_t>(first) >= 0x80u || (first >= '0' && first <= '9'))
+    {
+      ++pos;
+      while (pos < len)
+      {
+        const char c = byteAt(pos);
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || static_cast<uint8_t>(c) >= 0x80u))
+          break;
+
+        ++pos;
+      }
+
+      const size_t word_len = pos - token.start;
+      for (const char* keyword : LUA_KEYWORDS)
+      {
+        if (keyword[0] != first || strlen(keyword) != word_len)
+          continue;
+
+        size_t i{0u};
+        while (i < word_len && byteAt(token.start + i) == keyword[i])
+          ++i;
+
+        if (i == word_len)
+        {
+          token.type = LuaTokenType::KEYWORD;
+          break;
+        }
+      }
+
+      if (token.type == LuaTokenType::TEXT && !(first >= '0' && first <= '9'))
+      {
+        size_t next = pos;
+        while (next < len)
+        {
+          const char c = byteAt(next);
+          if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v')
+            break;
+
+          ++next;
+        }
+
+        if (next < len)
+        {
+          const char c = byteAt(next);
+          if (c == '(' || c == '{' || c == '\'' || c == '"')
+            token.type = LuaTokenType::FUNCTION;
+          else if (c == '[')
+          {
+            ++next;
+            while (next < len && byteAt(next) == '=')
+              ++next;
+
+            if (next < len && byteAt(next) == '[')
+              token.type = LuaTokenType::FUNCTION;
+          }
+        }
+      }
+    }
+    else
+    {
+      ++pos;
+    }
+
+    token.end = pos;
+  }
+
+  uint16_t TextArea::luaTokenColor(const LuaTokenType type) const
+  {
+    switch (type)
+    {
+      case LuaTokenType::KEYWORD: return _lua_keyword_color;
+      case LuaTokenType::FUNCTION: return _lua_function_color;
+      case LuaTokenType::STRING: return _lua_string_color;
+      case LuaTokenType::COMMENT: return _lua_comment_color;
+      default: return _text_color;
+    }
+  }
+
+  void TextArea::drawSyntaxSlice(const size_t from, const size_t to, LuaToken& token) const
+  {
+    if (!_lua_syntax_highlighting)
+    {
+      _display.setTextColor(_text_color);
+      drawTextSlice(from, to);
+      return;
+    }
+
+    size_t pos = from;
+    size_t run_start = from;
+    LuaTokenType run_type{LuaTokenType::TEXT};
+    bool has_run{false};
+    while (pos < to)
+    {
+      while (token.end <= pos)
+        nextLuaToken(token);
+
+      const size_t end = (token.end < to) ? token.end : to;
+      if (has_run && token.type != run_type)
+      {
+        _display.setTextColor(luaTokenColor(run_type));
+        drawTextSlice(run_start, pos);
+        run_start = pos;
+      }
+      run_type = token.type;
+      has_run = true;
+      pos = end;
+    }
+
+    if (has_run)
+    {
+      _display.setTextColor(luaTokenColor(run_type));
+      drawTextSlice(run_start, to);
+    }
+  }
+
+  uint16_t TextArea::syntaxColorAt(const size_t pos) const
+  {
+    if (!_lua_syntax_highlighting || pos >= getByteLen())
+      return _text_color;
+
+    LuaToken token{};
+    while (token.end <= pos)
+      nextLuaToken(token);
+
+    return luaTokenColor(token.type);
+  }
+
+  void TextArea::drawVisualLine(const VisualLine& line, const ContentRect& rect, const uint16_t line_top_y, const size_t sel_start, const size_t sel_end, LuaToken& token) const
   {
     const size_t vis_end = line.ends_with_nl ? (line.end - 1u) : line.end;
     const int16_t baseline_y = static_cast<int16_t>(line_top_y) - _y_char_offset;
@@ -2158,9 +2433,8 @@ namespace pixeler
     {
       if (vis_end > line.start)
       {
-        _display.setTextColor(_text_color);
         _display.setCursor(rect.x, baseline_y);
-        drawTextSlice(line.start, vis_end);
+        drawSyntaxSlice(line.start, vis_end, token);
       }
       return;
     }
@@ -2193,9 +2467,8 @@ namespace pixeler
 
     if (hl_start > line.start)
     {
-      _display.setTextColor(_text_color);
       _display.setCursor(rect.x, baseline_y);
-      drawTextSlice(line.start, hl_start);
+      drawSyntaxSlice(line.start, hl_start, token);
     }
 
     if (hl_end_vis > hl_start)
@@ -2207,9 +2480,8 @@ namespace pixeler
 
     if (vis_end > hl_end_vis)
     {
-      _display.setTextColor(_text_color);
       _display.setCursor(rect.x + pre_w + sel_text_w, baseline_y);
-      drawTextSlice(hl_end_vis, vis_end);
+      drawSyntaxSlice(hl_end_vis, vis_end, token);
     }
   }
 
@@ -2335,7 +2607,7 @@ namespace pixeler
       const uint8_t clen = utf8LenAt(_drawn_cursor_pos);
       if (clen > 0u)
       {
-        _display.setTextColor(pos_in_sel ? _sel_text_color : _text_color);
+        _display.setTextColor(pos_in_sel ? _sel_text_color : syntaxColorAt(_drawn_cursor_pos));
         _display.setCursor(logical_x, baseline_y);
         drawTextSlice(_drawn_cursor_pos, _drawn_cursor_pos + clen);
       }
@@ -2347,7 +2619,7 @@ namespace pixeler
       const uint8_t prev_w = getCharWidthAt(prev_pos, prev_len);
       if (prev_len > 0u && logical_x >= static_cast<int16_t>(rect.x + prev_w))
       {
-        _display.setTextColor(prev_in_sel ? _sel_text_color : _text_color);
+        _display.setTextColor(prev_in_sel ? _sel_text_color : syntaxColorAt(prev_pos));
         _display.setCursor(logical_x - prev_w, baseline_y);
         drawTextSlice(prev_pos, _drawn_cursor_pos);
       }
@@ -2452,6 +2724,7 @@ namespace pixeler
       size_t pos = _view_top_byte;
       uint32_t cur_line_num = _view_top_line_num;
       bool cursor_located{false};
+      LuaToken token{};
 
       if (gutter_w == 0u)
         _display.setTextBound(rect.x, rect.y, rect.w, rect.h);
@@ -2472,7 +2745,7 @@ namespace pixeler
           _display.setTextBound(rect.x, rect.y, rect.w, rect.h);
         }
 
-        drawVisualLine(line, rect, line_top_y, sel_start, sel_end);
+        drawVisualLine(line, rect, line_top_y, sel_start, sel_end, token);
 
         if (!cursor_located && lineOwnsCursor(line, _cursor_pos))
         {

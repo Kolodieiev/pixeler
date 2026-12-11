@@ -1,29 +1,25 @@
-/**
- * @file EditorContext.h
- * @brief Повноекранний контекст текстового редактора на базі віджета TextArea
- */
 #pragma once
 
 #include "context/IContext.h"
-#include "widget/text/TextArea.h"
 #include "widget/keyboard/Keyboard.h"
 #include "widget/menu/FixedMenu.h"
+#include "widget/text/TextArea.h"
 
 using namespace pixeler;
 
 class EditorContext : public IContext
 {
 public:
-  EditorContext();
   /**
-   * @brief Відкриває файл у редакторі.
+   * @brief Створює редактор і завантажує файл.
    *
    * @param path Шлях до файлу без точки монтування.
    */
   explicit EditorContext(const String& path);
   virtual ~EditorContext() override;
+
   /**
-   * @brief Перевіряє результат завантаження файлу.
+   * @brief Перевіряє, чи вдалося завантажити файл.
    *
    * @return true Якщо файл завантажено.
    * @return false Якщо файл не вдалося завантажити.
@@ -35,82 +31,79 @@ protected:
   virtual void update() override;
 
 private:
-  enum WidgetID : uint8_t
+  enum Mode : uint8_t
   {
-    ID_TEXTAREA = 1,
-    ID_KEYBOARD,
-    ID_MENU,
+    MODE_CURSOR,
+    MODE_KEYBOARD,
+    MODE_MENU
   };
 
-  enum CursorAction : uint8_t
+  enum MenuPage : uint8_t
   {
-    CUR_LEFT = 0,
-    CUR_RIGHT,
-    CUR_UP,
-    CUR_DOWN,
-    CUR_START,
-    CUR_END,
+    MENU_MAIN,
+    MENU_COLORS,
+    MENU_PALETTE
   };
 
-  struct Utf8Char
-  {
-    char bytes[5];
-  };
-
-#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
-  static void keyPressedHandler(const EspUsbHostKeyboardEvent& event, void* arg);
-#endif
-
   /**
-   * @brief Переміщує курсор у заданому напрямку з урахуванням стану виділення.
-   *
-   * @param action Напрямок або цільова позиція курсора.
-   * @param select Якщо true — вмикає/утримує режим виділення, інакше скидає виділення.
-   */
-  void handleCursorMove(CursorAction action, bool select);
-
-  /**
-   * @brief Перемикає розкладку клавіатури між EN та UA.
-   */
-  void toggleKeyboardLayout();
-
-  /**
-   * @brief Виділяє весь текст у редакторі.
-   */
-  void selectAll();
-
-  /**
-   * @brief Знімає обробники клавіатури та виконує перехід у MenuContext.
-   */
-  void exitToMenu();
-  /**
-   * @brief Показує екранну клавіатуру.
+   * @brief Показує або оновлює екранну клавіатуру.
    */
   void showKeyboard();
+
   /**
-   * @brief Обробляє вибрану клавішу.
+   * @brief Обробляє вибрану клавішу екранної клавіатури.
    */
   void keyboardClick();
+
   /**
-   * @brief Показує меню збереження.
+   * @brief Показує меню збереження та виходу.
    *
-   * @param exiting Чи запитано вихід.
+   * @param exiting Чи було меню відкрито для виходу.
    */
   void showMenu(bool exiting);
+
   /**
-   * @brief Закриває меню збереження.
+   * @brief Закриває меню редактора.
    */
   void hideMenu();
+
+  /**
+   * @brief Показує список кольорів підсвітки.
+   */
+  void showColorMenu();
+
+  /**
+   * @brief Показує палітру для вибраного типу підсвітки.
+   *
+   * @param index Індекс типу підсвітки.
+   */
+  void showColorPalette(uint8_t index);
+
+  /**
+   * @brief Завантажує збережені кольори підсвітки.
+   */
+  void loadSyntaxColors();
+
+  /**
+   * @brief Застосовує колір до вибраного типу підсвітки.
+   *
+   * @param index Індекс типу підсвітки.
+   * @param color Колір у форматі RGB565.
+   */
+  void applySyntaxColor(uint8_t index, uint16_t color);
+
   /**
    * @brief Показує довідку про комбінації клавіш.
    */
   void showShortcuts();
+
   /**
    * @brief Закриває довідку та повертає до меню.
    */
   void hideShortcuts();
+
   /**
-   * @brief Зберігає відкритий файл.
+   * @brief Зберігає текст у відкритий файл.
    *
    * @return true Якщо файл збережено.
    * @return false Якщо запис не вдався.
@@ -118,24 +111,26 @@ private:
   bool save();
 
 private:
+  String _path;
   IWidgetContainer* _editor_container{nullptr};
   TextArea* _editor{nullptr};
   Keyboard* _keyboard{nullptr};
   FixedMenu* _menu{nullptr};
   Notification* _shortcuts{nullptr};
-  String _path;
   unsigned long _left_move_time{0};
+  Mode _mode{MODE_CURSOR};
+  MenuPage _menu_page{MENU_MAIN};
+  uint8_t _color_index{0};
   uint8_t _chord_buttons{0};
   bool _left_active{false};
   bool _ok_active{false};
   bool _shortcut_used{false};
   bool _suppress_back{false};
-  bool _ready{true};
+  bool _ready{false};
   bool _dirty{false};
+  bool _ukrainian{false};
   bool _uppercase{false};
   bool _symbols{false};
   bool _exiting{false};
   bool _crlf{false};
-  bool _keyboard_ua{false};
-  bool _is_ua_layout{false};
 };
