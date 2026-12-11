@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-static constexpr uint32_t AUDIO_TASK_STACK_SIZE = 40u * 1024u;
+static constexpr uint32_t AUDIO_TASK_STACK_SIZE = 50u * 1024u;
 static constexpr UBaseType_t AUDIO_TASK_PRIORITY = 12u;
 static constexpr uint32_t SPECTRUM_UPDATE_INTERVAL = 25u;
 
