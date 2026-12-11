@@ -33,6 +33,9 @@ static constexpr uint16_t CHUNK_HEADER_MAX_LENGTH = 1024;
 static constexpr uint32_t CHUNK_HEADER_TIMEOUT_MS = 2000;
 static constexpr uint32_t PLAYLIST_TIMEOUT_MS = 2000;
 static constexpr uint16_t PLAYLIST_READ_BUDGET = 1024;
+static const float SPECTRUM_FREQUENCIES[16] = {
+    65.0f, 90.0f, 125.0f, 175.0f, 245.0f, 345.0f, 485.0f, 680.0f,
+    955.0f, 1340.0f, 1880.0f, 2640.0f, 3900.0f, 5200.0f, 7000.0f, 9500.0f};
 
 enum : uint8_t
 {
@@ -496,11 +499,6 @@ bool Audio::setDefaults(bool initialize_buffer)
   m_M4A_objectType = 0;
   m_M4A_sampleRate = 0;
   m_sumBytesDecoded = 0;
-  m_vulvl = 0;
-  lp_left = 0;
-  lp_right = 0;
-  memset(uvlvl_sampleArray, 0, sizeof(uvlvl_sampleArray));
-  cnt0 = cnt1 = cnt2 = cnt3 = cnt4 = 0;
   _file_name = emptyString;
 
   if (m_f_reset_m3u8Codec)
@@ -2599,13 +2597,12 @@ void Audio::playChunk()
       }
     }
 
+    const bool spectrum_enabled = _spectrum_enabled.load(std::memory_order_relaxed);
     int i{0};
     int32_t validSamples = m_validSamples;
     while (validSamples)
     {
       int16_t* sample = m_outBuff + i;
-
-      computeVUlevel(sample);
 
       if (m_f_forceMono && m_channels == 2)
       {
@@ -2633,6 +2630,8 @@ void Audio::playChunk()
           sample[channel] = static_cast<int16_t>(value);
         }
       }
+      if (spectrum_enabled)
+        collectSpectrum(sample);
       Gain(sample);
       i += 2;
       validSamples -= 1;
@@ -2651,6 +2650,112 @@ void Audio::playChunk()
     m_validSamples = 0;
     playchunk_count = 0;
   }
+}
+
+void Audio::setSpectrumEnabled(bool enabled)
+{
+  if (_spectrum_enabled.load(std::memory_order_relaxed) != enabled)
+  {
+    _spectrum_generation.fetch_add(1, std::memory_order_relaxed);
+    _spectrum_enabled.store(enabled, std::memory_order_release);
+  }
+}
+
+void Audio::collectSpectrum(const int16_t* sample)
+{
+  const uint32_t generation = _spectrum_generation.load(std::memory_order_relaxed);
+  if (_spectrum_sample_rate != m_sampleRate || _spectrum_applied_generation != generation)
+  {
+    _spectrum_sample_rate = m_sampleRate;
+    _spectrum_applied_generation = generation;
+    uint32_t divisor = (m_sampleRate + 11025) / 22050;
+    if (divisor < 1)
+      divisor = 1;
+    if (divisor > 255)
+      divisor = 255;
+    _spectrum_divisor = divisor;
+    _spectrum_effective_rate.store(m_sampleRate / divisor, std::memory_order_relaxed);
+    _spectrum_sum = 0;
+    _spectrum_accumulated = 0;
+    _spectrum_written.store(0, std::memory_order_release);
+    _spectrum_ready_generation.store(generation, std::memory_order_release);
+  }
+  _spectrum_sum += (static_cast<int32_t>(sample[0]) + sample[1]) / 2;
+  if (++_spectrum_accumulated < _spectrum_divisor)
+    return;
+
+  const uint32_t written = _spectrum_written.load(std::memory_order_relaxed);
+  _spectrum_samples[written % 1024].store(_spectrum_sum / _spectrum_accumulated, std::memory_order_relaxed);
+  _spectrum_written.store(written + 1, std::memory_order_release);
+  _spectrum_sum = 0;
+  _spectrum_accumulated = 0;
+}
+
+bool Audio::getSpectrum(uint8_t* bands, float gain, float high_gain, float low_gain, float mid_gain)
+{
+  memset(bands, 0, 16);
+  if (!_spectrum_enabled.load(std::memory_order_acquire))
+    return false;
+
+  const uint32_t generation = _spectrum_generation.load(std::memory_order_relaxed);
+  if (_spectrum_ready_generation.load(std::memory_order_acquire) != generation)
+    return false;
+  const uint32_t written = _spectrum_written.load(std::memory_order_acquire);
+  if (written < 1024)
+    return false;
+
+  const float sample_rate = _spectrum_effective_rate.load(std::memory_order_relaxed);
+  float samples[512];
+  for (uint32_t i = 0; i < 512; ++i)
+  {
+    const float window = i < 256 ? i / 256.0f : (511 - i) / 256.0f;
+    const int32_t first = _spectrum_samples[(written + 2 * i) % 1024].load(std::memory_order_relaxed);
+    const int32_t second = _spectrum_samples[(written + 2 * i + 1) % 1024].load(std::memory_order_relaxed);
+    samples[i] = (first + second) * 0.5f * window;
+  }
+  if (_spectrum_generation.load(std::memory_order_relaxed) != generation ||
+      _spectrum_ready_generation.load(std::memory_order_acquire) != generation)
+    return false;
+
+  gain = fmaxf(0.0f, fminf(1.0f, gain));
+  high_gain = fmaxf(1.0f, fminf(10.0f, high_gain));
+  low_gain = fmaxf(1.0f, fminf(10.0f, low_gain));
+  mid_gain = fmaxf(1.0f, fminf(10.0f, mid_gain));
+  for (uint8_t band = 0; band < 16; ++band)
+  {
+    if (band == 10)
+    {
+      for (uint32_t i = 0; i < 512; ++i)
+      {
+        const float window = i < 256 ? i / 256.0f : (511 - i) / 256.0f;
+        samples[i] = _spectrum_samples[(written + 512 + i) % 1024].load(std::memory_order_relaxed) * window;
+      }
+      if (_spectrum_generation.load(std::memory_order_relaxed) != generation ||
+          _spectrum_ready_generation.load(std::memory_order_acquire) != generation)
+      {
+        memset(bands, 0, 16);
+        return false;
+      }
+    }
+    const float band_sample_rate = band < 10 ? sample_rate * 0.5f : sample_rate;
+    if (SPECTRUM_FREQUENCIES[band] >= band_sample_rate * 0.5f)
+      continue;
+    const float coefficient = 2.0f * cosf(EQUALIZER_TWO_PI * SPECTRUM_FREQUENCIES[band] / band_sample_rate);
+    float previous = 0.0f, previous2 = 0.0f;
+    for (uint16_t i = 0; i < 512; ++i)
+    {
+      const float current = samples[i] + coefficient * previous - previous2;
+      previous2 = previous;
+      previous = current;
+    }
+    const float power = previous * previous + previous2 * previous2 - coefficient * previous * previous2;
+    const float low_mix = band < 4 ? 1.0f : band < 8 ? (8 - band) / 4.0f : 0.0f;
+    const float high_mix = band > 10 ? (band - 10) / 5.0f : 0.0f;
+    const float band_gain = gain * (low_gain * low_mix + high_gain * high_mix + mid_gain * (1.0f - low_mix - high_mix));
+    const float level = sqrtf(fmaxf(power, 0.0f)) * (255.0f * 5.0f / (32768.0f * 128.0f)) * band_gain;
+    bands[band] = static_cast<uint8_t>(fminf(level, 255.0f));
+  }
+  return true;
 }
 
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -3668,11 +3773,21 @@ void Audio::processLocalFile()
     m_f_lockInBuffer = true;  // lock the buffer, the InBuffer must not be re-entered in playAudioData()
     while (m_f_audioTaskIsDecoding)
       delay(1);  // We can't reset the InBuffer while the decoding is in progress
+    if (!_fs.seekPos(_audio_file, m_resumeFilePos))
+    {
+      m_f_lockInBuffer = false;
+      m_resumeFilePos = -1;
+      log_e("seek failed");
+      return;
+    }
     InBuff.resetBuffer();
-    m_f_lockInBuffer = false;
     loc_newFilePos = m_resumeFilePos;
-    _fs.seekPos(_audio_file, loc_newFilePos);
     m_f_allDataReceived = false;
+    m_f_eof = false;
+    m_f_ID3v1TagFound = false;
+    plad_lastFrames = false;
+    plad_count = 0;
+    m_f_lockInBuffer = false;
     return;
   }
 
@@ -3706,7 +3821,7 @@ void Audio::processLocalFile()
 
   if (loc_newFilePos)
   {  // we have a new file position
-    if (InBuff.bufferFilled() < InBuff.getMaxBlockSize())
+    if (InBuff.bufferFilled() < InBuff.getMaxBlockSize() && !m_f_allDataReceived)
       return;
 
     if (m_codec == CODEC_WAV)
@@ -3723,14 +3838,14 @@ void Audio::processLocalFile()
     {
       offset = mp3_correctResumeFilePos();
       if (offset == -1)
-        goto exit;
+        offset = 0;
       mp3_decoder.clearBuffer();
     }
     else if (m_codec == CODEC_FLAC)
     {
       offset = flac_correctResumeFilePos();
       if (offset == -1)
-        goto exit;
+        offset = 0;
       flac_decoder.reset();
     }
     else if (m_codec == CODEC_M4A)
@@ -3779,10 +3894,7 @@ void Audio::processLocalFile()
       }
       if (m_controlCounter == 100)
       {
-        if (m_audioDataStart > 0)
-        {
-          loc_audioHeaderFound = true;
-        }
+        loc_audioHeaderFound = true;
         if (!m_audioDataSize)
           m_audioDataSize = _file_size;
       }
@@ -5986,68 +6098,6 @@ const char* Audio::getCodecname() const
   return codecname[m_codec];
 }
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-void Audio::computeVUlevel(int16_t sample[2])
-{
-  lp_left = lp_left + alpha_vu_filter * (sample[LEFTCHANNEL] - lp_left);
-  lp_right = lp_right + alpha_vu_filter * (sample[RIGHTCHANNEL] - lp_right);
-
-  int16_t filtered[2];
-  filtered[LEFTCHANNEL] = (int16_t)lp_left;
-  filtered[RIGHTCHANNEL] = (int16_t)lp_right;
-
-  auto avg = [&](uint8_t* sampArr)
-  {
-    uint16_t av = 0;
-    for (int i = 0; i < 8; i++)
-      av += sampArr[i];
-    return av >> 3;
-  };
-
-  auto largest = [&](uint8_t* sampArr)
-  {
-    uint16_t maxValue = 0;
-    for (int i = 0; i < 8; i++)
-      if (maxValue < sampArr[i])
-        maxValue = sampArr[i];
-    return maxValue;
-  };
-
-  if (++cnt0 < 64)
-    return;
-  cnt0 = 0;
-  uvlvl_sampleArray[LEFTCHANNEL][0][cnt1] = min(abs(filtered[LEFTCHANNEL] >> 7), 255);
-  uvlvl_sampleArray[RIGHTCHANNEL][0][cnt1] = min(abs(filtered[RIGHTCHANNEL] >> 7), 255);
-  if (++cnt1 < 8)
-    return;
-  cnt1 = 0;
-  uvlvl_sampleArray[LEFTCHANNEL][1][cnt2] = largest(uvlvl_sampleArray[LEFTCHANNEL][0]);
-  uvlvl_sampleArray[RIGHTCHANNEL][1][cnt2] = largest(uvlvl_sampleArray[RIGHTCHANNEL][0]);
-  if (++cnt2 < 8)
-    return;
-  cnt2 = 0;
-  uvlvl_sampleArray[LEFTCHANNEL][2][cnt3] = largest(uvlvl_sampleArray[LEFTCHANNEL][1]);
-  uvlvl_sampleArray[RIGHTCHANNEL][2][cnt3] = largest(uvlvl_sampleArray[RIGHTCHANNEL][1]);
-  if (++cnt3 < 8)
-    return;
-  cnt3 = 0;
-  uvlvl_sampleArray[LEFTCHANNEL][3][cnt4] = avg(uvlvl_sampleArray[LEFTCHANNEL][2]);
-  uvlvl_sampleArray[RIGHTCHANNEL][3][cnt4] = avg(uvlvl_sampleArray[RIGHTCHANNEL][2]);
-  if (++cnt4 == 8)
-    cnt4 = 0;
-  const uint16_t raw = max(avg(uvlvl_sampleArray[LEFTCHANNEL][3]),
-                           avg(uvlvl_sampleArray[RIGHTCHANNEL][3]));
-  m_vulvl = min(127, static_cast<int>(raw * 1.4f));
-}
-//------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-uint8_t Audio::getVUlevel()
-{
-  // avg 0 ... 127
-  if (!m_f_running)
-    return 0;
-
-  return m_vulvl;
-}
-//------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 void Audio::forceMono(bool m)
 {                     // #100 mono option
   m_f_forceMono = m;  // false stereo, true mono
@@ -7109,135 +7159,37 @@ uint32_t Audio::m4a_correctResumeFilePos()
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 int32_t Audio::flac_correctResumeFilePos()
 {
-  auto find_sync_word = [&](uint8_t* pos, uint32_t av) -> int
-  {
-    int steps = 0;
-    while (av--)
-    {
-      char c = pos[steps];
-      steps++;
-      if (c == 0xFF)
-      {  // First byte of sync word found
-        char nextByte = pos[steps];
-        steps++;
-        if (nextByte == 0xF8)
-        {                    // Check for the second part of sync word
-          return steps - 2;  // Sync word found, return the number of steps
-        }
-      }
-    }
-    return -1;  // Return -1 if sync word is not found
-  };
+  const uint8_t* data = InBuff.getReadPtr();
+  const size_t available = InBuff.getMaxAvailableBytes();
+  for (size_t i = 0; i + 1 < available; ++i)
+    if (data[i] == 0xff && (data[i + 1] & 0xfe) == 0xf8)
+      return i;
 
-  uint8_t* readPtr = InBuff.getReadPtr();
-  size_t av = InBuff.getMaxAvailableBytes();
-  int32_t steps = 0;
-
-  if (av < InBuff.getMaxBlockSize())
-    return -1;  // guard
-
-  steps = find_sync_word(readPtr, av);
-  if (steps == -1)
-    return -1;
-  return steps;  // Return the number of steps to the sync word
+  return -1;
 }
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 int32_t Audio::mp3_correctResumeFilePos()
 {
-  // The SncronWord sequence 0xFF 0xF? can be part of valid audio data. Therefore, it cannot be ensured that the next 0xFFF is really the beginning
-  // of a new MP3 frame. Therefore, the following byte is parsed. If the bitrate and sample rate match the one currently being played,
-  // the beginning of a new MP3 frame is likely.
-
-  static constexpr int16_t bitrateTab[3][3][15] = {
-      {
-          /* MPEG-1 */
-          {0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448}, /* Layer 1 */
-          {0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384},    /* Layer 2 */
-          {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320},     /* Layer 3 */
-      },
-      {
-          /* MPEG-2 */
-          {0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256}, /* Layer 1 */
-          {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160},      /* Layer 2 */
-          {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160},      /* Layer 3 */
-      },
-      {
-          /* MPEG-2.5 */
-          {0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256}, /* Layer 1 */
-          {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160},      /* Layer 2 */
-          {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160},      /* Layer 3 */
-      },
-  };
-
-  auto find_sync_word = [&](uint8_t* pos, uint32_t av) -> int
+  uint8_t* data = InBuff.getReadPtr();
+  const int32_t available = InBuff.getMaxAvailableBytes();
+  int32_t offset = 0;
+  while (offset <= available - 4)
   {
-    int steps = 0;
-    while (av--)
-    {
-      char c = pos[steps];
-      steps++;
-      if (c == 0xFF)
-      {  // First byte of sync word found
-        char nextByte = pos[steps];
-        steps++;
-        if ((nextByte & 0xF0) == 0xF0)
-        {                    // Check for the second part of sync word
-          return steps - 2;  // Sync word found, return the number of steps
-        }
-      }
-    }
-    return -1;  // Return -1 if sync word is not found
-  };
-
-  uint8_t syncL, frame0;
-  int32_t steps = 0;
-  const uint8_t* pos = InBuff.getReadPtr();
-  uint8_t* readPtr = InBuff.getReadPtr();
-  size_t av = InBuff.getMaxAvailableBytes();
-
-  if (av < InBuff.getMaxBlockSize())
-    return -1;  // guard
-
-  while (true)
-  {
-    steps = find_sync_word(readPtr, av);
-    if (steps == -1)
+    const int32_t found = mp3_decoder.findSyncWord(data + offset, available - offset);
+    if (found < 0)
       return -1;
-    readPtr += steps;
-    syncL = *(readPtr + 1);
-    frame0 = *(readPtr + 2);
-    if ((frame0 & 0b11110000) == 0b11110000)
-    {
-      readPtr++; /* log_e("wrong bitrate index");                 */
-      continue;
-    }
-    if ((frame0 & 0b00001100) == 0b00001100)
-    {
-      readPtr++; /* log_e("wrong sampling rate frequency index"); */
-      continue;
-    }
-    int32_t verIdx = (syncL >> 3) & 0x03;
-    uint8_t mpegVers = (verIdx == 0 ? MP3Decoder::MPEG25 : ((verIdx & 0x01) ? MP3Decoder::MPEG1 : MP3Decoder::MPEG2));
-    uint8_t brIdx = (frame0 >> 4) & 0x0f;
-    uint8_t srIdx = (frame0 >> 2) & 0x03;
-    uint8_t layer = 4 - ((syncL >> 1) & 0x03);
-    if (srIdx == 3 || layer == 4 || brIdx == 15)
-    {
-      readPtr++;
-      continue;
-    }
-    if (brIdx)
-    {
-      uint32_t bitrate = ((int32_t)bitrateTab[mpegVers][layer - 1][brIdx]) * 1000;
-      uint32_t samplerate = samplerateTab[mpegVers][srIdx];
-      // log_e("syncH 0x%02X, syncL 0x%02X bitrate %i, samplerate %i", syncH, syncL, bitrate, samplerate);
-      if (mp3_decoder.getBitrate() == bitrate && m_sampleRate == samplerate)
-        break;
-    }
-    readPtr++;
+    offset += found;
+    const uint8_t header = data[offset + 1];
+    const uint8_t version_bits = (header >> 3) & 3;
+    const uint8_t version = version_bits == 0 ? MP3Decoder::MPEG25 : (version_bits == 3 ? MP3Decoder::MPEG1 : MP3Decoder::MPEG2);
+    const uint8_t layer = 4 - ((header >> 1) & 3);
+    const uint8_t rate_index = (data[offset + 2] >> 2) & 3;
+    if (version == mp3_decoder.getVersion() && layer == mp3_decoder.getLayer() &&
+        samplerateTab[version][rate_index] == m_sampleRate)
+      return offset;
+    ++offset;
   }
-  // log_e("found sync word at %i  sync1 = 0x%02X, sync2 = 0x%02X", readPtr - pos, *readPtr, *(readPtr + 1));
-  return readPtr - pos;  // return the position of the first byte of the frame
+  return -1;
 }
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 uint8_t Audio::determineOggCodec(uint8_t* data, uint16_t len)

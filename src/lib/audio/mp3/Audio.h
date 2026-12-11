@@ -107,7 +107,27 @@ public:
   uint32_t getBitRate(bool avg = false);
   uint32_t getAudioFileDuration();
   uint32_t getAudioCurrentTime();
-  uint8_t getVUlevel();
+
+  /**
+   * @brief Вмикає або вимикає збирання семплів для аналізу спектра.
+   *
+   * @param enabled Стан збору.
+   */
+  void setSpectrumEnabled(bool enabled);
+
+  /**
+   * @brief Обчислює 16 частотних смуг.
+   *
+   * Викликати з одного UI-потоку, не з аудіозадачі.
+   * @param[out] bands Масив щонайменше з 16 значень від 0 до 255.
+   * @param gain Масштаб рівнів до обмеження, від 0 до 1.
+   * @param high_gain Підсилення високих частот від 1 до 10.
+   * @param low_gain Підсилення низьких частот від 1 до 10.
+   * @param mid_gain Підсилення середніх частот від 1 до 10.
+   * @return true Якщо зібрано достатньо семплів; false інакше.
+   */
+  bool getSpectrum(uint8_t* bands, float gain = 1.0f, float high_gain = 1.0f,
+                   float low_gain = 1.0f, float mid_gain = 1.0f);
 
   uint32_t inBufferFilled();       // returns the number of stored bytes in the inputbuffer
   uint32_t inBufferFree();         // returns the number of free bytes in the inputbuffer
@@ -165,7 +185,7 @@ private:
   void reconfigI2S();
   bool setBitrate(int br);
   void playChunk();
-  void computeVUlevel(int16_t sample[2]);
+  void collectSpectrum(const int16_t* sample);
   void updateEqualizer(float low_db, float mid_db, float high_db);
   void computeLimit();
   void Gain(int16_t* sample);
@@ -496,6 +516,18 @@ private:
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
 private:
+  std::atomic<int32_t> _spectrum_samples[1024]{};
+  std::atomic<uint32_t> _spectrum_written{0};
+  std::atomic<uint32_t> _spectrum_effective_rate{0};
+  std::atomic<uint32_t> _spectrum_generation{0};
+  std::atomic<uint32_t> _spectrum_ready_generation{0};
+  std::atomic<bool> _spectrum_enabled{false};
+  int32_t _spectrum_sum{0};
+  uint32_t _spectrum_sample_rate{0};
+  uint32_t _spectrum_applied_generation{0};
+  uint8_t _spectrum_accumulated{0};
+  uint8_t _spectrum_divisor{1};
+
   struct EqualizerFilter
   {
     float b0, b1, b2, a1, a2;
@@ -645,13 +677,6 @@ private:
   uint32_t audiotime_deltaBytesIn = 0;
   uint32_t audiotime_nominalBitRate = 0;
 
-  uint8_t uvlvl_sampleArray[2][4][8] = {0};
-  uint8_t cnt0 = 0;
-  uint8_t cnt1 = 0;
-  uint8_t cnt2 = 0;
-  uint8_t cnt3 = 0;
-  uint8_t cnt4 = 0;
-
   uint32_t tmr_lost{0};
   uint8_t cnt_lost{0};
 
@@ -756,10 +781,6 @@ private:
   uint8_t m_expectedCodec = CODEC_NONE;    // set in connecttohost (e.g. http://url.mp3 -> CODEC_MP3)
   uint8_t m_expectedPlsFmt = FORMAT_NONE;  // set in connecttohost (e.g. streaming01.m3u) -> FORMAT_M3U)
   uint8_t m_streamType = ST_NONE;
-  uint8_t m_vulvl = 0;  // average value of samples, left channel
-  float lp_left = 0;
-  float lp_right = 0;
-  const float alpha_vu_filter = 0.03f;
   uint8_t m_M4A_objectType = 0;    // set in read_M4A_Header
   uint8_t m_M4A_chConfig = 0;      // set in read_M4A_Header
   uint16_t m_M4A_sampleRate = 0;   // set in read_M4A_Header
