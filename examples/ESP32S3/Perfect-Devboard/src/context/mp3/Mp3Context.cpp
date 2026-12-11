@@ -1,7 +1,5 @@
 #include "Mp3Context.h"
 
-#include <cstring>
-
 #include "../WidgetCreator.h"
 #include "./res/clock.h"
 #include "./res/forward.h"
@@ -26,6 +24,12 @@ static const char STR_TRACK_POS_PREF[] = "trackpos";
 static const char STR_TRACK_TIME_PREF[] = "tracktime";
 static const char STR_EQ_ENABLED_PREF[] = "eqenabled";
 static const char STR_EQ_GAINS_PREF[] = "eqgains";
+static const char STR_VISUALIZER_PREF[] = "visualizer";
+
+static constexpr uint8_t LED_DATA_PIN = 40;
+static constexpr uint8_t LED_EN_PIN = 41;
+static constexpr uint8_t LED_COUNT = 3;
+static constexpr uint32_t LED_COLOR = 0x003232;
 
 static const char ROOT_PATH[] = "/";
 static const char AUDIO_MP3_EXT[] = ".mp3";
@@ -38,69 +42,7 @@ static const char STR_STOPPED[] = "Зупинено";
 bool Mp3Context::loop()
 {
   _audio.loop();
-  if (_is_vu_metr_en && _audio.isRunning())
-    updateVU(_audio.getVUlevel());
   return true;
-}
-
-void Mp3Context::updateVU(uint8_t vu)
-{
-  _strip.clear();
-
-  const uint8_t SILENCE = 10;
-  if (vu < SILENCE)
-  {
-    _strip.show();
-    return;
-  }
-
-  uint8_t norm = (uint8_t)((uint32_t)(vu - SILENCE) * 255 / (127 - SILENCE));
-
-  // LED 0: синій→зелений (0–85)
-  // LED 1: зелений→рожевий (85–170)
-  // LED 2: рожевий→фіолетовий (170–255)
-
-  // LED 0
-  {
-    uint8_t r = map(norm, 0, 85, 80, 0);
-    uint8_t g = map(norm, 0, 85, 180, 40);
-    uint8_t b = map(norm, 0, 85, 255, 180);
-    if (norm > 85)
-    {
-      r = 0;
-      g = 40;
-      b = 180;
-    }
-    _strip.setPixelColor(0, _strip.Color(r, g, b));
-  }
-
-  // LED 1
-  if (norm >= 85)
-  {
-    uint8_t t = norm - 85;
-    uint8_t r = map(t, 0, 85, 0, 180);    // синій→фіолетовий: r росте
-    uint8_t g = map(t, 0, 85, 40, 0);     // зелений зникає
-    uint8_t b = map(t, 0, 85, 180, 255);  // синій залишається
-    if (norm > 170)
-    {
-      r = 180;
-      g = 0;
-      b = 255;
-    }
-    _strip.setPixelColor(1, _strip.Color(r, g, b));
-  }
-
-  // LED 2
-  if (norm >= 170)
-  {
-    uint8_t t = norm - 170;
-    uint8_t r = map(t, 0, 85, 180, 255);  // r росте до червоного
-    uint8_t g = map(t, 0, 85, 0, 0);      // зеленого немає
-    uint8_t b = map(t, 0, 85, 255, 0);    // синій зникає
-    _strip.setPixelColor(2, _strip.Color(r, g, b));
-  }
-
-  _strip.show();
 }
 
 void Mp3Context::savePref()
@@ -134,31 +76,6 @@ void Mp3Context::loadPlayerSettings()
   _audio.setVolume(_volume);
   _audio.forceMono(SettingsManager::get(STR_PREF_MONO_AUDIO).equals("1"));
 
-  const bool vu_enabled = SettingsManager::get(STR_PREF_EN_VU_METR).equals("1");
-  if (vu_enabled && !_is_vu_metr_en)
-  {
-    pinMode(LED_EN_PIN, OUTPUT);
-    digitalWrite(LED_EN_PIN, HIGH);
-    _strip.setBrightness(50);
-    if (_strip.begin())
-      _is_vu_metr_en = true;
-    else
-    {
-      digitalWrite(LED_EN_PIN, LOW);
-      pinMode(LED_EN_PIN, INPUT);
-      log_e("Не вдалося увімкнути VU-метр");
-    }
-  }
-  else if (!vu_enabled && _is_vu_metr_en)
-  {
-    _strip.clear();
-    _strip.show();
-    digitalWrite(LED_EN_PIN, LOW);
-    pinMode(LED_EN_PIN, INPUT);
-    pinMode(LED_DATA_PIN, INPUT);
-    _is_vu_metr_en = false;
-  }
-
   const bool amp_enabled = SettingsManager::get(STR_PREF_AUDIO_AMP).equals("1");
   if (amp_enabled != _is_audio_amp_en)
   {
@@ -179,6 +96,36 @@ void Mp3Context::loadPlayerSettings()
   _eq_gains[2] = high;
   _audio.setEqualizer(low, mid, high);
   _audio.setEqualizerEnabled(SettingsManager::get(STR_EQ_ENABLED_PREF).equals("1"));
+
+  int screen = 1, sensitivity = 3, release = 180, sharpness = 190;
+  int high_gain = 3, low_gain = 1, mid_gain = 1, led = 0;
+  const String settings = SettingsManager::get(STR_VISUALIZER_PREF);
+  if (sscanf(settings.c_str(), "%d,%d,%d,%d,%d,%d,%d,%d", &screen, &sensitivity, &release,
+             &sharpness, &high_gain, &low_gain, &mid_gain, &led) < 4 ||
+      screen < 0 || screen > 1 || led < 0 || led > 1 ||
+      sensitivity < 1 || sensitivity > 10 || release < 5 || release > 255 ||
+      sharpness < 5 || sharpness > 255 || high_gain < 1 || high_gain > 10 ||
+      low_gain < 1 || low_gain > 10 || mid_gain < 1 || mid_gain > 10)
+  {
+    screen = 1;
+    sensitivity = 3;
+    release = 180;
+    sharpness = 190;
+    high_gain = 3;
+    low_gain = mid_gain = 1;
+    led = 0;
+  }
+  _visualizer_screen_enabled = screen;
+  _visualizer_sensitivity = sensitivity;
+  _visualizer_release = release;
+  _visualizer_sharpness = sharpness;
+  _visualizer_high = high_gain;
+  _visualizer_low = low_gain;
+  _visualizer_mid = mid_gain;
+  _visualizer.setSensitivity(sensitivity);
+  _visualizer.setResponse(255, release, sharpness);
+  if (!setVisualizerLedEnabled(led))
+    showToast("Помилка світлодіодів");
 }
 
 void Mp3Context::showSettingsTmpl()
@@ -191,9 +138,9 @@ void Mp3Context::showSettingsTmpl()
   _settings_menu->setHeight(UI_HEIGHT);
   _settings_menu->setItemHeight((UI_HEIGHT - 2) / 5);
 
-  const char* labels[] = {"Монозвук", "Увімкнути VU-метр", "Підсилювач звуку", "Увімкнути еквалайзер"};
-  const char* keys[] = {STR_PREF_MONO_AUDIO, STR_PREF_EN_VU_METR, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF};
-  for (uint8_t i = 0; i < 4; i++)
+  const char* labels[] = {"Монозвук", "Підсилювач звуку", "Увімкнути еквалайзер"};
+  const char* keys[] = {STR_PREF_MONO_AUDIO, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF};
+  for (uint8_t i = 0; i < 3; i++)
   {
     ToggleItem* item = new ToggleItem(ID_SETTINGS_MONO + i);
     _settings_menu->addItem(item);
@@ -211,8 +158,142 @@ void Mp3Context::showSettingsTmpl()
   MenuItem* equalizer = WidgetCreator::getMenuItem(ID_SETTINGS_EQ);
   equalizer->setLabel(WidgetCreator::getItemLabel("Налаштування еквалайзера", font_10x20));
   _settings_menu->addItem(equalizer);
+  MenuItem* visualizer = WidgetCreator::getMenuItem(ID_SETTINGS_VISUALIZER);
+  visualizer->setLabel(WidgetCreator::getItemLabel("Візуалізатор", font_10x20));
+  _settings_menu->addItem(visualizer);
   _mode = MODE_SETTINGS;
   setLayout(layout);
+}
+
+bool Mp3Context::setVisualizerLedEnabled(bool enabled)
+{
+  if (enabled == _visualizer_led_enabled)
+    return true;
+
+  if (enabled)
+  {
+    pinMode(LED_EN_PIN, OUTPUT);
+    digitalWrite(LED_EN_PIN, HIGH);
+    if (!_visualizer.setNeoPixelBand(0, LED_DATA_PIN, LED_COUNT, LED_COLOR))
+    {
+      digitalWrite(LED_EN_PIN, LOW);
+      pinMode(LED_EN_PIN, INPUT);
+      pinMode(LED_DATA_PIN, INPUT);
+      return false;
+    }
+  }
+  else
+  {
+    _visualizer.clearNeoPixelBand(0);
+    digitalWrite(LED_EN_PIN, LOW);
+    pinMode(LED_EN_PIN, INPUT);
+    pinMode(LED_DATA_PIN, INPUT);
+    _visualizer_led_active = false;
+  }
+  _visualizer_led_enabled = enabled;
+  return true;
+}
+
+void Mp3Context::showVisualizerSettings()
+{
+  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+  _settings_menu = new FixedMenu(ID_F_MENU);
+  layout->addWidget(_settings_menu);
+  _settings_menu->setBackColor(COLOR_MENU_ITEM);
+  _settings_menu->setWidth(UI_WIDTH);
+  _settings_menu->setHeight(UI_HEIGHT);
+  _settings_menu->setItemHeight((UI_HEIGHT - 2) / 5);
+
+  const char* labels[] = {"Екран", "Світлодіоди"};
+  const bool values[] = {_visualizer_screen_enabled, _visualizer_led_enabled};
+  for (uint8_t i = 0; i < 2; ++i)
+  {
+    ToggleItem* item = new ToggleItem(ID_VISUALIZER_SCREEN + i);
+    _settings_menu->addItem(item);
+    item->setFocusBorderColor(COLOR_LIME);
+    item->setFocusBackColor(COLOR_FOCUS_BACK);
+    item->setChangingBorder(true);
+    item->setChangingBack(true);
+    item->setLabel(WidgetCreator::getItemLabel(labels[i], font_10x20));
+    item->getToggle()->setWidth(40);
+    item->getToggle()->setHeight(20);
+    item->getToggle()->setCornerRadius(7);
+    item->setOn(values[i]);
+    if (i == 0)
+    {
+      _visualizer_screen_toggle = item;
+    }
+    else
+    {
+      _visualizer_led_toggle = item;
+    }
+  }
+
+  const char* spin_labels[] = {"Чутливість", "Спадання", "Різкість", "Високі", "Низькі", "Середні"};
+  const uint8_t spin_values[] = {_visualizer_sensitivity, _visualizer_release, _visualizer_sharpness,
+                                 _visualizer_high, _visualizer_low, _visualizer_mid};
+  for (uint8_t i = 0; i < 6; ++i)
+  {
+    SpinItem* item = new SpinItem(ID_VISUALIZER_SENSITIVITY + i);
+    _visualizer_items[i] = item;
+    _settings_menu->addItem(item);
+    item->setFocusBorderColor(COLOR_LIME);
+    item->setFocusBackColor(COLOR_FOCUS_BACK);
+    item->setChangingBorder(true);
+    item->setChangingBack(true);
+    item->setLabel(WidgetCreator::getItemLabel(spin_labels[i], font_10x20));
+    item->getSpin()->setFont(font_10x20);
+    item->getSpin()->setWidth(50);
+    item->getSpin()->setBackColor(COLOR_MENU_ITEM);
+    item->getSpin()->setTextColor(COLOR_WHITE);
+    const bool gain_setting = i == 0 || i >= 3;
+    item->getSpin()->setStep(gain_setting ? 1.0f : 5.0f);
+    item->setMin(gain_setting ? 1.0f : 5.0f);
+    item->setMax(gain_setting ? 10.0f : 255.0f);
+    item->setValue(spin_values[i]);
+  }
+  _visualizer_editing = false;
+  _mode = MODE_VISUALIZER;
+  setLayout(layout);
+  showToast("Утримуйте OK для збереження");
+}
+
+void Mp3Context::saveVisualizerSettings()
+{
+  const int screen = _visualizer_screen_toggle->isOn();
+  const int led = _visualizer_led_toggle->isOn();
+  const int sensitivity = _visualizer_items[0]->getValue();
+  const int release = _visualizer_items[1]->getValue();
+  const int sharpness = _visualizer_items[2]->getValue();
+  const int high = _visualizer_items[3]->getValue();
+  const int low = _visualizer_items[4]->getValue();
+  const int mid = _visualizer_items[5]->getValue();
+  const bool previous_led = _visualizer_led_enabled;
+  if (!setVisualizerLedEnabled(led))
+  {
+    showToast("Помилка світлодіодів");
+    return;
+  }
+
+  char value[32];
+  snprintf(value, sizeof(value), "%d,%d,%d,%d,%d,%d,%d,%d", screen, sensitivity, release, sharpness, high, low, mid, led);
+  if (!SettingsManager::set(STR_VISUALIZER_PREF, value))
+  {
+    if (!setVisualizerLedEnabled(previous_led))
+      log_e("Не вдалося відновити стан світлодіодів");
+    showToast(STR_FAIL);
+    return;
+  }
+  _visualizer_screen_enabled = screen;
+  _visualizer_sensitivity = sensitivity;
+  _visualizer_release = release;
+  _visualizer_sharpness = sharpness;
+  _visualizer_high = high;
+  _visualizer_low = low;
+  _visualizer_mid = mid;
+  _visualizer.setSensitivity(sensitivity);
+  _visualizer.setResponse(255, release, sharpness);
+  showToast(STR_SUCCESS);
 }
 
 void Mp3Context::showEqualizerTmpl()
@@ -277,7 +358,8 @@ void Mp3Context::saveEqualizer()
 
 Mp3Context::Mp3Context(const String& directory, const String& track)
 {
-  setCpuFrequency(FREQ_BALANCED);
+  // setCpuFrequency(FREQ_BALANCED);
+  setCpuFrequency(FREQ_MAX); // TODO
 
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -293,6 +375,11 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
 
   _audio.begin();
   _audio.setVolumeSteps(30);
+  _visualizer.setEffect(SpectrumVisualizer::BARS);
+  _visualizer.setColors(COLOR_MAIN_BACK, COLOR_CYAN, COLOR_MAGENTA);
+  _visualizer.setResponse(255, 180, 190);
+  _visualizer.setSensitivity(3.0f);
+  _visualizer.setTransientMode(true);
 
   _explorer.setExtensions({AUDIO_MP3_EXT, AUDIO_FLAC_EXT, AUDIO_AAC_EXT, AUDIO_RADIO_EXT});
   indexPlaylists();
@@ -334,12 +421,7 @@ Mp3Context::~Mp3Context()
     _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
   }
 
-  if (_is_vu_metr_en)
-  {
-    digitalWrite(LED_EN_PIN, LOW);
-    pinMode(LED_EN_PIN, INPUT);
-    pinMode(LED_DATA_PIN, INPUT);
-  }
+  setVisualizerLedEnabled(false);
 }
 
 //-------------------------------------------------------------------------------------------
@@ -481,10 +563,13 @@ void Mp3Context::showPlaying(bool refresh)
   // Необхідно для повторного оновлення довжини поточного треку
   // після увімкнення підсвітки
   if (!refresh)
-    _is_new_track = true;
-  else if (!_is_radio_mode && _audio.isRunning())
   {
-    updateTrackDuration();
+    _is_new_track = true;
+  }
+  else if (!_is_radio_mode && !_track_name.isEmpty())
+  {
+    if (!updateTrackDuration())
+      _is_new_track = true;
     updateTrackTime();
   }
 
@@ -729,6 +814,27 @@ void Mp3Context::update()
   else if (_input.isPressed(BtnID::BTN_BACK))
     backPressed();
 
+  const bool spectrum_visible = _mode == MODE_AUDIO_PLAY && _gui_enabled && _visualizer_screen_enabled;
+  const bool led_output = _visualizer_led_enabled && _is_playing && _audio.isRunning();
+  if (_visualizer_led_active && !led_output)
+    _visualizer.clearNeoPixels();
+  _visualizer_led_active = led_output;
+  const bool spectrum_output = spectrum_visible || led_output;
+  const bool spectrum_active = spectrum_output && _is_playing && _audio.isRunning();
+  _audio.setSpectrumEnabled(spectrum_active);
+  if (spectrum_output && millis() - _spectrum_update_time >= 25)
+  {
+    _spectrum_update_time = millis();
+    uint8_t bands[16]{};
+    if (spectrum_active)
+      _audio.getSpectrum(bands, 0.4f, _visualizer_high, _visualizer_low, _visualizer_mid);
+    _visualizer.update(bands);
+    if (spectrum_visible)
+      _visualizer.draw();
+    if (led_output)
+      _visualizer.drawNeoPixels();
+  }
+
   if (_mode == MODE_AUDIO_PLAY)
   {
     if (_audio.isRunning())
@@ -869,7 +975,8 @@ bool Mp3Context::playTrack(bool contn)
   }
   else
   {
-    setCpuFrequency(FREQ_BALANCED);
+    setCpuFrequency(FREQ_MAX);
+    // setCpuFrequency(FREQ_BALANCED); // TODO
     result = _audio.connecttoFS(track_path.c_str());
   }
 
@@ -1023,7 +1130,7 @@ void Mp3Context::up()
   {
     _context_menu->focusUp();
   }
-  else if (_mode == MODE_SETTINGS || _mode == MODE_EQUALIZER)
+  else if (_mode == MODE_SETTINGS || _mode == MODE_EQUALIZER || _mode == MODE_VISUALIZER)
   {
     if (_mode == MODE_EQUALIZER && _eq_editing)
     {
@@ -1032,8 +1139,16 @@ void Mp3Context::up()
         item->up();
       applyEqualizerPreview();
     }
+    else if (_mode == MODE_VISUALIZER && _visualizer_editing)
+    {
+      SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
+      if (item->getValue() + item->getSpin()->getStep() <= item->getSpin()->getMax())
+        item->up();
+    }
     else
+    {
       _settings_menu->focusUp();
+    }
   }
 }
 
@@ -1057,7 +1172,7 @@ void Mp3Context::down()
   {
     _context_menu->focusDown();
   }
-  else if (_mode == MODE_SETTINGS || _mode == MODE_EQUALIZER)
+  else if (_mode == MODE_SETTINGS || _mode == MODE_EQUALIZER || _mode == MODE_VISUALIZER)
   {
     if (_mode == MODE_EQUALIZER && _eq_editing)
     {
@@ -1066,8 +1181,16 @@ void Mp3Context::down()
         item->down();
       applyEqualizerPreview();
     }
+    else if (_mode == MODE_VISUALIZER && _visualizer_editing)
+    {
+      SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
+      if (item->getValue() - item->getSpin()->getStep() >= item->getSpin()->getMin())
+        item->down();
+    }
     else
+    {
       _settings_menu->focusDown();
+    }
   }
 }
 
@@ -1228,7 +1351,12 @@ void Mp3Context::ok()
       showEqualizerTmpl();
       return;
     }
-    const char* keys[] = {STR_PREF_MONO_AUDIO, STR_PREF_EN_VU_METR, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF};
+    if (id == ID_SETTINGS_VISUALIZER)
+    {
+      showVisualizerSettings();
+      return;
+    }
+    const char* keys[] = {STR_PREF_MONO_AUDIO, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF};
     ToggleItem* item = _settings_menu->getCurrItem()->castTo<ToggleItem>();
     const bool enabled = !item->isOn();
     if (SettingsManager::set(keys[id - ID_SETTINGS_MONO], enabled ? "1" : "0"))
@@ -1237,7 +1365,9 @@ void Mp3Context::ok()
       loadPlayerSettings();
     }
     else
+    {
       showToast(STR_FAIL);
+    }
   }
   else if (_mode == MODE_EQUALIZER)
   {
@@ -1245,6 +1375,22 @@ void Mp3Context::ok()
     SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
     item->getLabel()->setTextColor(_eq_editing ? COLOR_ORANGE : COLOR_WHITE);
     item->getSpin()->setTextColor(_eq_editing ? COLOR_ORANGE : COLOR_WHITE);
+  }
+  else if (_mode == MODE_VISUALIZER)
+  {
+    const uint16_t id = _settings_menu->getCurrItemID();
+    if (id == ID_VISUALIZER_SCREEN || id == ID_VISUALIZER_LED)
+    {
+      ToggleItem* item = _settings_menu->getCurrItem()->castTo<ToggleItem>();
+      item->setOn(!item->isOn());
+    }
+    else
+    {
+      _visualizer_editing = !_visualizer_editing;
+      SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
+      item->getLabel()->setTextColor(_visualizer_editing ? COLOR_ORANGE : COLOR_WHITE);
+      item->getSpin()->setTextColor(_visualizer_editing ? COLOR_ORANGE : COLOR_WHITE);
+    }
   }
 }
 
@@ -1323,6 +1469,8 @@ void Mp3Context::okPressed()
     showPlMenu();
   else if (_mode == MODE_EQUALIZER)
     saveEqualizer();
+  else if (_mode == MODE_VISUALIZER)
+    saveVisualizerSettings();
 }
 
 void Mp3Context::changeBackLight()
@@ -1408,6 +1556,10 @@ void Mp3Context::back()
   else if (_mode == MODE_EQUALIZER)
   {
     _audio.setEqualizer(_eq_gains[0], _eq_gains[1], _eq_gains[2]);
+    showSettingsTmpl();
+  }
+  else if (_mode == MODE_VISUALIZER)
+  {
     showSettingsTmpl();
   }
 }
