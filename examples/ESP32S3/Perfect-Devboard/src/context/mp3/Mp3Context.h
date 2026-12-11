@@ -145,6 +145,20 @@ private:
   void right();
   void rightPressed();
 
+  /**
+   * @brief Обробляє коротке натискання та утримання кнопок перемотування.
+   *
+   * @return true Якщо виконано дію плеєра; false якщо дії не було.
+   */
+  bool handleSeekInput();
+
+  /**
+   * @brief Перемотує трек зі збільшенням кроку під час утримання кнопки.
+   *
+   * @param direction Напрямок перемотування: -1 назад або 1 вперед.
+   */
+  void seek(int8_t direction);
+
   void ok();
   void okPressed();
   void changeBackLight();
@@ -201,6 +215,7 @@ private:
   ToggleItem* _visualizer_led_toggle{nullptr};
   //
   unsigned long _upd_msg_time{0};
+  unsigned long _seek_time{0};
   uint32_t _track_time{0};
   uint32_t _resume_time{0};
   uint16_t _track_pos{0};
@@ -208,6 +223,8 @@ private:
   Mode _mode{MODE_PLST_SEL};
 
   uint8_t _try_next_counter{0};
+  uint8_t _seek_count{0};
+  int8_t _seek_direction{0};
   uint8_t _brightness;
   uint8_t _upd_counter{0};
   uint8_t _volume{5};
@@ -221,6 +238,7 @@ private:
   uint8_t _visualizer_mid{1};
 
   bool _visualizer_screen_enabled{true};
+  bool _seek_long{false};
   bool _visualizer_led_enabled{false};
   bool _visualizer_led_active{false};
   bool _visualizer_editing{false};

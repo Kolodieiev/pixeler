@@ -819,26 +819,33 @@ void Mp3Context::update()
     return;
   }
 
-  if (_input.isPressed(BtnID::BTN_RIGHT))
-    rightPressed();
-  else if (_input.isPressed(BtnID::BTN_LEFT))
-    leftPressed();
-  else if (_input.isHolded(BtnID::BTN_UP))
-    up();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    down();
-  else if (_input.isShortReleased(BtnID::BTN_RIGHT))
-    right();
-  else if (_input.isShortReleased(BtnID::BTN_LEFT))
-    left();
-  else if (_input.isReleased(BtnID::BTN_OK))
-    ok();
-  else if (_input.isPressed(BtnID::BTN_OK))
-    okPressed();
-  else if (_input.isReleased(BtnID::BTN_BACK))
-    back();
-  else if (_input.isPressed(BtnID::BTN_BACK))
-    backPressed();
+  const bool seek_handled = _mode == MODE_AUDIO_PLAY && handleSeekInput();
+  if (_mode != MODE_AUDIO_PLAY)
+    _seek_direction = 0;
+
+  if (!seek_handled)
+  {
+    if (_mode != MODE_AUDIO_PLAY && _input.isPressed(BtnID::BTN_RIGHT))
+      rightPressed();
+    else if (_mode != MODE_AUDIO_PLAY && _input.isPressed(BtnID::BTN_LEFT))
+      leftPressed();
+    else if (_input.isHolded(BtnID::BTN_UP))
+      up();
+    else if (_input.isHolded(BtnID::BTN_DOWN))
+      down();
+    else if (_mode != MODE_AUDIO_PLAY && _input.isShortReleased(BtnID::BTN_RIGHT))
+      right();
+    else if (_mode != MODE_AUDIO_PLAY && _input.isShortReleased(BtnID::BTN_LEFT))
+      left();
+    else if (_input.isReleased(BtnID::BTN_OK))
+      ok();
+    else if (_input.isPressed(BtnID::BTN_OK))
+      okPressed();
+    else if (_input.isReleased(BtnID::BTN_BACK))
+      back();
+    else if (_input.isPressed(BtnID::BTN_BACK))
+      backPressed();
+  }
 
   const bool spectrum_visible = _mode == MODE_AUDIO_PLAY && _gui_enabled && _visualizer_screen_enabled;
   const bool led_output = _visualizer_led_enabled && _is_playing && _audio.isRunning();
@@ -918,16 +925,66 @@ void Mp3Context::update()
 
 //-------------------------------------------------------------------------------------------
 
+bool Mp3Context::handleSeekInput()
+{
+  _input.setHoldLockTime(0);
+  const bool right_held = _input.isHolded(BtnID::BTN_RIGHT);
+  const bool left_held = _input.isHolded(BtnID::BTN_LEFT);
+  _input.setHoldLockTime(HOLD_LOCK_TIME_MS);
+
+  const int8_t direction = right_held ? 1 : left_held ? -1 : 0;
+  if (direction != _seek_direction)
+  {
+    const int8_t previous_direction = _seek_direction;
+    const bool short_press = previous_direction && !_seek_long;
+    _seek_direction = direction;
+    _seek_count = 0;
+    _seek_long = false;
+    _seek_time = millis();
+    if (short_press && !direction)
+    {
+      if (previous_direction < 0)
+        left();
+      else
+        right();
+      return true;
+    }
+  }
+  else if (direction && millis() - _seek_time >=
+      (_seek_long ? PRESS_DURATION_TIME_MS + PRESS_LOCK_TIME_MS : PRESS_DURATION_TIME_MS))
+  {
+    _seek_time = millis();
+    _seek_long = true;
+    seek(direction);
+    return true;
+  }
+  return false;
+}
+
 void Mp3Context::leftPressed()
 {
-  if (_mode == MODE_AUDIO_PLAY)
-    _audio.setTimeOffset(-20);
+  seek(-1);
 }
 
 void Mp3Context::rightPressed()
 {
-  if (_mode == MODE_AUDIO_PLAY)
-    _audio.setTimeOffset(20);
+  seek(1);
+}
+
+void Mp3Context::seek(int8_t direction)
+{
+  if (_mode != MODE_AUDIO_PLAY)
+    return;
+
+  const int offset = _seek_count < 3 ? 10 : _seek_count < 6 ? 20 : 30;
+  if (!_audio.setTimeOffset(direction * offset))
+  {
+    showToast("Перемотування недоступне");
+    return;
+  }
+
+  if (_seek_count < 6)
+    ++_seek_count;
 }
 
 void Mp3Context::left()
