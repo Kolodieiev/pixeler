@@ -100,6 +100,13 @@ private:
   void saveVisualizerSettings();
 
   /**
+   * @brief Встановлює частоту процесора відповідно до аудіо та стану дисплея.
+   *
+   * @param radio_mode Чи працює онлайн-радіо.
+   */
+  void updateCpuFrequency(bool radio_mode);
+
+  /**
    * @brief Вмикає або вимикає виведення спектра на вбудовані світлодіоди.
    *
    * @param enabled Чи потрібно увімкнути світлодіоди.

@@ -45,6 +45,11 @@ bool Mp3Context::loop()
   return true;
 }
 
+void Mp3Context::updateCpuFrequency(bool radio_mode)
+{
+  setCpuFrequency(radio_mode || (_gui_enabled && _visualizer_screen_enabled) ? FREQ_MAX : FREQ_BALANCED);
+}
+
 void Mp3Context::savePref()
 {
   bool saved = SettingsManager::set(STR_VOLUME_PREF, String(_volume));
@@ -126,6 +131,7 @@ void Mp3Context::loadPlayerSettings()
   _visualizer.setResponse(255, release, sharpness);
   if (!setVisualizerLedEnabled(led))
     showToast("Помилка світлодіодів");
+  updateCpuFrequency(_is_radio_mode && !_track_name.isEmpty());
 }
 
 void Mp3Context::showSettingsTmpl()
@@ -293,6 +299,7 @@ void Mp3Context::saveVisualizerSettings()
   _visualizer_mid = mid;
   _visualizer.setSensitivity(sensitivity);
   _visualizer.setResponse(255, release, sharpness);
+  updateCpuFrequency(_is_radio_mode && !_track_name.isEmpty());
   showToast(STR_SUCCESS);
 }
 
@@ -358,8 +365,7 @@ void Mp3Context::saveEqualizer()
 
 Mp3Context::Mp3Context(const String& directory, const String& track)
 {
-  // setCpuFrequency(FREQ_BALANCED);
-  setCpuFrequency(FREQ_MAX); // TODO
+  setCpuFrequency(FREQ_BALANCED);
 
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -964,25 +970,24 @@ bool Mp3Context::playTrack(bool contn)
 
   String track_path = getTrackPath(_playlist_name.c_str(), _track_name.c_str());
   const bool radio_mode = _track_name.endsWith(AUDIO_RADIO_EXT);
+  updateCpuFrequency(radio_mode);
   if (radio_mode)
   {
     _resume_time = 0;
     _track_time = 0;
-    setCpuFrequency(FREQ_MAX);
     String station_link = _fs.readFileToStr(track_path);
     station_link.trim();
     result = _audio.connecttohost(station_link.c_str());
   }
   else
   {
-    setCpuFrequency(FREQ_MAX);
-    // setCpuFrequency(FREQ_BALANCED); // TODO
     result = _audio.connecttoFS(track_path.c_str());
   }
 
   if (!result)
   {
     setStopState();
+    updateCpuFrequency(false);
 
     showToast(STR_FAIL);
     return false;
@@ -1045,7 +1050,7 @@ void Mp3Context::setStopState()
     _progress->reset();
   }
 
-  setCpuFrequency(FREQ_BALANCED);
+  updateCpuFrequency(false);
 }
 
 bool Mp3Context::updateTrackDuration()
@@ -1505,6 +1510,7 @@ void Mp3Context::changeBackLight()
   }
 
   _is_locked = !_is_locked;
+  updateCpuFrequency(_is_radio_mode && !_track_name.isEmpty());
 }
 
 void Mp3Context::back()
@@ -1574,6 +1580,8 @@ void Mp3Context::backPressed()
       _track_time = 0;
     _audio.stopSong();
     _is_playing = false;
+    _is_radio_mode = false;
+    updateCpuFrequency(false);
     savePref();
     if (_explorer.open(_playlist_name) != FileExplorer::OK)
     {
