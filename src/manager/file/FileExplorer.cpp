@@ -4,6 +4,10 @@
 #include <utility>
 
 #include "manager/FileManager.h"
+#include "manager/SettingsManager.h"
+
+static constexpr char FILE_SETTINGS_DIR[] = "files";
+static constexpr char SHOW_HIDDEN_SETTING[] = "show_hidden";
 
 namespace pixeler
 {
@@ -47,13 +51,18 @@ namespace pixeler
       return NOT_MOUNTED;
     if (!_fs.dirExistSilently(path.c_str()))
       return NOT_FOUND;
+    const bool show_hidden = SettingsManager::get(SHOW_HIDDEN_SETTING, FILE_SETTINGS_DIR) == "1";
     if (!_fs.indexAll(path.c_str(), &entries))
       return READ_ERROR;
 
-    if (!_extensions.empty())
+    if (!show_hidden || !_extensions.empty())
     {
-      entries.erase(std::remove_if(entries.begin(), entries.end(), [this](const FileInfo& entry)
+      entries.erase(std::remove_if(entries.begin(), entries.end(), [this, show_hidden](const FileInfo& entry)
                                    {
+        if (!show_hidden && entry.getName()[0] == '.')
+          return true;
+        if (_extensions.empty())
+          return false;
         if (entry.isDir())
           return false;
         for (const String& extension : _extensions)

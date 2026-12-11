@@ -65,6 +65,8 @@ private:
     ID_ITEM_EXPORT,
     ID_ITEM_READ,
     ID_ITEM_PLAY_DIR,
+    ID_ITEM_SETTINGS,
+    ID_ITEM_SHOW_HIDDEN,
   };
 
   enum Mode : uint8_t
@@ -77,6 +79,7 @@ private:
     MODE_REMOVING,
     MODE_MOVING,
     MODE_CONTEXT_MENU,
+    MODE_SETTINGS,
     MODE_NEW_DIR_DIALOG,
     MODE_RENAME_DIALOG,
     MODE_SD_UNCONN,
@@ -96,6 +99,10 @@ private:
   //
   void showContextMenu();
   void hideContextMenu();
+  /**
+   * @brief Відкриває налаштування файлового менеджера.
+   */
+  void showSettings();
   //
   void keyboardClickHandler();
   void showDialog(Mode mode);
@@ -160,6 +167,7 @@ private:
   String _name_from;
   String _copy_to_path;
   String _old_name;
+  String _settings_selected_name;
   FileExplorer _explorer;
   const std::vector<FileInfo>& _files{_explorer.getEntries()};
   std::vector<uint16_t> _dir_positions;
@@ -174,6 +182,7 @@ private:
   Image* _qr_img{nullptr};
   uint16_t* _qr_img_buff{nullptr};
   FixedMenu* _context_menu{nullptr};
+  FixedMenu* _settings_menu{nullptr};
   ScrollBar* _context_scrollbar{nullptr};
   ScrollBar* _scrollbar{nullptr};
   ProgressBar* _task_progress{nullptr};
@@ -200,4 +209,5 @@ private:
   bool _task_done{false};
   bool _task_done_result{false};
   bool _removal_pending{false};
+  bool _show_hidden{false};
 };

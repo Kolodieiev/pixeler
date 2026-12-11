@@ -23,6 +23,8 @@ static constexpr uint16_t CONTEXT_MENU_MARGIN{2};
 static constexpr uint16_t CONTEXT_SCROLLBAR_WIDTH{4};
 static constexpr uint16_t CONTEXT_TOGGLE_WIDTH{24};
 static constexpr uint16_t CONTEXT_TOGGLE_HEIGHT{12};
+static constexpr char FILE_SETTINGS_DIR[] = "files";
+static constexpr char SHOW_HIDDEN_SETTING[] = "show_hidden";
 
 #define UPD_TRACK_INF_INTERVAL 1000UL
 #define PADDING_BOTT 40
@@ -186,6 +188,7 @@ FilesContext::FilesContext()
   _fs.onTaskDone(taskDoneHandler, this);
   _fs.onCopyProgress(copyProgressHandler, this);
 
+  _show_hidden = SettingsManager::get(SHOW_HIDDEN_SETTING, FILE_SETTINGS_DIR) == "1";
   if (_explorer.setRoot("/") != FileExplorer::OK)
   {
     showSDErrTmpl();
@@ -529,6 +532,12 @@ void FilesContext::showContextMenu()
   upd_item->setLabel(upd_lbl);
   upd_lbl->setHPadding(1);
 
+  MenuItem* settings_item = WidgetCreator::getMenuItem(ID_ITEM_SETTINGS);
+  _context_menu->addItem(settings_item);
+  Label* settings_lbl = WidgetCreator::getItemLabel("Налаштування", font_9x15);
+  settings_item->setLabel(settings_lbl);
+  settings_lbl->setHPadding(1);
+
   //
   const uint16_t menu_bottom = _file_size_lbl->getYPos() - CONTEXT_MENU_MARGIN;
   const uint16_t available_height = menu_bottom - CONTEXT_MENU_MARGIN;
@@ -558,6 +567,32 @@ void FilesContext::hideContextMenu()
   _context_scrollbar = nullptr;
   _mode = MODE_NAVIGATION;
   _files_list->enable();
+}
+
+void FilesContext::showSettings()
+{
+  _settings_selected_name = _files_list->getCurrItemText();
+  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+  _settings_menu = new FixedMenu(ID_CNTXT_MENU);
+  layout->addWidget(_settings_menu);
+  _settings_menu->setBackColor(COLOR_MENU_ITEM);
+  _settings_menu->setWidth(UI_WIDTH);
+  _settings_menu->setHeight(UI_HEIGHT);
+  _settings_menu->setItemHeight((UI_HEIGHT - 2) / 5);
+
+  ToggleItem* item = new ToggleItem(ID_ITEM_SHOW_HIDDEN);
+  _settings_menu->addItem(item);
+  item->setFocusBorderColor(COLOR_LIME);
+  item->setFocusBackColor(COLOR_FOCUS_BACK);
+  item->setChangingBorder(true);
+  item->setChangingBack(true);
+  item->setLabel(WidgetCreator::getItemLabel("Показувати приховані", font_10x20));
+  item->getToggle()->setWidth(40);
+  item->getToggle()->setHeight(20);
+  item->getToggle()->setCornerRadius(7);
+  item->setOn(_show_hidden);
+  _mode = MODE_SETTINGS;
+  setLayout(layout);
 }
 
 //-------------------------------------------------------------------------------------------
@@ -803,7 +838,11 @@ void FilesContext::ok()
   {
     uint16_t id = _context_menu->getCurrItemID();
 
-    if (id == ID_ITEM_UPDATE)
+    if (id == ID_ITEM_SETTINGS)
+    {
+      showSettings();
+    }
+    else if (id == ID_ITEM_UPDATE)
     {
       hideContextMenu();
       indexCurDir();
@@ -863,6 +902,21 @@ void FilesContext::ok()
       openContext(new Mp3Context(path));
     }
   }
+  else if (_mode == MODE_SETTINGS)
+  {
+    const bool show_hidden = !_show_hidden;
+    if (SettingsManager::set(SHOW_HIDDEN_SETTING, show_hidden ? "1" : "0", FILE_SETTINGS_DIR))
+    {
+      _show_hidden = show_hidden;
+      _settings_menu->getCurrItem()->castTo<ToggleItem>()->setOn(show_hidden);
+      if (_explorer.refresh() != FileExplorer::OK)
+        showToast(STR_FAIL);
+    }
+    else
+    {
+      showToast(STR_FAIL);
+    }
+  }
   else if (_mode == MODE_NEW_DIR_DIALOG || _mode == MODE_RENAME_DIALOG)
   {
     keyboardClickHandler();
@@ -890,13 +944,34 @@ void FilesContext::back()
     _fs.cancel();
   }
   else if (_mode == MODE_CONTEXT_MENU)
+  {
     hideContextMenu();
+  }
+  else if (_mode == MODE_SETTINGS)
+  {
+    uint16_t file_pos = 0;
+    for (size_t i = 0; i < _files.size(); ++i)
+      if (_settings_selected_name == _files[i].getName())
+      {
+        file_pos = i;
+        break;
+      }
+    _settings_selected_name = "";
+    showFilesTmpl();
+    fillFilesTmpl(file_pos);
+  }
   else if (_mode == MODE_NAVIGATION)
+  {
     openPrevlevel();
+  }
   else if (_mode == MODE_NEW_DIR_DIALOG || _mode == MODE_RENAME_DIALOG)
+  {
     _dialog_txt->removeLastChar();
+  }
   else if (_mode == MODE_FILE_SERVER)
+  {
     stopFileServer();
+  }
 }
 
 void FilesContext::openSelectedFile()
@@ -988,6 +1063,10 @@ void FilesContext::up()
     _context_menu->focusUp();
     _context_scrollbar->setValue(_context_menu->getCurrFocusPos());
   }
+  else if (_mode == MODE_SETTINGS)
+  {
+    _settings_menu->focusUp();
+  }
   else if (_mode == MODE_NEW_DIR_DIALOG || _mode == MODE_RENAME_DIALOG)
   {
     _keyboard->focusUp();
@@ -1008,6 +1087,10 @@ void FilesContext::down()
   {
     _context_menu->focusDown();
     _context_scrollbar->setValue(_context_menu->getCurrFocusPos());
+  }
+  else if (_mode == MODE_SETTINGS)
+  {
+    _settings_menu->focusDown();
   }
   else if (_mode == MODE_NEW_DIR_DIALOG || _mode == MODE_RENAME_DIALOG)
   {
