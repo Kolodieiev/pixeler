@@ -528,6 +528,19 @@ ReaderContext::ReaderContext(const String& directory, const String& book)
     fillBooks();
     openBook(true);
   }
+  else if (directory.isEmpty() && !_dirname.isEmpty() && _dirname != ROOT_PATH)
+  {
+    const FileExplorer::Result result = _explorer.open(_dirname);
+    if (result == FileExplorer::OK)
+    {
+      showBooksListTmpl();
+      fillBooks();
+    }
+    else if (result != FileExplorer::NOT_FOUND)
+    {
+      showToast("Не вдалося відкрити каталог книг");
+    }
+  }
 }
 
 ReaderContext::~ReaderContext()

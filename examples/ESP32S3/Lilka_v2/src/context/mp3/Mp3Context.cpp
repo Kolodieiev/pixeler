@@ -519,6 +519,19 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
     }
     showToast(track.isEmpty() ? "Аудіофайли не знайдено" : "Трек не знайдено");
   }
+  else if (!_playlist_name.isEmpty() && _playlist_name != ROOT_PATH)
+  {
+    const FileExplorer::Result result = _explorer.open(_playlist_name);
+    if (result == FileExplorer::OK)
+    {
+      showTracksTmpl();
+      fillTracks(0);
+    }
+    else if (result != FileExplorer::NOT_FOUND)
+    {
+      showToast("Не вдалося відкрити каталог аудіо");
+    }
+  }
 }
 
 Mp3Context::~Mp3Context()

@@ -7,6 +7,7 @@
 #include "../WidgetCreator.h"
 #include "context/menu/MenuContext.h"
 #include "manager/FileManager.h"
+#include "manager/SettingsManager.h"
 
 static constexpr size_t WRITE_SIZE{4096};
 static constexpr uint16_t ID_ALTERNATIVE{1};
@@ -14,6 +15,8 @@ static constexpr uint16_t ID_FIRST_FILE{2};
 static constexpr uint16_t ID_PRIMARY{1};
 static constexpr uint16_t ID_ADDITIONAL{2};
 static const char PREF_NAMESPACE[] = "pixeler_fw";
+static constexpr char FIRMWARE_SETTINGS_DIR[] = "firmware";
+static constexpr char LAST_DIRECTORY_SETTING[] = "last_directory";
 
 extern "C" bool verifyRollbackLater()
 {
@@ -24,8 +27,21 @@ FirmwareContext::FirmwareContext()
 {
   setCpuFrequency(FREQ_MAX);
   _explorer.setExtensions({".bin"});
-  if (_explorer.setRoot("/") != FileExplorer::OK && _fs.isMounted())
-    showToast(STR_FAIL);
+  if (_explorer.setRoot("/") != FileExplorer::OK)
+  {
+    if (_fs.isMounted())
+      showToast(STR_FAIL);
+  }
+  else
+  {
+    const String last_directory = SettingsManager::get(LAST_DIRECTORY_SETTING, FIRMWARE_SETTINGS_DIR);
+    if (!last_directory.isEmpty() && last_directory != "/")
+    {
+      const FileExplorer::Result result = _explorer.open(last_directory);
+      if (result != FileExplorer::OK && result != FileExplorer::NOT_FOUND)
+        showToast("Не вдалося відкрити каталог прошивок");
+    }
+  }
 
   loadAlternative();
   showFiles();
@@ -110,6 +126,8 @@ void FirmwareContext::update()
       {
         _selected_name = entry.getName();
         _selected_path = _explorer.getEntryPath(_selected_name);
+        if (!SettingsManager::set(LAST_DIRECTORY_SETTING, _explorer.getPath(), FIRMWARE_SETTINGS_DIR))
+          showToast("Не вдалося зберегти каталог прошивок");
         showInstallMenu();
       }
     }
