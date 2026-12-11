@@ -337,6 +337,7 @@ void Mp3Context::showEqualizerTmpl()
   _eq_editing = false;
   _mode = MODE_EQUALIZER;
   setLayout(layout);
+  showToast("Утримуйте OK для збереження");
 }
 
 void Mp3Context::applyEqualizerPreview()
