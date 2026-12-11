@@ -118,7 +118,8 @@ public:
   /**
    * @brief Обчислює 16 частотних смуг.
    *
-   * Викликати з одного UI-потоку, не з аудіозадачі.
+   * Викликати лише з одного потоку; обчислення виконується синхронно.
+   *
    * @param[out] bands Масив щонайменше з 16 значень від 0 до 255.
    * @param gain Масштаб рівнів до обмеження, від 0 до 1.
    * @param high_gain Підсилення високих частот від 1 до 10.
@@ -126,8 +127,7 @@ public:
    * @param mid_gain Підсилення середніх частот від 1 до 10.
    * @return true Якщо зібрано достатньо семплів; false інакше.
    */
-  bool getSpectrum(uint8_t* bands, float gain = 1.0f, float high_gain = 1.0f,
-                   float low_gain = 1.0f, float mid_gain = 1.0f);
+  bool getSpectrum(uint8_t* bands, float gain = 1.0f, float high_gain = 1.0f, float low_gain = 1.0f, float mid_gain = 1.0f);
 
   uint32_t inBufferFilled();       // returns the number of stored bytes in the inputbuffer
   uint32_t inBufferFree();         // returns the number of free bytes in the inputbuffer

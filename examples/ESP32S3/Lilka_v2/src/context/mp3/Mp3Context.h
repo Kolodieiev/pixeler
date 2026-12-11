@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/audio/mp3/Audio.h"
+#include "lib/audio/mp3/AudioWorker.h"
 #include "lib/audio/mp3/SpectrumVisualizer.h"
 #include "context/IContext.h"
 #include "manager/SettingsManager.h"
@@ -180,7 +180,7 @@ private:
   static void onPrevItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id, void* arg);
   //
 private:
-  Audio _audio;
+  AudioWorker _audio;
   SpectrumVisualizer _visualizer{&_display, 10, UI_HEIGHT - 95, UI_WIDTH - 20, 55};
   uint32_t _spectrum_update_time{0};
 

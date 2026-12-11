@@ -11,6 +11,8 @@
 #include "manager/CoprocessorManager.h"
 #include "widget/menu/item/ToggleItem.h"
 
+static constexpr BaseType_t AUDIO_TASK_CORE = 1;
+
 #define UPD_TRACK_INF_INTERVAL 1000UL
 #define UPD_TIME_INTERVAL 10000UL
 
@@ -41,7 +43,6 @@ static const char STR_STOPPED[] = "Зупинено";
 
 bool Mp3Context::loop()
 {
-  _audio.loop();
   return true;
 }
 
@@ -379,7 +380,12 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
   uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_SPK_PWR};
   _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
 
-  _audio.begin();
+  if (!_audio.begin(AUDIO_TASK_CORE))
+  {
+    showSDErrTmpl();
+    _msg_lbl->setText("Помилка аудіо");
+    return;
+  }
   _audio.setVolumeSteps(30);
   _visualizer.setEffect(SpectrumVisualizer::BARS);
   _visualizer.setColors(COLOR_MAIN_BACK, COLOR_CYAN, COLOR_MAGENTA);
