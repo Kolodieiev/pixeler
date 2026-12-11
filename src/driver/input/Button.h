@@ -33,12 +33,6 @@ namespace pixeler
     bool isPressed() const;
     bool isReleased() const;
 
-    /**
-     * @brief Перевіряє відпускання після короткого натискання.
-     *
-     * @return true Якщо натискання було коротким; false інакше.
-     */
-    bool isShortReleased() const;
     bool operator<(const Button& other) const;
 
     void enable();
@@ -57,8 +51,6 @@ namespace pixeler
     bool _is_holded{false};
     bool _is_pressed{false};
     bool _is_released{false};
-    bool _is_short_released{false};
-    bool _was_long_pressed{false};
     bool _is_enabled;
 
     void updateState();

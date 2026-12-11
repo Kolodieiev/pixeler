@@ -833,10 +833,6 @@ void Mp3Context::update()
       up();
     else if (_input.isHolded(BtnID::BTN_DOWN))
       down();
-    else if (_mode != MODE_AUDIO_PLAY && _input.isShortReleased(BtnID::BTN_RIGHT))
-      right();
-    else if (_mode != MODE_AUDIO_PLAY && _input.isShortReleased(BtnID::BTN_LEFT))
-      left();
     else if (_input.isReleased(BtnID::BTN_OK))
       ok();
     else if (_input.isPressed(BtnID::BTN_OK))

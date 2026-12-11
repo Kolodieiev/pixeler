@@ -34,11 +34,6 @@ namespace pixeler
     return _is_released;
   }
 
-  bool Button::isShortReleased() const
-  {
-    return _is_short_released;
-  }
-
   bool Button::operator<(const Button& other) const
   {
     return _BTN_ID < other.getID();
@@ -49,7 +44,6 @@ namespace pixeler
     _is_locked = true;
     _is_holded = false;
     _is_released = false;
-    _is_short_released = false;
     _is_pressed = false;
     _is_touched = false;
     _lock_duration = lock_duration;
@@ -113,10 +107,8 @@ namespace pixeler
       {
         _is_touched = false;
         _is_released = true;
-        _is_short_released = !_was_long_pressed;
       }
 
-      _was_long_pressed = false;
       return;
     }
 
@@ -127,7 +119,6 @@ namespace pixeler
         {
           _is_touched = false;
           _is_pressed = true;
-          _was_long_pressed = true;
         }
     }
     else
@@ -143,7 +134,6 @@ namespace pixeler
     _is_holded = false;
     _is_pressed = false;
     _is_released = false;
-    _is_short_released = false;
   }
 
   void Button::enable()
@@ -168,7 +158,6 @@ namespace pixeler
     _is_enabled = false;
     _is_locked = false;
     _is_touched = false;
-    _was_long_pressed = false;
     reset();
 #ifndef EXT_INPUT
     gpio_reset_pin((gpio_num_t)_BTN_ID);
