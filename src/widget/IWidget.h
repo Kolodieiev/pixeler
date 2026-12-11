@@ -105,7 +105,7 @@ namespace pixeler
      * навіть, якщо його не було змінено.
      *
      */
-    void drawForced();
+    virtual void drawForced();
 
     /**
      * @brief Перевіряє, чи віджет потребує перемальовування.
