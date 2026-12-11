@@ -2,9 +2,9 @@
 
 #include <cstring>
 
-static constexpr uint32_t AUDIO_TASK_STACK_SIZE = 24576;
-static constexpr UBaseType_t AUDIO_TASK_PRIORITY = 10;
-static constexpr uint32_t SPECTRUM_UPDATE_INTERVAL = 25;
+static constexpr uint32_t AUDIO_TASK_STACK_SIZE = 40u * 1024u;
+static constexpr UBaseType_t AUDIO_TASK_PRIORITY = 12u;
+static constexpr uint32_t SPECTRUM_UPDATE_INTERVAL = 25u;
 
 AudioWorker::~AudioWorker()
 {
