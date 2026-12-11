@@ -1,11 +1,9 @@
 #pragma once
 
 #include <stdint.h>
-#include "driver/graphics/DisplayWrapper.h"
 
-#ifndef __linux__
+#include "driver/graphics/DisplayWrapper.h"
 #include "lib/neo_pixel/Adafruit_NeoPixel.h"
-#endif
 
 class SpectrumVisualizer
 {
@@ -82,7 +80,6 @@ public:
    */
   void draw();
 
-#ifndef __linux__
   /**
    * @brief Прив'язує окрему NeoPixel-стрічку до смуги спектра.
    *
@@ -110,7 +107,6 @@ public:
    * @brief Гасить усі прив'язані стрічки, не видаляючи їх налаштування.
    */
   void clearNeoPixels();
-#endif
 
 private:
   pixeler::DisplayWrapper* _display;
@@ -125,8 +121,6 @@ private:
   uint8_t _attack{220}, _release{40}, _sharpness{128};
   bool _transient_mode{false};
   bool _transient_initialized{false};
-#ifndef __linux__
   Adafruit_NeoPixel* _strips[16]{};
   uint32_t _strip_colors[16]{};
-#endif
 };

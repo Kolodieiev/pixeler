@@ -10,10 +10,8 @@ SpectrumVisualizer::SpectrumVisualizer(pixeler::DisplayWrapper* display, uint16_
 
 SpectrumVisualizer::~SpectrumVisualizer()
 {
-#ifndef __linux__
   for (uint8_t i = 0; i < 16; ++i)
     clearNeoPixelBand(i);
-#endif
 }
 
 void SpectrumVisualizer::setEffect(Effect effect)
@@ -139,7 +137,6 @@ void SpectrumVisualizer::draw()
   }
 }
 
-#ifndef __linux__
 bool SpectrumVisualizer::setNeoPixelBand(uint8_t band, int16_t pin, uint16_t count, uint32_t color)
 {
   if (band >= 16 || pin < 0 || !count)
@@ -195,4 +192,3 @@ void SpectrumVisualizer::clearNeoPixels()
     _strips[band]->show();
   }
 }
-#endif
