@@ -11,7 +11,7 @@ SpectrumVisualizer::SpectrumVisualizer(pixeler::DisplayWrapper* display, uint16_
 SpectrumVisualizer::~SpectrumVisualizer()
 {
   for (uint8_t i = 0; i < 16; ++i)
-    clearNeoPixelBand(i);
+    clearNeoPixelOutput(i);
 }
 
 void SpectrumVisualizer::setEffect(Effect effect)
@@ -55,7 +55,7 @@ void SpectrumVisualizer::update(const uint8_t* bands)
   if (elapsed > 250)
     elapsed = 250;
 
-  const float attack = 1.0f - powf(1.0f - _attack / 255.0f, elapsed / 50.0f);
+  const float attack = _attack == 255 && elapsed ? 1.0f : 1.0f - powf(1.0f - _attack / 255.0f, elapsed / 50.0f);
   const float release = 1.0f - powf(1.0f - _release / 255.0f, elapsed / 50.0f);
   float input[16];
   for (uint8_t i = 0; i < 16; ++i)
@@ -139,33 +139,44 @@ void SpectrumVisualizer::draw()
 
 bool SpectrumVisualizer::setNeoPixelBand(uint8_t band, int16_t pin, uint16_t count, uint32_t color)
 {
-  if (band >= 16 || pin < 0 || !count)
+  return setNeoPixelOutput(band, band, pin, count, color);
+}
+
+bool SpectrumVisualizer::setNeoPixelOutput(uint8_t output, uint8_t band, int16_t pin, uint16_t count, uint32_t color)
+{
+  if (output >= 16 || band >= 16 || pin < 0 || !count)
     return false;
 
   for (uint8_t i = 0; i < 16; ++i)
-    if (i != band && _strips[i] && _strips[i]->getPin() == pin)
+    if (i != output && _strips[i] && _strips[i]->getPin() == pin)
       return false;
-  clearNeoPixelBand(band);
+  clearNeoPixelOutput(output);
   Adafruit_NeoPixel* strip = new Adafruit_NeoPixel(count, pin, NEO_GRB + NEO_KHZ800);
   if (strip->numPixels() != count || !strip->begin())
   {
     delete strip;
     return false;
   }
-  _strips[band] = strip;
-  _strip_colors[band] = color;
+  _strips[output] = strip;
+  _strip_colors[output] = color;
+  _strip_bands[output] = band;
   return true;
 }
 
 void SpectrumVisualizer::clearNeoPixelBand(uint8_t band)
 {
-  if (band >= 16 || !_strips[band])
+  clearNeoPixelOutput(band);
+}
+
+void SpectrumVisualizer::clearNeoPixelOutput(uint8_t output)
+{
+  if (output >= 16 || !_strips[output])
     return;
 
-  _strips[band]->clear();
-  _strips[band]->show();
-  delete _strips[band];
-  _strips[band] = nullptr;
+  _strips[output]->clear();
+  _strips[output]->show();
+  delete _strips[output];
+  _strips[output] = nullptr;
 }
 
 void SpectrumVisualizer::drawNeoPixels()
@@ -175,7 +186,7 @@ void SpectrumVisualizer::drawNeoPixels()
     Adafruit_NeoPixel* strip = _strips[band];
     if (!strip)
       continue;
-    const uint16_t lit = _levels[band] * strip->numPixels() / 255.0f;
+    const uint16_t lit = _levels[_strip_bands[band]] * strip->numPixels() / 255.0f;
     for (uint16_t i = 0; i < strip->numPixels(); ++i)
       strip->setPixelColor(i, i < lit ? _strip_colors[band] : 0);
     strip->show();

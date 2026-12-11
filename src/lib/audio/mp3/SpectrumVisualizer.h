@@ -92,11 +92,30 @@ public:
   bool setNeoPixelBand(uint8_t band, int16_t pin, uint16_t count, uint32_t color);
 
   /**
+   * @brief Прив'язує стрічку до смуги спектра у заданому слоті.
+   *
+   * @param output Номер слота від 0 до 15.
+   * @param band Номер смуги від 0 до 15.
+   * @param pin Пін даних стрічки.
+   * @param count Кількість світлодіодів.
+   * @param color Колір RGB888.
+   * @return true Якщо стрічку ініціалізовано; false при помилці або некоректних параметрах.
+   */
+  bool setNeoPixelOutput(uint8_t output, uint8_t band, int16_t pin, uint16_t count, uint32_t color);
+
+  /**
    * @brief Вимикає і звільняє прив'язану стрічку.
    *
    * @param band Номер смуги від 0 до 15.
    */
   void clearNeoPixelBand(uint8_t band);
+
+  /**
+   * @brief Вимикає і звільняє стрічку у заданому слоті.
+   *
+   * @param output Номер слота від 0 до 15.
+   */
+  void clearNeoPixelOutput(uint8_t output);
 
   /**
    * @brief Виводить поточні рівні на налаштовані стрічки.
@@ -123,4 +142,5 @@ private:
   bool _transient_initialized{false};
   Adafruit_NeoPixel* _strips[16]{};
   uint32_t _strip_colors[16]{};
+  uint8_t _strip_bands[16]{};
 };
