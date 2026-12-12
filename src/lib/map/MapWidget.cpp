@@ -16,12 +16,66 @@ static constexpr uint32_t BUILDING_BOUNDS_CACHE_SIZE = 8192;
 static constexpr uint32_t VALUE_INDEX_CAPACITY = 8192;
 static constexpr uint8_t LAYER_CACHE_TILES = 8;
 static constexpr uint8_t LAYER_CACHE_LAYERS = 32;
+static constexpr uint8_t PASS_LANDUSE = 0;
+static constexpr uint8_t PASS_WATER = 1;
+static constexpr uint8_t PASS_WATERWAY = 2;
+static constexpr uint8_t PASS_BOUNDARY = 3;
+static constexpr uint8_t PASS_RAILWAY = 4;
+static constexpr uint8_t PASS_ROAD_MINOR = 5;
+static constexpr uint8_t PASS_ROAD_STREET = 6;
+static constexpr uint8_t PASS_ROAD_SECONDARY = 7;
+static constexpr uint8_t PASS_ROAD_PRIMARY = 8;
+static constexpr uint8_t PASS_BUILDING = 9;
+static constexpr uint8_t PASS_PLACE_LABEL = 10;
+static constexpr uint8_t PASS_ROAD_LABEL = 11;
+static constexpr uint8_t PASS_HOUSE_NUMBER_LABEL = 12;
 static constexpr uint8_t PASS_COUNT = 13;
 static constexpr uint16_t MAX_LABELS = 128;
 static constexpr uint16_t MAX_CACHED_LABELS = 4096;
 static constexpr uint32_t LABEL_CACHE_BYTES = 512u * 1024u;
-static constexpr uint32_t WORLD_PIXELS = 1u << 25;
+static constexpr uint8_t WORLD_ZOOM = 17;
+static constexpr uint8_t WORLD_SHIFT = 25;
+static constexpr uint8_t MAX_ARCHIVE_ZOOM = 14;
+static constexpr uint8_t MIN_HOUSE_NUMBER_ZOOM = 15;
+static constexpr uint8_t LAYER_COUNT = 9;
+static constexpr uint32_t WORLD_PIXELS = 1u << WORLD_SHIFT;
 static constexpr unsigned long YIELD_INTERVAL = 25UL;
+static constexpr uint16_t MAP_BACKGROUND_COLOR = 0xef5d;
+static constexpr uint16_t LANDUSE_COLOR = 0xaed2;
+static constexpr uint16_t WATER_COLOR = 0x9dff;
+static constexpr uint16_t BUILDING_COLOR = 0xce59;
+static constexpr uint16_t WATERWAY_COLOR = 0x65bd;
+static constexpr uint16_t BOUNDARY_COLOR = 0x9c92;
+static constexpr uint16_t RAILWAY_COLOR = 0x632c;
+static constexpr uint16_t PRIMARY_ROAD_COLOR = 0xfd20;
+static constexpr uint16_t SECONDARY_ROAD_COLOR = 0xffb2;
+static constexpr uint16_t MINOR_ROAD_COLOR = 0xbdf7;
+static constexpr uint16_t POSITION_MARKER_COLOR = 0x03ff;
+static constexpr char MAP_MISSING_MESSAGE[] = "Мапа для цих координат відсутня";
+static constexpr char TILE_MISSING_MESSAGE[] = "Тайл для цих координат відсутній";
+static constexpr char NO_MEMORY_MESSAGE[] = "Недостатньо PSRAM";
+static constexpr char NOT_OPEN_MESSAGE[] = "Мапу не відкрито";
+static constexpr char UNSUPPORTED_MESSAGE[] = "Формат мапи не підтримується";
+static constexpr char READ_ERROR_MESSAGE[] = "Помилка читання мапи";
+static constexpr char ATTRIBUTION_TEXT[] = "© OpenStreetMap contributors";
+static constexpr char LAYER_LANDUSE[] = "landuse";
+static constexpr char LAYER_WATER[] = "water";
+static constexpr char LAYER_WATERWAY[] = "waterway";
+static constexpr char LAYER_BOUNDARY[] = "boundary";
+static constexpr char LAYER_RAILWAY[] = "railway";
+static constexpr char LAYER_ROAD[] = "road";
+static constexpr char LAYER_BUILDING[] = "building";
+static constexpr char LAYER_PLACE[] = "place";
+static constexpr char LAYER_HOUSENUMBER[] = "housenumber";
+static constexpr char ATTRIBUTE_NAME[] = "name";
+static constexpr char ATTRIBUTE_NUMBER[] = "number";
+static constexpr char ATTRIBUTE_CLASS[] = "class";
+static constexpr char ROAD_MOTORWAY[] = "motorway";
+static constexpr char ROAD_PRIMARY[] = "primary";
+static constexpr char ROAD_SECONDARY[] = "secondary";
+static constexpr char ROAD_TERTIARY[] = "tertiary";
+static constexpr char ROAD_STREET[] = "street";
+static constexpr char ROAD_MINOR[] = "minor";
 
 enum class RoadClass : uint8_t
 {
@@ -32,22 +86,53 @@ enum class RoadClass : uint8_t
   PRIMARY
 };
 
+/**
+ * @brief Обирає найкоротший горизонтальний зсув на світовій сітці.
+ *
+ * @param delta Початковий зсув у пікселях Z17.
+ * @return Зсув з урахуванням переходу через межу світу.
+ */
+static int32_t wrapWorldDelta(int32_t delta)
+{
+  const int32_t half_world = static_cast<int32_t>(WORLD_PIXELS / 2u);
+  if (delta > half_world)
+    delta -= static_cast<int32_t>(WORLD_PIXELS);
+  else if (delta < -half_world)
+    delta += static_cast<int32_t>(WORLD_PIXELS);
+
+  return delta;
+}
+
 namespace pixeler
 {
   MapWidget::MapWidget(uint16_t widget_id, MapController& controller) : IWidget(widget_id, TYPE_MAP), _controller(&controller)
   {
-    _back_color = 0xef5d;
+    _back_color = MAP_BACKGROUND_COLOR;
   }
 
   MapWidget::~MapWidget()
   {
     clearBuffers();
+    clearTerrainBuffers();
+  }
+
+  void MapWidget::clearTerrainBuffers()
+  {
     free(_terrain);
+    _terrain = nullptr;
     free(_terrain_previous);
+    _terrain_previous = nullptr;
     free(_road_bounds);
+    _road_bounds = nullptr;
     free(_building_bounds);
+    _building_bounds = nullptr;
     free(_cached_labels);
+    _cached_labels = nullptr;
     free(_label_data);
+    _label_data = nullptr;
+    _label_cache_valid = false;
+    _terrain_capacity = 0;
+    _terrain_valid = false;
   }
 
   void MapWidget::clearBuffers()
@@ -67,6 +152,369 @@ namespace pixeler
     free(_intersections);
     _intersections = nullptr;
     _label_count = 0;
+  }
+
+  void* MapWidget::allocateDrawBuffer(size_t size)
+  {
+    void* buffer = ps_malloc(size);
+    if (!buffer && _building_bounds)
+    {
+      free(_building_bounds);
+      _building_bounds = nullptr;
+      buffer = ps_malloc(size);
+    }
+    if (!buffer && _cached_labels)
+    {
+      free(_cached_labels);
+      free(_label_data);
+      _cached_labels = nullptr;
+      _label_data = nullptr;
+      _label_cache_valid = false;
+      buffer = ps_malloc(size);
+    }
+    if (!buffer && _road_bounds)
+    {
+      free(_road_bounds);
+      _road_bounds = nullptr;
+      buffer = ps_malloc(size);
+    }
+    if (!buffer && _controller->getGenerator().clearCache())
+      buffer = ps_malloc(size);
+
+    if (!buffer && _drawing_terrain)
+    {
+      free(_terrain);
+      _terrain = nullptr;
+      free(_terrain_previous);
+      _terrain_previous = nullptr;
+      _terrain_capacity = 0;
+      _drawing_terrain = false;
+      _terrain_valid = false;
+      buffer = ps_malloc(size);
+    }
+    return buffer;
+  }
+
+  bool MapWidget::prepareRequiredBuffers()
+  {
+    _labels = static_cast<LabelRect*>(allocateDrawBuffer(MAX_LABELS * sizeof(LabelRect)));
+    if (!_labels)
+    {
+      _last_result = MapGenerator::Result::NO_MEMORY;
+      log_e("Недостатньо PSRAM для підписів мапи");
+      drawError(_last_result);
+      return false;
+    }
+    _intersections = static_cast<float*>(allocateDrawBuffer(MAX_INTERSECTIONS * sizeof(float)));
+    if (!_intersections)
+    {
+      _last_result = MapGenerator::Result::NO_MEMORY;
+      log_e("Недостатньо PSRAM для малювання полігонів мапи");
+      clearBuffers();
+      drawError(_last_result);
+      return false;
+    }
+    return true;
+  }
+
+  void MapWidget::prepareOptionalBuffers(uint32_t map_revision)
+  {
+    if (_drawing_terrain && _terrain_previous && !_road_bounds)
+    {
+      _road_bounds = static_cast<RoadBoundsCacheEntry*>(ps_malloc(ROAD_BOUNDS_CACHE_SIZE * sizeof(RoadBoundsCacheEntry)));
+      if (_road_bounds)
+      {
+        memset(_road_bounds, 0, ROAD_BOUNDS_CACHE_SIZE * sizeof(RoadBoundsCacheEntry));
+        _road_bounds_map_revision = map_revision;
+      }
+    }
+    if (_road_bounds && _road_bounds_map_revision != map_revision)
+    {
+      memset(_road_bounds, 0, ROAD_BOUNDS_CACHE_SIZE * sizeof(RoadBoundsCacheEntry));
+      _road_bounds_map_revision = map_revision;
+    }
+    _polygon_edges = static_cast<PolygonEdge*>(ps_malloc(MAX_POLYGON_EDGES * sizeof(PolygonEdge)));
+    _road_classes = static_cast<RoadClassCacheEntry*>(ps_malloc(ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry)));
+    if (_road_classes)
+      memset(_road_classes, 0, ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry));
+    _value_index = static_cast<MapVectorTile::Slice*>(ps_malloc(VALUE_INDEX_CAPACITY * sizeof(MapVectorTile::Slice)));
+    _layer_cache = static_cast<TileLayerCache*>(ps_malloc(LAYER_CACHE_TILES * sizeof(TileLayerCache)));
+    if (_layer_cache)
+    {
+      _layer_entries = static_cast<LayerCacheEntry*>(ps_malloc(LAYER_CACHE_TILES * LAYER_CACHE_LAYERS * sizeof(LayerCacheEntry)));
+      if (_layer_entries)
+        memset(_layer_cache, 0, LAYER_CACHE_TILES * sizeof(TileLayerCache));
+      else
+      {
+        free(_layer_cache);
+        _layer_cache = nullptr;
+      }
+    }
+    if (_drawing_terrain && _terrain_previous && !_cached_labels)
+    {
+      _cached_labels = static_cast<CachedLabel*>(ps_malloc(MAX_CACHED_LABELS * sizeof(CachedLabel)));
+      if (_cached_labels)
+        _label_data = static_cast<uint8_t*>(ps_malloc(LABEL_CACHE_BYTES));
+      if (!_label_data)
+      {
+        free(_cached_labels);
+        _cached_labels = nullptr;
+      }
+      _label_cache_valid = false;
+    }
+    if (_drawing_terrain && _terrain_previous && !_building_bounds)
+    {
+      _building_bounds = static_cast<BuildingBoundsCacheEntry*>(ps_malloc(BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry)));
+      if (_building_bounds)
+      {
+        memset(_building_bounds, 0, BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry));
+        _building_bounds_map_revision = map_revision;
+      }
+    }
+    if (_building_bounds && _building_bounds_map_revision != map_revision)
+    {
+      memset(_building_bounds, 0, BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry));
+      _building_bounds_map_revision = map_revision;
+    }
+  }
+
+  MapWidget::TerrainReuse MapWidget::prepareTerrainReuse(uint32_t center_x, uint32_t center_y, uint32_t display_scale,
+                                                        uint32_t map_revision, uint8_t zoom, uint16_t layers)
+  {
+    const int32_t world_dx = wrapWorldDelta(static_cast<int32_t>(_terrain_center_x) - static_cast<int32_t>(center_x));
+    const int32_t world_dy = static_cast<int32_t>(_terrain_center_y) - static_cast<int32_t>(center_y);
+    const int32_t dx = world_dx / static_cast<int32_t>(display_scale);
+    const int32_t dy = world_dy / static_cast<int32_t>(display_scale);
+    const bool reuse = _drawing_terrain && _terrain_previous && _terrain_valid &&
+        _terrain_map_revision == map_revision && _terrain_zoom == zoom &&
+        _terrain_width == _width && _terrain_height == _height &&
+        _terrain_x == getXPos() && _terrain_y == getYPos() &&
+        _terrain_background == _back_color && _terrain_layers == layers &&
+        world_dx % static_cast<int32_t>(display_scale) == 0 &&
+        world_dy % static_cast<int32_t>(display_scale) == 0 &&
+        (!dx || !dy) && abs(dx) < _width && abs(dy) < _height;
+    _terrain_strip = reuse && (dx || dy);
+    _terrain_clip_left = getXPos();
+    _terrain_clip_top = getYPos();
+    _terrain_clip_right = getXPos() + _width - 1;
+    _terrain_clip_bottom = getYPos() + _height - 1;
+    if (reuse)
+    {
+      const int32_t copy_width = _width - abs(dx);
+      const int32_t copy_height = _height - abs(dy);
+      const int32_t source_x = dx < 0 ? -dx : 0;
+      const int32_t source_y = dy < 0 ? -dy : 0;
+      const int32_t dest_x = dx > 0 ? dx : 0;
+      const int32_t dest_y = dy > 0 ? dy : 0;
+      for (int32_t row = 0; row < copy_height; ++row)
+        memcpy(_terrain + (dest_y + row) * _width + dest_x,
+               _terrain_previous + (source_y + row) * _width + source_x,
+               copy_width * sizeof(uint16_t));
+      if (dx > 0)
+        _terrain_clip_right = getXPos() + dx - 1;
+      else if (dx < 0)
+        _terrain_clip_left = getXPos() + _width + dx;
+      else if (dy > 0)
+        _terrain_clip_bottom = getYPos() + dy - 1;
+      else if (dy < 0)
+        _terrain_clip_top = getYPos() + _height + dy;
+    }
+    _terrain_valid = false;
+    return {dx, dy, reuse};
+  }
+
+  MapWidget::LabelCacheState MapWidget::prepareLabelCache(const LabelCacheView& view, uint32_t center_x, uint32_t center_y,
+                                                         uint32_t map_revision, uint8_t zoom, uint16_t layers)
+  {
+    const bool reuse = _cached_labels && _label_cache_valid && _label_cache_map_revision == map_revision &&
+        _label_cache_zoom == zoom && _label_cache_layers == layers &&
+        _label_cache_width == _width && _label_cache_height == _height &&
+        _label_cache_x == getXPos() && _label_cache_y == getYPos() &&
+        _label_min_tile_x <= view.max_x && _label_max_tile_x >= view.min_x &&
+        _label_min_tile_y <= view.max_y && _label_max_tile_y >= view.min_y;
+    const bool update = reuse && (_label_min_tile_x != view.min_x || _label_max_tile_x != view.max_x ||
+                                  _label_min_tile_y != view.min_y || _label_max_tile_y != view.max_y);
+    int32_t dx = wrapWorldDelta(static_cast<int32_t>(_label_cache_center_x) - static_cast<int32_t>(center_x));
+    int32_t dy = static_cast<int32_t>(_label_cache_center_y) - static_cast<int32_t>(center_y);
+    if (!reuse)
+    {
+      _label_cache_valid = false;
+      _cached_label_count = 0;
+      _label_data_size = 0;
+      _label_cache_collecting = _cached_labels && _label_data;
+    }
+    else if (update)
+    {
+      uint16_t count = 0;
+      uint32_t data_size = 0;
+      for (uint16_t i = 0; i < _cached_label_count; ++i)
+      {
+        CachedLabel label = _cached_labels[i];
+        if (label.tile_index_x < view.min_x || label.tile_index_x > view.max_x ||
+            label.tile_index_y < view.min_y || label.tile_index_y > view.max_y)
+          continue;
+
+        memmove(_label_data + data_size, _label_data + label.geometry_offset, label.geometry_size);
+        label.geometry_offset = data_size;
+        data_size += label.geometry_size;
+        memmove(_label_data + data_size, _label_data + label.text_offset, label.text_size);
+        label.text_offset = data_size;
+        data_size += label.text_size;
+        label.tile_x = view.screen_x + (label.tile_index_x - view.origin_x) * view.tile_size;
+        label.tile_y = view.screen_y + (label.tile_index_y - view.origin_y) * view.tile_size;
+        _cached_labels[count++] = label;
+      }
+      _cached_label_count = count;
+      _label_data_size = data_size;
+      _label_cache_center_x = center_x;
+      _label_cache_center_y = center_y;
+      dx = 0;
+      dy = 0;
+      _label_cache_valid = false;
+      _label_cache_collecting = true;
+    }
+    return {dx, dy, reuse, update};
+  }
+
+  void MapWidget::finishLabelCache(uint32_t center_x, uint32_t center_y, uint32_t map_revision, uint8_t zoom, uint16_t layers,
+                                   int32_t min_x, int32_t max_x, int32_t min_y, int32_t max_y)
+  {
+    if (!_label_cache_collecting)
+      return;
+
+    _label_cache_map_revision = map_revision;
+    _label_cache_center_x = center_x;
+    _label_cache_center_y = center_y;
+    _label_cache_zoom = zoom;
+    _label_cache_layers = layers;
+    _label_cache_width = _width;
+    _label_cache_height = _height;
+    _label_cache_x = getXPos();
+    _label_cache_y = getYPos();
+    _label_min_tile_x = min_x;
+    _label_max_tile_x = max_x;
+    _label_min_tile_y = min_y;
+    _label_max_tile_y = max_y;
+    _label_cache_valid = true;
+    _label_cache_collecting = false;
+  }
+
+  void MapWidget::finishTerrain(uint32_t center_x, uint32_t center_y, uint32_t map_revision, uint8_t zoom, uint16_t layers)
+  {
+    if (!_terrain_buffer_enabled || _corner_radius || _is_transparent || !_terrain || !_terrain_previous)
+      return;
+
+    uint16_t* previous = _terrain_previous;
+    _terrain_previous = _terrain;
+    _terrain = previous;
+    _terrain_center_x = center_x;
+    _terrain_center_y = center_y;
+    _terrain_map_revision = map_revision;
+    _terrain_width = _width;
+    _terrain_height = _height;
+    _terrain_x = getXPos();
+    _terrain_y = getYPos();
+    _terrain_layers = layers;
+    _terrain_background = _back_color;
+    _terrain_zoom = zoom;
+    _terrain_valid = true;
+  }
+
+  void MapWidget::drawOverlays(MapController::Coverage coverage)
+  {
+    if (coverage == MapController::Coverage::OUTSIDE_BOUNDS)
+      drawMessage(MAP_MISSING_MESSAGE);
+    else if (coverage == MapController::Coverage::TILE_MISSING)
+      drawMessage(TILE_MISSING_MESSAGE);
+    drawMarker();
+    drawPoints();
+    if (_show_center_crosshair)
+      drawCenterCrosshair();
+    if (_show_attribution)
+      drawAttribution();
+    if (_has_border)
+    {
+      if (_corner_radius)
+        _display.drawRoundRect(getXPos(), getYPos(), _width, _height, _corner_radius, _border_color);
+      else
+        _display.drawRect(getXPos(), getYPos(), _width, _height, _border_color);
+    }
+  }
+
+  MapGenerator::Result MapWidget::acquireTileWithFallback(uint8_t zoom, uint32_t x, uint32_t y, const MapGenerator::Tile*& tile)
+  {
+    MapGenerator& generator = _controller->getGenerator();
+    MapGenerator::Result result = generator.acquireTile(zoom, x, y, tile);
+    if (result == MapGenerator::Result::NO_MEMORY && _value_index)
+    {
+      free(_value_index);
+      _value_index = nullptr;
+      result = generator.acquireTile(zoom, x, y, tile);
+    }
+    if (result == MapGenerator::Result::NO_MEMORY && _layer_cache)
+    {
+      free(_layer_cache);
+      _layer_cache = nullptr;
+      free(_layer_entries);
+      _layer_entries = nullptr;
+      result = generator.acquireTile(zoom, x, y, tile);
+    }
+    if (result == MapGenerator::Result::NO_MEMORY && _road_classes)
+    {
+      free(_road_classes);
+      _road_classes = nullptr;
+      result = generator.acquireTile(zoom, x, y, tile);
+    }
+    if (result == MapGenerator::Result::NO_MEMORY && _polygon_edges)
+    {
+      free(_polygon_edges);
+      _polygon_edges = nullptr;
+      result = generator.acquireTile(zoom, x, y, tile);
+    }
+    if (result == MapGenerator::Result::NO_MEMORY && _building_bounds)
+    {
+      free(_building_bounds);
+      _building_bounds = nullptr;
+      result = generator.acquireTile(zoom, x, y, tile);
+    }
+    if (result == MapGenerator::Result::NO_MEMORY && _road_bounds)
+    {
+      free(_road_bounds);
+      _road_bounds = nullptr;
+      result = generator.acquireTile(zoom, x, y, tile);
+    }
+    return result;
+  }
+
+  bool MapWidget::isPassVisible(uint8_t pass, uint8_t zoom) const
+  {
+    switch (pass)
+    {
+      case PASS_LANDUSE:
+        return _controller->isLayerVisible(MapController::Layer::LANDUSE);
+      case PASS_WATER:
+        return _controller->isLayerVisible(MapController::Layer::WATER);
+      case PASS_WATERWAY:
+        return _controller->isLayerVisible(MapController::Layer::WATERWAY);
+      case PASS_BOUNDARY:
+        return _controller->isLayerVisible(MapController::Layer::BOUNDARY);
+      case PASS_RAILWAY:
+        return _controller->isLayerVisible(MapController::Layer::RAILWAY);
+      case PASS_ROAD_MINOR:
+      case PASS_ROAD_STREET:
+      case PASS_ROAD_SECONDARY:
+      case PASS_ROAD_PRIMARY:
+      case PASS_ROAD_LABEL:
+        return _controller->isLayerVisible(MapController::Layer::ROAD);
+      case PASS_BUILDING:
+        return _controller->isLayerVisible(MapController::Layer::BUILDING);
+      case PASS_PLACE_LABEL:
+        return _controller->isLayerVisible(MapController::Layer::PLACE);
+      case PASS_HOUSE_NUMBER_LABEL:
+        return zoom >= MIN_HOUSE_NUMBER_ZOOM && _controller->isLayerVisible(MapController::Layer::HOUSENUMBER);
+      default:
+        return false;
+    }
   }
 
   void MapWidget::copyTo(IWidget* widget) const
@@ -152,23 +600,8 @@ namespace pixeler
 
     _terrain_buffer_enabled = enabled;
     if (!enabled)
-    {
-      free(_terrain);
-      _terrain = nullptr;
-      free(_terrain_previous);
-      _terrain_previous = nullptr;
-      free(_road_bounds);
-      _road_bounds = nullptr;
-      free(_building_bounds);
-      _building_bounds = nullptr;
-      free(_cached_labels);
-      _cached_labels = nullptr;
-      free(_label_data);
-      _label_data = nullptr;
-      _label_cache_valid = false;
-      _terrain_capacity = 0;
-      _terrain_valid = false;
-    }
+      clearTerrainBuffers();
+
     _is_changed = true;
   }
 
@@ -177,13 +610,13 @@ namespace pixeler
     return _last_result;
   }
 
-  void MapWidget::onDraw()
+  bool MapWidget::prepareFrame(MapController::Coverage& coverage, uint8_t& zoom, uint8_t& source_zoom, uint32_t& map_revision)
   {
     _label_cache_collecting = false;
     const uint32_t revision = _controller->getRevision();
-    const uint32_t map_revision = _controller->getGenerator().getRevision();
+    map_revision = _controller->getGenerator().getRevision();
     if (!_is_changed && _has_drawn && _drawn_revision == revision && _drawn_map_revision == map_revision)
-      return;
+      return false;
 
     _is_changed = false;
     _has_drawn = true;
@@ -192,63 +625,62 @@ namespace pixeler
     if (_visibility == INVISIBLE)
     {
       hide();
-      return;
+      return false;
     }
     _last_result = MapGenerator::Result::OK;
     if (!_width || !_height)
     {
       _last_result = MapGenerator::Result::INVALID_ARGUMENT;
-      return;
+      return false;
     }
     if (static_cast<uint32_t>(_corner_radius) * 2u > _width || static_cast<uint32_t>(_corner_radius) * 2u > _height ||
         getXPos() > INT16_MAX || getYPos() > INT16_MAX || _width > INT16_MAX || _height > INT16_MAX ||
         static_cast<uint32_t>(getXPos()) + _width > INT16_MAX || static_cast<uint32_t>(getYPos()) + _height > INT16_MAX)
     {
       _last_result = MapGenerator::Result::UNSUPPORTED;
-      return;
+      return false;
     }
     clear();
     MapGenerator& generator = _controller->getGenerator();
     MapGenerator::Result coverage_error = MapGenerator::Result::OK;
-    MapController::Coverage coverage = _controller->checkCoverage(coverage_error);
+    coverage = _controller->checkCoverage(coverage_error);
     if (coverage == MapController::Coverage::ERROR && coverage_error == MapGenerator::Result::NO_MEMORY && _terrain)
     {
-      free(_terrain);
-      free(_terrain_previous);
-      free(_road_bounds);
-      free(_building_bounds);
-      free(_cached_labels);
-      free(_label_data);
-      _terrain = nullptr;
-      _terrain_previous = nullptr;
-      _road_bounds = nullptr;
-      _building_bounds = nullptr;
-      _cached_labels = nullptr;
-      _label_data = nullptr;
-      _label_cache_valid = false;
-      _terrain_capacity = 0;
-      _terrain_valid = false;
+      clearTerrainBuffers();
       coverage = _controller->checkCoverage(coverage_error);
     }
     if (coverage == MapController::Coverage::NO_POSITION)
     {
-      drawMessage("Мапа для цих координат відсутня");
-      return;
+      drawMessage(MAP_MISSING_MESSAGE);
+      return false;
     }
     if (coverage == MapController::Coverage::ERROR)
     {
       _last_result = coverage_error;
       drawError(coverage_error);
-      return;
+      return false;
     }
-    const uint8_t zoom = _controller->getZoom();
-    const uint8_t source_zoom = zoom > generator.getMaxZoom() ? generator.getMaxZoom() : zoom;
-    if (source_zoom < generator.getMinZoom() || source_zoom > 14)
+    zoom = _controller->getZoom();
+    source_zoom = zoom > generator.getMaxZoom() ? generator.getMaxZoom() : zoom;
+    if (source_zoom < generator.getMinZoom() || source_zoom > MAX_ARCHIVE_ZOOM)
     {
       _last_result = MapGenerator::Result::INVALID_ARGUMENT;
       drawError(_last_result);
-      return;
+      return false;
     }
+    return true;
+  }
+
+  void MapWidget::onDraw()
+  {
+    MapController::Coverage coverage;
+    uint8_t zoom;
+    uint8_t source_zoom;
+    uint32_t map_revision;
+    if (!prepareFrame(coverage, zoom, source_zoom, map_revision))
+      return;
+
+    MapGenerator& generator = _controller->getGenerator();
     clearBuffers();
     if (!psramInit())
     {
@@ -272,202 +704,25 @@ namespace pixeler
       for (uint32_t i = 0; i < terrain_pixels; ++i)
         _terrain[i] = _back_color;
 
-    _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
-    if (!_labels && _building_bounds)
-    {
-      free(_building_bounds);
-      _building_bounds = nullptr;
-      _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
-    }
-    if (!_labels && _cached_labels)
-    {
-      free(_cached_labels);
-      free(_label_data);
-      _cached_labels = nullptr;
-      _label_data = nullptr;
-      _label_cache_valid = false;
-      _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
-    }
-    if (!_labels && _road_bounds)
-    {
-      free(_road_bounds);
-      _road_bounds = nullptr;
-      _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
-    }
-    if (!_labels && generator.clearCache())
-      _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
-    if (!_labels && _drawing_terrain)
-    {
-      free(_terrain);
-      _terrain = nullptr;
-      free(_terrain_previous);
-      _terrain_previous = nullptr;
-      _terrain_capacity = 0;
-      _drawing_terrain = false;
-      _terrain_valid = false;
-      _labels = static_cast<LabelRect*>(ps_malloc(MAX_LABELS * sizeof(LabelRect)));
-    }
-    if (!_labels)
-    {
-      _last_result = MapGenerator::Result::NO_MEMORY;
-      log_e("Недостатньо PSRAM для підписів мапи");
-      drawError(_last_result);
+    if (!prepareRequiredBuffers())
       return;
-    }
-    _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
-    if (!_intersections && _building_bounds)
-    {
-      free(_building_bounds);
-      _building_bounds = nullptr;
-      _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
-    }
-    if (!_intersections && _cached_labels)
-    {
-      free(_cached_labels);
-      free(_label_data);
-      _cached_labels = nullptr;
-      _label_data = nullptr;
-      _label_cache_valid = false;
-      _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
-    }
-    if (!_intersections && _road_bounds)
-    {
-      free(_road_bounds);
-      _road_bounds = nullptr;
-      _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
-    }
-    if (!_intersections && generator.clearCache())
-      _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
-    if (!_intersections && _drawing_terrain)
-    {
-      free(_terrain);
-      _terrain = nullptr;
-      free(_terrain_previous);
-      _terrain_previous = nullptr;
-      _terrain_capacity = 0;
-      _drawing_terrain = false;
-      _terrain_valid = false;
-      _intersections = static_cast<float*>(ps_malloc(MAX_INTERSECTIONS * sizeof(float)));
-    }
-    if (!_intersections)
-    {
-      _last_result = MapGenerator::Result::NO_MEMORY;
-      log_e("Недостатньо PSRAM для малювання полігонів мапи");
-      clearBuffers();
-      drawError(_last_result);
-      return;
-    }
-    if (_drawing_terrain && _terrain_previous && !_road_bounds)
-    {
-      _road_bounds = static_cast<RoadBoundsCacheEntry*>(ps_malloc(ROAD_BOUNDS_CACHE_SIZE * sizeof(RoadBoundsCacheEntry)));
-      if (_road_bounds)
-      {
-        memset(_road_bounds, 0, ROAD_BOUNDS_CACHE_SIZE * sizeof(RoadBoundsCacheEntry));
-        _road_bounds_map_revision = map_revision;
-      }
-    }
-    if (_road_bounds && _road_bounds_map_revision != map_revision)
-    {
-      memset(_road_bounds, 0, ROAD_BOUNDS_CACHE_SIZE * sizeof(RoadBoundsCacheEntry));
-      _road_bounds_map_revision = map_revision;
-    }
-    _polygon_edges = static_cast<PolygonEdge*>(ps_malloc(MAX_POLYGON_EDGES * sizeof(PolygonEdge)));
-    _road_classes = static_cast<RoadClassCacheEntry*>(ps_malloc(ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry)));
-    if (_road_classes)
-      memset(_road_classes, 0, ROAD_CLASS_CACHE_SIZE * sizeof(RoadClassCacheEntry));
-    _value_index = static_cast<MapVectorTile::Slice*>(ps_malloc(VALUE_INDEX_CAPACITY * sizeof(MapVectorTile::Slice)));
-    _layer_cache = static_cast<TileLayerCache*>(ps_malloc(LAYER_CACHE_TILES * sizeof(TileLayerCache)));
-    if (_layer_cache)
-    {
-      _layer_entries = static_cast<LayerCacheEntry*>(ps_malloc(LAYER_CACHE_TILES * LAYER_CACHE_LAYERS * sizeof(LayerCacheEntry)));
-      if (_layer_entries)
-        memset(_layer_cache, 0, LAYER_CACHE_TILES * sizeof(TileLayerCache));
-      else
-      {
-        free(_layer_cache);
-        _layer_cache = nullptr;
-      }
-    }
-    if (_drawing_terrain && _terrain_previous && !_cached_labels)
-    {
-      _cached_labels = static_cast<CachedLabel*>(ps_malloc(MAX_CACHED_LABELS * sizeof(CachedLabel)));
-      if (_cached_labels)
-        _label_data = static_cast<uint8_t*>(ps_malloc(LABEL_CACHE_BYTES));
-      if (!_label_data)
-      {
-        free(_cached_labels);
-        _cached_labels = nullptr;
-      }
-      _label_cache_valid = false;
-    }
-    if (_drawing_terrain && _terrain_previous && !_building_bounds)
-    {
-      _building_bounds = static_cast<BuildingBoundsCacheEntry*>(ps_malloc(BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry)));
-      if (_building_bounds)
-      {
-        memset(_building_bounds, 0, BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry));
-        _building_bounds_map_revision = map_revision;
-      }
-    }
-    if (_building_bounds && _building_bounds_map_revision != map_revision)
-    {
-      memset(_building_bounds, 0, BUILDING_BOUNDS_CACHE_SIZE * sizeof(BuildingBoundsCacheEntry));
-      _building_bounds_map_revision = map_revision;
-    }
+
+    prepareOptionalBuffers(map_revision);
     const int32_t tile_count = static_cast<int32_t>(1u << source_zoom);
     const float tile_size = TILE_PIXELS * static_cast<float>(1u << (zoom - source_zoom));
-    const uint32_t source_tile_size = 1u << (25 - source_zoom);
-    const uint32_t display_scale = 1u << (17 - zoom);
+    const uint32_t source_tile_size = 1u << (WORLD_SHIFT - source_zoom);
+    const uint32_t display_scale = 1u << (WORLD_ZOOM - zoom);
     const uint32_t center_x = _controller->getCenterX();
     const uint32_t center_y = _controller->getCenterY();
     uint16_t layers = 0;
-    for (uint8_t i = 0; i < 9; ++i)
+    for (uint8_t i = 0; i < LAYER_COUNT; ++i)
       if (_controller->isLayerVisible(static_cast<MapController::Layer>(i)))
         layers |= static_cast<uint16_t>(1u << i);
 
-    int32_t world_dx = static_cast<int32_t>(_terrain_center_x) - static_cast<int32_t>(center_x);
-    if (world_dx > static_cast<int32_t>(WORLD_PIXELS / 2u))
-      world_dx -= static_cast<int32_t>(WORLD_PIXELS);
-    else if (world_dx < -static_cast<int32_t>(WORLD_PIXELS / 2u))
-      world_dx += static_cast<int32_t>(WORLD_PIXELS);
-    const int32_t world_dy = static_cast<int32_t>(_terrain_center_y) - static_cast<int32_t>(center_y);
-    const int32_t dx = world_dx / static_cast<int32_t>(display_scale);
-    const int32_t dy = world_dy / static_cast<int32_t>(display_scale);
-    const bool reuse = _drawing_terrain && _terrain_previous && _terrain_valid &&
-        _terrain_map_revision == map_revision && _terrain_zoom == zoom &&
-        _terrain_width == _width && _terrain_height == _height &&
-        _terrain_x == getXPos() && _terrain_y == getYPos() &&
-        _terrain_background == _back_color && _terrain_layers == layers &&
-        world_dx % static_cast<int32_t>(display_scale) == 0 &&
-        world_dy % static_cast<int32_t>(display_scale) == 0 &&
-        (!dx || !dy) && abs(dx) < _width && abs(dy) < _height;
-    _terrain_strip = reuse && (dx || dy);
-    _terrain_clip_left = getXPos();
-    _terrain_clip_top = getYPos();
-    _terrain_clip_right = getXPos() + _width - 1;
-    _terrain_clip_bottom = getYPos() + _height - 1;
-    if (reuse)
-    {
-      const int32_t copy_width = _width - abs(dx);
-      const int32_t copy_height = _height - abs(dy);
-      const int32_t source_x = dx < 0 ? -dx : 0;
-      const int32_t source_y = dy < 0 ? -dy : 0;
-      const int32_t dest_x = dx > 0 ? dx : 0;
-      const int32_t dest_y = dy > 0 ? dy : 0;
-      for (int32_t row = 0; row < copy_height; ++row)
-        memcpy(_terrain + (dest_y + row) * _width + dest_x,
-               _terrain_previous + (source_y + row) * _width + source_x,
-               copy_width * sizeof(uint16_t));
-      if (dx > 0)
-        _terrain_clip_right = getXPos() + dx - 1;
-      else if (dx < 0)
-        _terrain_clip_left = getXPos() + _width + dx;
-      else if (dy > 0)
-        _terrain_clip_bottom = getYPos() + dy - 1;
-      else if (dy < 0)
-        _terrain_clip_top = getYPos() + _height + dy;
-    }
-    _terrain_valid = false;
+    const TerrainReuse terrain_reuse = prepareTerrainReuse(center_x, center_y, display_scale, map_revision, zoom, layers);
+    const int32_t dx = terrain_reuse.dx;
+    const int32_t dy = terrain_reuse.dy;
+    const bool reuse = terrain_reuse.reuse;
     const int32_t origin_x = static_cast<int32_t>(center_x / source_tile_size);
     const int32_t origin_y = static_cast<int32_t>(center_y / source_tile_size);
     const float origin_screen_x = static_cast<float>(getXPos()) + static_cast<float>(_width) * 0.5f - static_cast<float>(center_x % source_tile_size) / display_scale;
@@ -484,106 +739,28 @@ namespace pixeler
     const int32_t new_max_x = origin_x + max_x;
     const int32_t new_min_y = origin_y + min_y;
     const int32_t new_max_y = origin_y + max_y;
-    bool label_reuse = _cached_labels && _label_cache_valid && _label_cache_map_revision == map_revision &&
-        _label_cache_zoom == zoom && _label_cache_layers == layers &&
-        _label_cache_width == _width && _label_cache_height == _height &&
-        _label_cache_x == getXPos() && _label_cache_y == getYPos() &&
-        old_min_x <= new_max_x && old_max_x >= new_min_x &&
-        old_min_y <= new_max_y && old_max_y >= new_min_y;
-    const bool label_update = label_reuse && (old_min_x != new_min_x || old_max_x != new_max_x || old_min_y != new_min_y || old_max_y != new_max_y);
-    int32_t label_dx = static_cast<int32_t>(_label_cache_center_x) - static_cast<int32_t>(center_x);
-    if (label_dx > static_cast<int32_t>(WORLD_PIXELS / 2u))
-      label_dx -= static_cast<int32_t>(WORLD_PIXELS);
-    else if (label_dx < -static_cast<int32_t>(WORLD_PIXELS / 2u))
-      label_dx += static_cast<int32_t>(WORLD_PIXELS);
-    int32_t label_dy = static_cast<int32_t>(_label_cache_center_y) - static_cast<int32_t>(center_y);
-    if (!label_reuse)
-    {
-      _label_cache_valid = false;
-      _cached_label_count = 0;
-      _label_data_size = 0;
-      _label_cache_collecting = _cached_labels && _label_data;
-    }
-    else if (label_update)
-    {
-      uint16_t count = 0;
-      uint32_t data_size = 0;
-      for (uint16_t i = 0; i < _cached_label_count; ++i)
-      {
-        CachedLabel label = _cached_labels[i];
-        if (label.tile_index_x < new_min_x || label.tile_index_x > new_max_x ||
-            label.tile_index_y < new_min_y || label.tile_index_y > new_max_y)
-          continue;
-
-        memmove(_label_data + data_size, _label_data + label.geometry_offset, label.geometry_size);
-        label.geometry_offset = data_size;
-        data_size += label.geometry_size;
-        memmove(_label_data + data_size, _label_data + label.text_offset, label.text_size);
-        label.text_offset = data_size;
-        data_size += label.text_size;
-        label.tile_x = origin_screen_x + (label.tile_index_x - origin_x) * tile_size;
-        label.tile_y = origin_screen_y + (label.tile_index_y - origin_y) * tile_size;
-        _cached_labels[count++] = label;
-      }
-      _cached_label_count = count;
-      _label_data_size = data_size;
-      _label_cache_center_x = center_x;
-      _label_cache_center_y = center_y;
-      label_dx = 0;
-      label_dy = 0;
-      _label_cache_valid = false;
-      _label_cache_collecting = true;
-    }
+    const LabelCacheView label_view = {new_min_x, new_max_x, new_min_y, new_max_y, origin_x, origin_y,
+                                       origin_screen_x, origin_screen_y, tile_size};
+    const LabelCacheState label_state = prepareLabelCache(label_view, center_x, center_y, map_revision, zoom, layers);
+    bool label_reuse = label_state.reuse;
+    const bool label_update = label_state.update;
+    const int32_t label_dx = label_state.dx;
+    const int32_t label_dy = label_state.dy;
 
     unsigned long last_yield = millis();
-    for (uint8_t pass = 0; pass < PASS_COUNT; ++pass)
+    for (uint8_t pass = PASS_LANDUSE; pass < PASS_COUNT; ++pass)
     {
-      if (pass == 10 && _drawing_terrain)
+      if (pass == PASS_PLACE_LABEL && _drawing_terrain)
       {
         _display.drawBitmap(getXPos(), getYPos(), _terrain, _width, _height);
         _drawing_terrain = false;
       }
-      if (pass < 10 && reuse && !dx && !dy)
+      if (pass < PASS_PLACE_LABEL && reuse && !dx && !dy)
         continue;
-      bool enabled = false;
-      switch (pass)
-      {
-        case 0:
-          enabled = _controller->isLayerVisible(MapController::Layer::LANDUSE);
-          break;
-        case 1:
-          enabled = _controller->isLayerVisible(MapController::Layer::WATER);
-          break;
-        case 2:
-          enabled = _controller->isLayerVisible(MapController::Layer::WATERWAY);
-          break;
-        case 3:
-          enabled = _controller->isLayerVisible(MapController::Layer::BOUNDARY);
-          break;
-        case 4:
-          enabled = _controller->isLayerVisible(MapController::Layer::RAILWAY);
-          break;
-        case 5:
-        case 6:
-        case 7:
-        case 8:
-        case 11:
-          enabled = _controller->isLayerVisible(MapController::Layer::ROAD);
-          break;
-        case 9:
-          enabled = _controller->isLayerVisible(MapController::Layer::BUILDING);
-          break;
-        case 10:
-          enabled = _controller->isLayerVisible(MapController::Layer::PLACE);
-          break;
-        case 12:
-          enabled = zoom >= 15 && _controller->isLayerVisible(MapController::Layer::HOUSENUMBER);
-          break;
-      }
-      if (!enabled)
+      if (!isPassVisible(pass, zoom))
         continue;
 
-      if (pass >= 10 && label_reuse)
+      if (pass >= PASS_PLACE_LABEL && label_reuse)
       {
         for (uint16_t i = 0; i < _cached_label_count; ++i)
         {
@@ -619,14 +796,14 @@ namespace pixeler
           continue;
         for (int32_t ix = min_x; ix <= max_x; ++ix)
         {
-          if (pass >= 10 && label_reuse && label_update &&
+          if (pass >= PASS_PLACE_LABEL && label_reuse && label_update &&
               origin_x + ix >= old_min_x && origin_x + ix <= old_max_x &&
               y >= old_min_y && y <= old_max_y)
             continue;
 
           const float screen_x = origin_screen_x + ix * tile_size;
           const float screen_y = origin_screen_y + iy * tile_size;
-          if (pass < 10 && reuse &&
+          if (pass < PASS_PLACE_LABEL && reuse &&
               (screen_x > _terrain_clip_right + 1 || screen_x + tile_size < _terrain_clip_left - 1 ||
                screen_y > _terrain_clip_bottom + 1 || screen_y + tile_size < _terrain_clip_top - 1))
             continue;
@@ -640,48 +817,10 @@ namespace pixeler
           if (x < 0)
             x += tile_count;
           const MapGenerator::Tile* tile = nullptr;
-          MapGenerator::Result result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
-          if (result == MapGenerator::Result::NO_MEMORY && _value_index)
-          {
-            free(_value_index);
-            _value_index = nullptr;
-            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
-          }
-          if (result == MapGenerator::Result::NO_MEMORY && _layer_cache)
-          {
-            free(_layer_cache);
-            _layer_cache = nullptr;
-            free(_layer_entries);
-            _layer_entries = nullptr;
-            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
-          }
-          if (result == MapGenerator::Result::NO_MEMORY && _road_classes)
-          {
-            free(_road_classes);
-            _road_classes = nullptr;
-            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
-          }
-          if (result == MapGenerator::Result::NO_MEMORY && _polygon_edges)
-          {
-            free(_polygon_edges);
-            _polygon_edges = nullptr;
-            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
-          }
-          if (result == MapGenerator::Result::NO_MEMORY && _building_bounds)
-          {
-            free(_building_bounds);
-            _building_bounds = nullptr;
-            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
-          }
-          if (result == MapGenerator::Result::NO_MEMORY && _road_bounds)
-          {
-            free(_road_bounds);
-            _road_bounds = nullptr;
-            result = generator.acquireTile(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
-          }
+          MapGenerator::Result result = acquireTileWithFallback(source_zoom, static_cast<uint32_t>(x), static_cast<uint32_t>(y), tile);
           if (result == MapGenerator::Result::NO_MEMORY && _cached_labels)
           {
-            const bool restart = pass >= 10 && label_reuse;
+            const bool restart = pass >= PASS_PLACE_LABEL && label_reuse;
             free(_cached_labels);
             free(_label_data);
             _cached_labels = nullptr;
@@ -744,75 +883,28 @@ namespace pixeler
         }
       }
     }
-    if (_label_cache_collecting)
-    {
-      _label_cache_map_revision = map_revision;
-      _label_cache_center_x = center_x;
-      _label_cache_center_y = center_y;
-      _label_cache_zoom = zoom;
-      _label_cache_layers = layers;
-      _label_cache_width = _width;
-      _label_cache_height = _height;
-      _label_cache_x = getXPos();
-      _label_cache_y = getYPos();
-      _label_min_tile_x = origin_x + min_x;
-      _label_max_tile_x = origin_x + max_x;
-      _label_min_tile_y = origin_y + min_y;
-      _label_max_tile_y = origin_y + max_y;
-      _label_cache_valid = true;
-      _label_cache_collecting = false;
-    }
-    if (_terrain_buffer_enabled && !_corner_radius && !_is_transparent && _terrain && _terrain_previous)
-    {
-      uint16_t* previous = _terrain_previous;
-      _terrain_previous = _terrain;
-      _terrain = previous;
-      _terrain_center_x = center_x;
-      _terrain_center_y = center_y;
-      _terrain_map_revision = map_revision;
-      _terrain_width = _width;
-      _terrain_height = _height;
-      _terrain_x = getXPos();
-      _terrain_y = getYPos();
-      _terrain_layers = layers;
-      _terrain_background = _back_color;
-      _terrain_zoom = zoom;
-      _terrain_valid = true;
-    }
-    if (coverage == MapController::Coverage::OUTSIDE_BOUNDS)
-      drawMessage("Мапа для цих координат відсутня");
-    else if (coverage == MapController::Coverage::TILE_MISSING)
-      drawMessage("Тайл для цих координат відсутній");
-    drawMarker();
-    drawPoints();
-    if (_show_center_crosshair)
-      drawCenterCrosshair();
-    if (_show_attribution)
-      drawAttribution();
-    if (_has_border)
-    {
-      if (_corner_radius)
-        _display.drawRoundRect(getXPos(), getYPos(), _width, _height, _corner_radius, _border_color);
-      else
-        _display.drawRect(getXPos(), getYPos(), _width, _height, _border_color);
-    }
+    finishLabelCache(center_x, center_y, map_revision, zoom, layers, new_min_x, new_max_x, new_min_y, new_max_y);
+    finishTerrain(center_x, center_y, map_revision, zoom, layers);
+    drawOverlays(coverage);
     clearBuffers();
+  }
+
+  void MapWidget::worldToScreen(uint32_t world_x, uint32_t world_y, float& x, float& y) const
+  {
+    const int32_t dx = wrapWorldDelta(static_cast<int32_t>(world_x) - static_cast<int32_t>(_controller->getCenterX()));
+    const int32_t dy = static_cast<int32_t>(world_y) - static_cast<int32_t>(_controller->getCenterY());
+    const float scale = static_cast<float>(1u << (WORLD_ZOOM - _controller->getZoom()));
+    x = getXPos() + static_cast<float>(_width) * 0.5f + static_cast<float>(dx) / scale;
+    y = getYPos() + static_cast<float>(_height) * 0.5f + static_cast<float>(dy) / scale;
   }
 
   bool MapWidget::pointToScreen(const Point& point, int32_t& x, int32_t& y) const
   {
     if (point.x >= WORLD_PIXELS || point.y >= WORLD_PIXELS)
       return false;
-    int32_t dx = static_cast<int32_t>(point.x) - static_cast<int32_t>(_controller->getCenterX());
-    const int32_t dy = static_cast<int32_t>(point.y) - static_cast<int32_t>(_controller->getCenterY());
-    const int32_t half_world = static_cast<int32_t>(WORLD_PIXELS / 2u);
-    if (dx > half_world)
-      dx -= static_cast<int32_t>(WORLD_PIXELS);
-    else if (dx < -half_world)
-      dx += static_cast<int32_t>(WORLD_PIXELS);
-    const float scale = static_cast<float>(1u << (17 - _controller->getZoom()));
-    const float px = getXPos() + static_cast<float>(_width) * 0.5f + static_cast<float>(dx) / scale;
-    const float py = getYPos() + static_cast<float>(_height) * 0.5f + static_cast<float>(dy) / scale;
+
+    float px = 0.0f, py = 0.0f;
+    worldToScreen(point.x, point.y, px, py);
     if (px < getXPos() || px >= getXPos() + _width || py < getYPos() || py >= getYPos() + _height)
       return false;
     x = static_cast<int32_t>(floorf(px));
@@ -945,16 +1037,8 @@ namespace pixeler
   {
     if (!_controller->hasPosition())
       return;
-    int32_t dx = static_cast<int32_t>(_controller->getPositionX()) - static_cast<int32_t>(_controller->getCenterX());
-    const int32_t dy = static_cast<int32_t>(_controller->getPositionY()) - static_cast<int32_t>(_controller->getCenterY());
-    const int32_t half_world = static_cast<int32_t>(WORLD_PIXELS / 2u);
-    if (dx > half_world)
-      dx -= static_cast<int32_t>(WORLD_PIXELS);
-    else if (dx < -half_world)
-      dx += static_cast<int32_t>(WORLD_PIXELS);
-    const float scale = static_cast<float>(1u << (17 - _controller->getZoom()));
-    const float px = getXPos() + static_cast<float>(_width) * 0.5f + static_cast<float>(dx) / scale;
-    const float py = getYPos() + static_cast<float>(_height) * 0.5f + static_cast<float>(dy) / scale;
+    float px = 0.0f, py = 0.0f;
+    worldToScreen(_controller->getPositionX(), _controller->getPositionY(), px, py);
     const int32_t left = getXPos();
     const int32_t top = getYPos();
     const int32_t right = left + _width - 1;
@@ -976,7 +1060,7 @@ namespace pixeler
       const int32_t x0 = cx - span < row_left ? row_left : cx - span;
       const int32_t x1 = cx + span > row_right ? row_right : cx + span;
       if (x0 <= x1)
-        _display.fillRect(x0, y, x1 - x0 + 1, 1, 0xffff);
+        _display.fillRect(x0, y, x1 - x0 + 1, 1, COLOR_WHITE);
       const int32_t inner = radius - 1;
       if (inner > 0 && row >= -inner && row <= inner)
       {
@@ -984,7 +1068,7 @@ namespace pixeler
         const int32_t inner_x0 = cx - inner_span < row_left ? row_left : cx - inner_span;
         const int32_t inner_x1 = cx + inner_span > row_right ? row_right : cx + inner_span;
         if (inner_x0 <= inner_x1)
-          _display.fillRect(inner_x0, y, inner_x1 - inner_x0 + 1, 1, 0x03ff);
+          _display.fillRect(inner_x0, y, inner_x1 - inner_x0 + 1, 1, POSITION_MARKER_COLOR);
       }
     }
   }
@@ -1008,13 +1092,13 @@ namespace pixeler
   void MapWidget::drawError(MapGenerator::Result result)
   {
     if (result == MapGenerator::Result::NO_MEMORY)
-      drawMessage("Недостатньо PSRAM");
+      drawMessage(NO_MEMORY_MESSAGE);
     else if (result == MapGenerator::Result::NOT_OPEN)
-      drawMessage("Мапу не відкрито");
+      drawMessage(NOT_OPEN_MESSAGE);
     else if (result == MapGenerator::Result::UNSUPPORTED || result == MapGenerator::Result::TOO_LARGE)
-      drawMessage("Формат мапи не підтримується");
+      drawMessage(UNSUPPORTED_MESSAGE);
     else
-      drawMessage("Помилка читання мапи");
+      drawMessage(READ_ERROR_MESSAGE);
   }
 
   void MapWidget::drawAttribution()
@@ -1023,7 +1107,7 @@ namespace pixeler
     if (_width <= inset * 2u)
       return;
     const uint16_t text_area_width = _width - inset * 2u;
-    const char* text = "© OpenStreetMap contributors";
+    const char* text = ATTRIBUTION_TEXT;
     _display.setFont(_font);
     _display.setTextSize(_text_size);
     _display.setTextColor(COLOR_BLACK);
@@ -1159,6 +1243,22 @@ namespace pixeler
       pixels[i] = color;
   }
 
+  void MapWidget::fillPolygonRow(int32_t row, int32_t left, int32_t right, uint32_t count, uint16_t color)
+  {
+    for (uint32_t i = 0; i + 1 < count; i += 2)
+    {
+      const float clipped_left = fmaxf(static_cast<float>(left), _intersections[i] - 0.5f);
+      const float clipped_right = fminf(static_cast<float>(right + 1), _intersections[i + 1] - 0.5f);
+      if (clipped_right <= clipped_left)
+        continue;
+
+      const int32_t x0 = static_cast<int32_t>(ceilf(clipped_left));
+      const int32_t x1 = static_cast<int32_t>(ceilf(clipped_right));
+      if (x1 > x0)
+        fillTerrainSpan(x0, row, x1 - x0, color);
+    }
+  }
+
   void MapWidget::renderTile(const MapGenerator::Tile& tile, uint8_t pass, float tile_x, float tile_y, float tile_size)
   {
     MapVectorTile vector_tile({tile.data, tile.size});
@@ -1232,43 +1332,43 @@ namespace pixeler
       bool selected = false;
       switch (pass)
       {
-        case 0:
-          selected = MapVectorTile::equals(layer.name, "landuse");
+        case PASS_LANDUSE:
+          selected = MapVectorTile::equals(layer.name, LAYER_LANDUSE);
           break;
-        case 1:
-          selected = MapVectorTile::equals(layer.name, "water");
+        case PASS_WATER:
+          selected = MapVectorTile::equals(layer.name, LAYER_WATER);
           break;
-        case 2:
-          selected = MapVectorTile::equals(layer.name, "waterway");
+        case PASS_WATERWAY:
+          selected = MapVectorTile::equals(layer.name, LAYER_WATERWAY);
           break;
-        case 3:
-          selected = MapVectorTile::equals(layer.name, "boundary");
+        case PASS_BOUNDARY:
+          selected = MapVectorTile::equals(layer.name, LAYER_BOUNDARY);
           break;
-        case 4:
-          selected = MapVectorTile::equals(layer.name, "railway");
+        case PASS_RAILWAY:
+          selected = MapVectorTile::equals(layer.name, LAYER_RAILWAY);
           break;
-        case 5:
-        case 6:
-        case 7:
-        case 8:
-          selected = MapVectorTile::equals(layer.name, "road");
+        case PASS_ROAD_MINOR:
+        case PASS_ROAD_STREET:
+        case PASS_ROAD_SECONDARY:
+        case PASS_ROAD_PRIMARY:
+          selected = MapVectorTile::equals(layer.name, LAYER_ROAD);
           break;
-        case 9:
-          selected = MapVectorTile::equals(layer.name, "building");
+        case PASS_BUILDING:
+          selected = MapVectorTile::equals(layer.name, LAYER_BUILDING);
           break;
-        case 10:
-          selected = MapVectorTile::equals(layer.name, "place");
+        case PASS_PLACE_LABEL:
+          selected = MapVectorTile::equals(layer.name, LAYER_PLACE);
           break;
-        case 11:
-          selected = MapVectorTile::equals(layer.name, "road");
+        case PASS_ROAD_LABEL:
+          selected = MapVectorTile::equals(layer.name, LAYER_ROAD);
           break;
-        case 12:
-          selected = MapVectorTile::equals(layer.name, "building") || MapVectorTile::equals(layer.name, "housenumber");
+        case PASS_HOUSE_NUMBER_LABEL:
+          selected = MapVectorTile::equals(layer.name, LAYER_BUILDING) || MapVectorTile::equals(layer.name, LAYER_HOUSENUMBER);
           break;
       }
       if (!selected)
         continue;
-      if (_value_index && ((pass >= 5 && pass <= 8) || pass >= 10))
+      if (_value_index && ((pass >= PASS_ROAD_MINOR && pass <= PASS_ROAD_PRIMARY) || pass >= PASS_PLACE_LABEL))
         MapVectorTile::indexValues(layer, _value_index, VALUE_INDEX_CAPACITY);
       size_t feature_pos = 0;
       MapVectorTile::Feature feature;
@@ -1290,16 +1390,16 @@ namespace pixeler
 
   void MapWidget::renderFeature(const MapGenerator::Tile& tile, const MapVectorTile::Layer& layer, const MapVectorTile::Feature& feature, uint8_t pass, float tile_x, float tile_y, float tile_size)
   {
-    if (pass >= 10)
+    if (pass >= PASS_PLACE_LABEL)
     {
-      if (pass < 12 || _controller->getZoom() >= 15)
-        renderLabel(layer, feature, tile_x, tile_y, tile_size, pass < 12 ? "name" : "number");
+      if (pass < PASS_HOUSE_NUMBER_LABEL || _controller->getZoom() >= MIN_HOUSE_NUMBER_ZOOM)
+        renderLabel(layer, feature, tile_x, tile_y, tile_size, pass < PASS_HOUSE_NUMBER_LABEL ? ATTRIBUTE_NAME : ATTRIBUTE_NUMBER);
       return;
     }
-    if ((pass == 0 || pass == 1 || pass == 9) && feature.type == 3)
+    if ((pass == PASS_LANDUSE || pass == PASS_WATER || pass == PASS_BUILDING) && feature.type == 3)
     {
       BuildingBoundsCacheEntry* bounds = nullptr;
-      if (pass == 9 && _building_bounds)
+      if (pass == PASS_BUILDING && _building_bounds)
       {
         const uint32_t geometry_offset = static_cast<uint32_t>(feature.geometry.data - tile.data);
         const uint32_t index = (geometry_offset * 2654435761u ^ tile.x * 2246822519u ^
@@ -1332,19 +1432,19 @@ namespace pixeler
           bounds->zoom = tile.zoom;
         }
       }
-      const uint16_t color = pass == 0 ? 0xaed2 : pass == 1 ? 0x9dff :
-                                                              0xce59;
+      const uint16_t color = pass == PASS_LANDUSE ? LANDUSE_COLOR : pass == PASS_WATER ? WATER_COLOR :
+                                                                                         BUILDING_COLOR;
       renderPolygon(layer, feature, tile_x, tile_y, tile_size, color, bounds);
     }
     else if (feature.type == 2)
     {
       RoadBoundsCacheEntry* bounds = nullptr;
       bool bounds_hit = false;
-      uint16_t color = pass == 2 ? 0x65bd : pass == 3 ? 0x9c92 :
-          pass == 4                                   ? 0x632c :
-                                                        0xffff;
+      uint16_t color = pass == PASS_WATERWAY ? WATERWAY_COLOR : pass == PASS_BOUNDARY ? BOUNDARY_COLOR :
+          pass == PASS_RAILWAY                                                        ? RAILWAY_COLOR :
+                                                                                        COLOR_WHITE;
       uint8_t thickness = 1;
-      if (pass >= 5 && pass <= 8)
+      if (pass >= PASS_ROAD_MINOR && pass <= PASS_ROAD_PRIMARY)
       {
         const uint32_t geometry_offset = static_cast<uint32_t>(feature.geometry.data - tile.data);
         if (_road_bounds)
@@ -1378,7 +1478,7 @@ namespace pixeler
         else
         {
           MapVectorTile::Slice class_name;
-          const MapVectorTile::Status status = MapVectorTile::getString(layer, feature, "class", class_name);
+          const MapVectorTile::Status status = MapVectorTile::getString(layer, feature, ATTRIBUTE_CLASS, class_name);
           if (status == MapVectorTile::Status::INVALID)
           {
             _last_result = MapGenerator::Result::INVALID_ARCHIVE;
@@ -1386,42 +1486,42 @@ namespace pixeler
           }
           if (status == MapVectorTile::Status::OK)
           {
-            if (MapVectorTile::equals(class_name, "motorway") || MapVectorTile::equals(class_name, "primary"))
+            if (MapVectorTile::equals(class_name, ROAD_MOTORWAY) || MapVectorTile::equals(class_name, ROAD_PRIMARY))
               road_class = RoadClass::PRIMARY;
-            else if (MapVectorTile::equals(class_name, "secondary") || MapVectorTile::equals(class_name, "tertiary"))
+            else if (MapVectorTile::equals(class_name, ROAD_SECONDARY) || MapVectorTile::equals(class_name, ROAD_TERTIARY))
               road_class = RoadClass::SECONDARY;
-            else if (MapVectorTile::equals(class_name, "street"))
+            else if (MapVectorTile::equals(class_name, ROAD_STREET))
               road_class = RoadClass::STREET;
-            else if (MapVectorTile::equals(class_name, "minor"))
+            else if (MapVectorTile::equals(class_name, ROAD_MINOR))
               road_class = RoadClass::MINOR;
           }
           if (cache_entry)
             *cache_entry = {geometry_offset, static_cast<uint16_t>(tile.x), static_cast<uint16_t>(tile.y), static_cast<uint8_t>(road_class), true};
         }
-        uint8_t road_pass = 5;
+        uint8_t road_pass = PASS_ROAD_MINOR;
         if (road_class == RoadClass::PRIMARY)
         {
-          road_pass = 8;
-          color = 0xfd20;
+          road_pass = PASS_ROAD_PRIMARY;
+          color = PRIMARY_ROAD_COLOR;
           thickness = _controller->getZoom() >= 12 ? 3 : _controller->getZoom() >= 8 ? 2 :
                                                                                        1;
         }
         else if (road_class == RoadClass::SECONDARY)
         {
-          road_pass = 7;
-          color = 0xffb2;
+          road_pass = PASS_ROAD_SECONDARY;
+          color = SECONDARY_ROAD_COLOR;
           thickness = _controller->getZoom() >= 13 ? 3 : _controller->getZoom() >= 10 ? 2 :
                                                                                         1;
         }
         else if (road_class == RoadClass::STREET)
         {
-          road_pass = 6;
+          road_pass = PASS_ROAD_STREET;
           thickness = _controller->getZoom() >= 16 ? 3 : _controller->getZoom() >= 14 ? 2 :
                                                                                         1;
         }
         else if (road_class == RoadClass::MINOR)
         {
-          color = 0xbdf7;
+          color = MINOR_ROAD_COLOR;
           thickness = _controller->getZoom() >= 17 ? 2 : 1;
         }
         if (pass != road_pass)
@@ -1670,17 +1770,7 @@ namespace pixeler
         }
         if (_last_result != MapGenerator::Result::OK)
           break;
-        for (uint32_t i = 0; i + 1 < count; i += 2)
-        {
-          const float clipped_left = fmaxf(static_cast<float>(row_left), intersections[i] - 0.5f);
-          const float clipped_right = fminf(static_cast<float>(row_right + 1), intersections[i + 1] - 0.5f);
-          if (clipped_right <= clipped_left)
-            continue;
-          const int32_t x0 = static_cast<int32_t>(ceilf(clipped_left));
-          const int32_t x1 = static_cast<int32_t>(ceilf(clipped_right));
-          if (x1 > x0)
-            fillTerrainSpan(x0, row, x1 - x0, color);
-        }
+        fillPolygonRow(row, row_left, row_right, count, color);
         if (millis() - last_yield >= YIELD_INTERVAL)
         {
           delay(1);
@@ -1744,17 +1834,7 @@ namespace pixeler
         _last_result = MapGenerator::Result::INVALID_ARCHIVE;
       if (_last_result != MapGenerator::Result::OK)
         break;
-      for (uint32_t i = 0; i + 1 < count; i += 2)
-      {
-        const float clipped_left = fmaxf(static_cast<float>(row_left), intersections[i] - 0.5f);
-        const float clipped_right = fminf(static_cast<float>(row_right + 1), intersections[i + 1] - 0.5f);
-        if (clipped_right <= clipped_left)
-          continue;
-        const int32_t x0 = static_cast<int32_t>(ceilf(clipped_left));
-        const int32_t x1 = static_cast<int32_t>(ceilf(clipped_right));
-        if (x1 > x0)
-          fillTerrainSpan(x0, row, x1 - x0, color);
-      }
+      fillPolygonRow(row, row_left, row_right, count, color);
       if (millis() - last_yield >= YIELD_INTERVAL)
       {
         delay(1);
@@ -1774,7 +1854,7 @@ namespace pixeler
     }
     if (value_status != MapVectorTile::Status::OK || !value.size)
       return;
-    const bool place = MapVectorTile::equals(layer.name, "place");
+    const bool place = MapVectorTile::equals(layer.name, LAYER_PLACE);
     if (_label_cache_collecting)
     {
       size_t text_size = value.size < 127 ? value.size : 127;

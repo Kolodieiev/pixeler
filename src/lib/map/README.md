@@ -9,7 +9,7 @@
 ```cpp
 #include "lib/map/MapGenerator.h"
 #include "lib/map/MapController.h"
-#include "widget/map/MapWidget.h"
+#include "lib/map/MapWidget.h"
 
 class MapView
 {

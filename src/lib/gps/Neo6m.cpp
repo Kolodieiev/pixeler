@@ -4,7 +4,38 @@
 
 static constexpr uint16_t MAX_BYTES_PER_POLL = 256;
 static constexpr size_t UART_RX_BUFFER_SIZE = 1024;
+static constexpr uint8_t MAX_NMEA_FIELDS = 16;
+static constexpr size_t NMEA_SENTENCE_ID_LENGTH = 5;
 static constexpr uint8_t DAYS_IN_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+static constexpr char SENTENCE_GSV[] = "GSV";
+static constexpr char SENTENCE_RMC[] = "RMC";
+static constexpr char SENTENCE_GGA[] = "GGA";
+static constexpr char RMC_STATUS_ACTIVE[] = "A";
+static constexpr char RMC_MODE_NO_FIX[] = "N";
+
+/**
+ * @brief Зчитує кількість супутників із поля NMEA.
+ *
+ * @param text Поле з десятковим числом.
+ * @param[out] result Отримана кількість.
+ * @return true Якщо поле містить допустиме число; false інакше.
+ */
+static bool parseSatelliteCount(const char* text, uint8_t& result)
+{
+  if (!*text)
+    return false;
+
+  uint32_t count = 0;
+  for (const char* digit = text; *digit; ++digit)
+  {
+    if (*digit < '0' || *digit > '9' || count > 9)
+      return false;
+
+    count = count * 10u + static_cast<uint32_t>(*digit - '0');
+  }
+  result = static_cast<uint8_t>(count);
+  return true;
+}
 
 namespace pixeler
 {
@@ -89,6 +120,15 @@ namespace pixeler
     return _fix;
   }
 
+  void Neo6m::invalidatePosition(bool invalidate_date)
+  {
+    _fix.valid = false;
+    if (invalidate_date)
+      _fix.date_time.valid = false;
+
+    _fix.updated_at = millis();
+  }
+
   bool Neo6m::parseCoordinate(const char* text, const char* hemisphere, bool latitude, float& result) const
   {
     const uint8_t degree_digits = latitude ? 2 : 3;
@@ -168,11 +208,11 @@ namespace pixeler
     return true;
   }
 
-  void Neo6m::parseSentence()
+  bool Neo6m::validateChecksum()
   {
     char* star = strchr(_sentence, '*');
     if (!star || star[1] == '\0' || star[2] == '\0' || star[3] != '\0')
-      return;
+      return false;
     uint8_t checksum = 0;
     for (const char* p = _sentence; p < star; ++p)
       checksum ^= static_cast<uint8_t>(*p);
@@ -188,16 +228,25 @@ namespace pixeler
       else if (digit >= 'a' && digit <= 'f')
         value = static_cast<uint8_t>(digit - 'a' + 10);
       else
-        return;
+        return false;
       expected = static_cast<uint8_t>((expected << 4) | value);
     }
     if (checksum != expected)
-      return;
+      return false;
+
     *star = '\0';
-    char* fields[16];
+    return true;
+  }
+
+  void Neo6m::parseSentence()
+  {
+    if (!validateChecksum())
+      return;
+
+    char* fields[MAX_NMEA_FIELDS];
     uint8_t field_count = 1;
     fields[0] = _sentence;
-    for (char* p = _sentence; *p && field_count < 16; ++p)
+    for (char* p = _sentence; *p && field_count < MAX_NMEA_FIELDS; ++p)
     {
       if (*p == ',')
       {
@@ -205,39 +254,47 @@ namespace pixeler
         fields[field_count++] = p + 1;
       }
     }
-    if (strlen(fields[0]) != 5)
+    parseFields(fields, field_count);
+  }
+
+  void Neo6m::parseFields(const char* const* fields, uint8_t field_count)
+  {
+    if (strlen(fields[0]) != NMEA_SENTENCE_ID_LENGTH)
       return;
     _fix.activity_updated_at = millis();
     _fix.activity_valid = true;
-    if (strcmp(fields[0] + 2, "GSV") == 0)
+    if (strcmp(fields[0] + 2, SENTENCE_GSV) == 0)
     {
-      if (field_count < 4 || !fields[3][0])
-        return;
-      uint32_t count = 0;
-      for (const char* digit = fields[3]; *digit; ++digit)
-      {
-        if (*digit < '0' || *digit > '9' || count > 9)
-          return;
-        count = count * 10u + static_cast<uint32_t>(*digit - '0');
-      }
-      _fix.satellites_visible = static_cast<uint8_t>(count);
-      _fix.satellites_updated_at = millis();
-      _fix.satellites_valid = true;
+      parseVisibleSatellites(fields, field_count);
       return;
     }
-    const bool rmc = strcmp(fields[0] + 2, "RMC") == 0;
-    const bool gga = strcmp(fields[0] + 2, "GGA") == 0;
+    const bool rmc = strcmp(fields[0] + 2, SENTENCE_RMC) == 0;
+    const bool gga = strcmp(fields[0] + 2, SENTENCE_GGA) == 0;
+    parsePosition(fields, field_count, rmc, gga);
+  }
+
+  void Neo6m::parseVisibleSatellites(const char* const* fields, uint8_t field_count)
+  {
+    uint8_t count = 0;
+    if (field_count < 4 || !parseSatelliteCount(fields[3], count))
+      return;
+
+    _fix.satellites_visible = count;
+    _fix.satellites_updated_at = millis();
+    _fix.satellites_valid = true;
+  }
+
+  void Neo6m::parsePosition(const char* const* fields, uint8_t field_count, bool rmc, bool gga)
+  {
     if (gga)
       _fix.satellites_used_valid = false;
     if ((!rmc && !gga) || field_count < 7)
       return;
-    const bool valid = rmc ? strcmp(fields[2], "A") == 0 && (field_count <= 12 || strcmp(fields[12], "N") != 0) : fields[6][0] >= '1' && fields[6][0] <= '8' && fields[6][1] == '\0';
+    const bool valid = rmc ? strcmp(fields[2], RMC_STATUS_ACTIVE) == 0 && (field_count <= 12 || strcmp(fields[12], RMC_MODE_NO_FIX) != 0)
+                           : fields[6][0] >= '1' && fields[6][0] <= '8' && fields[6][1] == '\0';
     if (!valid)
     {
-      _fix.valid = false;
-      if (rmc)
-        _fix.date_time.valid = false;
-      _fix.updated_at = millis();
+      invalidatePosition(rmc);
       return;
     }
     const uint8_t lat_index = rmc ? 3 : 2;
@@ -246,32 +303,19 @@ namespace pixeler
     if (!parseCoordinate(fields[lat_index], fields[lat_index + 1], true, latitude) ||
         !parseCoordinate(fields[lon_index], fields[lon_index + 1], false, longitude))
     {
-      _fix.valid = false;
-      if (rmc)
-        _fix.date_time.valid = false;
-      _fix.updated_at = millis();
+      invalidatePosition(rmc);
       return;
     }
     _fix.latitude = latitude;
     _fix.longitude = longitude;
     _fix.updated_at = millis();
     _fix.valid = true;
-    if (gga && field_count > 7 && fields[7][0])
+    if (gga && field_count > 7)
     {
-      uint32_t count = 0;
-      bool valid_count = true;
-      for (const char* digit = fields[7]; *digit; ++digit)
+      uint8_t count = 0;
+      if (parseSatelliteCount(fields[7], count))
       {
-        if (*digit < '0' || *digit > '9' || count > 9)
-        {
-          valid_count = false;
-          break;
-        }
-        count = count * 10u + static_cast<uint32_t>(*digit - '0');
-      }
-      if (valid_count)
-      {
-        _fix.satellites_used = static_cast<uint8_t>(count);
+        _fix.satellites_used = count;
         _fix.satellites_used_updated_at = _fix.updated_at;
         _fix.satellites_used_valid = true;
       }

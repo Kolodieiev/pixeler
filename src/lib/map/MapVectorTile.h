@@ -60,6 +60,11 @@ namespace pixeler
         CLOSE_PATH = 7
       };
 
+      /**
+       * @brief Створює читач геометрії без копіювання даних.
+       *
+       * @param geometry Зріз геометрії.
+       */
       explicit Geometry(Slice geometry);
       /**
        * @brief Повертає наступну команду геометрії та поточну координату тайла.
@@ -81,6 +86,11 @@ namespace pixeler
       bool _invalid{false};
     };
 
+    /**
+     * @brief Створює читач тайла без копіювання даних.
+     *
+     * @param data Зріз даних тайла.
+     */
     explicit MapVectorTile(Slice data);
     /**
      * @brief Послідовно читає шари тайла без копіювання їхніх даних.
@@ -153,8 +163,33 @@ namespace pixeler
       uint8_t wire{0};
     };
 
+    /**
+     * @brief Зчитує число varint зі зрізу.
+     *
+     * @param data Вхідні дані.
+     * @param[in,out] pos Позиція читання.
+     * @param[out] value Прочитане число.
+     * @return true Якщо число прочитано; false якщо дані некоректні.
+     */
     static bool varint(Slice data, size_t& pos, uint64_t& value);
+    /**
+     * @brief Зчитує одне поле protobuf зі зрізу.
+     *
+     * @param data Вхідні дані.
+     * @param[in,out] pos Позиція читання.
+     * @param[out] result Прочитане поле.
+     * @return Status Результат читання.
+     */
     static Status field(Slice data, size_t& pos, Field& result);
+    /**
+     * @brief Знаходить закодоване значення атрибута об'єкта.
+     *
+     * @param layer Шар тайла.
+     * @param feature Об'єкт шару.
+     * @param key Назва атрибута.
+     * @param[out] encoded_value Зріз закодованого значення.
+     * @return Status Результат пошуку.
+     */
     static Status attribute(const Layer& layer, const Feature& feature, const char* key, Slice& encoded_value);
 
   private:

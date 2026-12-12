@@ -4,6 +4,7 @@ static constexpr uint32_t GPS_TASK_STACK_SIZE = 4096;
 static constexpr UBaseType_t GPS_TASK_PRIORITY = 10;
 static constexpr BaseType_t GPS_TASK_CORE = 0;
 static constexpr unsigned long GPS_TASK_DELAY = 10UL;
+static constexpr char GPS_TASK_NAME[] = "gps";
 
 namespace pixeler
 {
@@ -14,6 +15,14 @@ namespace pixeler
   GpsService::~GpsService()
   {
     end();
+  }
+
+  void GpsService::releaseSyncObjects()
+  {
+    vSemaphoreDelete(_stopped);
+    _stopped = nullptr;
+    vQueueDelete(_queue);
+    _queue = nullptr;
   }
 
   bool GpsService::begin()
@@ -32,19 +41,13 @@ namespace pixeler
     }
     if (!_gps->begin())
     {
-      vSemaphoreDelete(_stopped);
-      _stopped = nullptr;
-      vQueueDelete(_queue);
-      _queue = nullptr;
+      releaseSyncObjects();
       return false;
     }
-    if (xTaskCreatePinnedToCore(taskEntry, "gps", GPS_TASK_STACK_SIZE, this, GPS_TASK_PRIORITY, &_task, GPS_TASK_CORE) != pdPASS)
+    if (xTaskCreatePinnedToCore(taskEntry, GPS_TASK_NAME, GPS_TASK_STACK_SIZE, this, GPS_TASK_PRIORITY, &_task, GPS_TASK_CORE) != pdPASS)
     {
       _gps->end();
-      vSemaphoreDelete(_stopped);
-      _stopped = nullptr;
-      vQueueDelete(_queue);
-      _queue = nullptr;
+      releaseSyncObjects();
       _task = nullptr;
       return false;
     }
@@ -60,10 +63,7 @@ namespace pixeler
       delay(1);
     _task = nullptr;
     _gps->end();
-    vSemaphoreDelete(_stopped);
-    _stopped = nullptr;
-    vQueueDelete(_queue);
-    _queue = nullptr;
+    releaseSyncObjects();
   }
 
   bool GpsService::getFix(GpsFix& fix) const

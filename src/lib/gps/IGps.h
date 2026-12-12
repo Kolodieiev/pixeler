@@ -44,7 +44,8 @@ namespace pixeler
 
     /**
      * @brief Запускає приймач координат.
-     * @return true Якщо ініціалізація успішна.
+     *
+     * @return true Якщо ініціалізація успішна; false інакше.
      */
     virtual bool begin() = 0;
 
@@ -60,6 +61,7 @@ namespace pixeler
 
     /**
      * @brief Повертає останній стан позиції приймача.
+     *
      * @return GpsFix Знімок, актуальність якого перевіряється за updated_at.
      */
     virtual GpsFix getFix() const = 0;

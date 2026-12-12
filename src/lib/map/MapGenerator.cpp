@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <cmath>
+#include <new>
 
 #include "MapInflate.h"
 #include "manager/FileManager.h"
@@ -18,6 +19,34 @@ static constexpr uint8_t MAX_CACHE_TILES = 8;
 static constexpr int32_t INITIAL_TILE_SEARCH_RADIUS = 8;
 static constexpr float MAP_PI = 3.14159265358979323846f;
 static constexpr float MAX_MAP_LATITUDE = 85.05112878f;
+static constexpr int32_t PMTILES_HEADER_SIZE = 127;
+static constexpr char PMTILES_SIGNATURE[] = "PMTiles";
+static constexpr char MAP_FILE_MODE[] = "rb";
+static constexpr uint8_t PMTILES_FIELD_OFFSETS[] = {8, 16, 40, 48, 56, 64};
+static constexpr uint8_t PMTILES_VERSION_OFFSET = 7;
+static constexpr uint8_t PMTILES_INTERNAL_COMPRESSION_OFFSET = 97;
+static constexpr uint8_t PMTILES_TILE_COMPRESSION_OFFSET = 98;
+static constexpr uint8_t PMTILES_TILE_TYPE_OFFSET = 99;
+static constexpr uint8_t PMTILES_MIN_ZOOM_OFFSET = 100;
+static constexpr uint8_t PMTILES_MAX_ZOOM_OFFSET = 101;
+static constexpr uint8_t PMTILES_BOUNDS_OFFSET = 102;
+static constexpr uint8_t PMTILES_VERSION = 3;
+static constexpr uint8_t PMTILES_COMPRESSION_NONE = 1;
+static constexpr uint8_t PMTILES_COMPRESSION_GZIP = 2;
+static constexpr uint8_t PMTILES_TILE_MVT = 1;
+static constexpr uint8_t MAX_ARCHIVE_ZOOM = 14;
+
+/**
+ * @brief Зчитує 32-бітне значення little-endian із заголовка архіву.
+ *
+ * @param data Вказівник на чотири байти значення.
+ * @return Прочитане значення.
+ */
+static uint32_t readLittleEndian32(const uint8_t* data)
+{
+  return static_cast<uint32_t>(data[0]) | (static_cast<uint32_t>(data[1]) << 8) |
+      (static_cast<uint32_t>(data[2]) << 16) | (static_cast<uint32_t>(data[3]) << 24);
+}
 
 namespace pixeler
 {
@@ -46,73 +75,73 @@ namespace pixeler
       return Result::NO_MEMORY;
     }
     struct stat file_stat{};
-    if (!_fs.readStat(file_stat, path) || file_stat.st_size < 127)
+    if (!_fs.readStat(file_stat, path) || file_stat.st_size < PMTILES_HEADER_SIZE)
       return Result::IO_ERROR;
     if (static_cast<uint64_t>(file_stat.st_size) > INT32_MAX)
       return Result::TOO_LARGE;
     _file_size = static_cast<uint32_t>(file_stat.st_size);
-    _file = _fs.openFile(path, "rb");
+    _file = _fs.openFile(path, MAP_FILE_MODE);
     if (!_file)
       return Result::IO_ERROR;
 
-    uint8_t header[127];
+    uint8_t header[PMTILES_HEADER_SIZE];
     Result result = readAt(0, header, sizeof(header));
+    if (result == Result::OK)
+      result = parseHeader(header);
+
     if (result != Result::OK)
     {
       close();
       return result;
     }
-    if (memcmp(header, "PMTiles", 7) != 0 || header[7] != 3)
-    {
-      close();
+    ++_revision;
+    return Result::OK;
+  }
+
+  MapGenerator::Result MapGenerator::parseHeader(const uint8_t* header)
+  {
+    if (memcmp(header, PMTILES_SIGNATURE, sizeof(PMTILES_SIGNATURE) - 1) != 0 || header[PMTILES_VERSION_OFFSET] != PMTILES_VERSION)
       return Result::INVALID_ARCHIVE;
-    }
-    if (header[99] != 1 || (header[97] != 1 && header[97] != 2) || (header[98] != 1 && header[98] != 2) || header[101] > 14 || header[100] > header[101])
-    {
-      close();
+
+    if (header[PMTILES_TILE_TYPE_OFFSET] != PMTILES_TILE_MVT ||
+        (header[PMTILES_INTERNAL_COMPRESSION_OFFSET] != PMTILES_COMPRESSION_NONE &&
+         header[PMTILES_INTERNAL_COMPRESSION_OFFSET] != PMTILES_COMPRESSION_GZIP) ||
+        (header[PMTILES_TILE_COMPRESSION_OFFSET] != PMTILES_COMPRESSION_NONE &&
+         header[PMTILES_TILE_COMPRESSION_OFFSET] != PMTILES_COMPRESSION_GZIP) ||
+        header[PMTILES_MAX_ZOOM_OFFSET] > MAX_ARCHIVE_ZOOM ||
+        header[PMTILES_MIN_ZOOM_OFFSET] > header[PMTILES_MAX_ZOOM_OFFSET])
       return Result::UNSUPPORTED;
-    }
 
     uint32_t* fields[] = {&_root_offset, &_root_size, &_leaf_offset, &_leaf_size, &_tiles_offset, &_tiles_size};
-    const uint8_t positions[] = {8, 16, 40, 48, 56, 64};
-    for (uint8_t i = 0; i < 6; ++i)
+    for (uint8_t i = 0; i < sizeof(PMTILES_FIELD_OFFSETS) / sizeof(PMTILES_FIELD_OFFSETS[0]); ++i)
     {
-      const uint8_t p = positions[i];
+      const uint8_t p = PMTILES_FIELD_OFFSETS[i];
       if (header[p + 4] || header[p + 5] || header[p + 6] || header[p + 7])
-      {
-        close();
         return Result::TOO_LARGE;
-      }
-      *fields[i] = static_cast<uint32_t>(header[p]) | (static_cast<uint32_t>(header[p + 1]) << 8) |
-          (static_cast<uint32_t>(header[p + 2]) << 16) | (static_cast<uint32_t>(header[p + 3]) << 24);
+
+      *fields[i] = readLittleEndian32(header + p);
     }
     if (!_root_size || _root_offset > _file_size || _root_size > _file_size - _root_offset ||
         _leaf_offset > _file_size || _leaf_size > _file_size - _leaf_offset ||
         _tiles_offset > _file_size || _tiles_size > _file_size - _tiles_offset)
-    {
-      close();
       return Result::INVALID_ARCHIVE;
-    }
+
     int32_t* bounds[] = {&_bounds.min_longitude, &_bounds.min_latitude, &_bounds.max_longitude, &_bounds.max_latitude};
     for (uint8_t i = 0; i < 4; ++i)
     {
-      const uint8_t pos = 102 + i * 4;
-      const uint32_t raw = static_cast<uint32_t>(header[pos]) | (static_cast<uint32_t>(header[pos + 1]) << 8) |
-          (static_cast<uint32_t>(header[pos + 2]) << 16) | (static_cast<uint32_t>(header[pos + 3]) << 24);
+      const uint8_t pos = PMTILES_BOUNDS_OFFSET + i * 4;
+      const uint32_t raw = readLittleEndian32(header + pos);
       *bounds[i] = raw <= INT32_MAX ? static_cast<int32_t>(raw) : -1 - static_cast<int32_t>(UINT32_MAX - raw);
     }
     if (_bounds.min_longitude < -1800000000 || _bounds.max_longitude > 1800000000 ||
         _bounds.min_latitude < -900000000 || _bounds.max_latitude > 900000000 ||
         _bounds.min_longitude > _bounds.max_longitude || _bounds.min_latitude > _bounds.max_latitude)
-    {
-      close();
       return Result::INVALID_ARCHIVE;
-    }
-    _internal_compression = header[97];
-    _tile_compression = header[98];
-    _min_zoom = header[100];
-    _max_zoom = header[101];
-    ++_revision;
+
+    _internal_compression = header[PMTILES_INTERNAL_COMPRESSION_OFFSET];
+    _tile_compression = header[PMTILES_TILE_COMPRESSION_OFFSET];
+    _min_zoom = header[PMTILES_MIN_ZOOM_OFFSET];
+    _max_zoom = header[PMTILES_MAX_ZOOM_OFFSET];
     return Result::OK;
   }
 
@@ -166,6 +195,7 @@ namespace pixeler
     _cache_size -= entry->tile.size;
     --_cache_count;
     free(const_cast<uint8_t*>(entry->tile.data));
+    entry->~CacheEntry();
     free(entry);
     return true;
   }
@@ -185,7 +215,7 @@ namespace pixeler
       free(compressed);
       return result;
     }
-    if (compression == 1)
+    if (compression == PMTILES_COMPRESSION_NONE)
     {
       data = compressed;
       data_size = size;
@@ -499,7 +529,7 @@ namespace pixeler
       bool valid = readVarint(data, length, pos, count) && count && count <= length;
       for (uint64_t i = 0; valid && i < count; ++i)
       {
-        valid = readVarint(data, length, pos, value) && value <= UINT32_MAX - last_id;
+        valid = readVarint(data, length, pos, value) && (!i || value != 0) && value <= UINT32_MAX - last_id;
         if (!valid)
           break;
         last_id += value;
@@ -631,7 +661,7 @@ namespace pixeler
       free(tile_data);
       return Result::NO_MEMORY;
     }
-    CacheEntry* entry = static_cast<CacheEntry*>(memory);
+    CacheEntry* entry = new (memory) CacheEntry{};
     entry->tile.data = tile_data;
     entry->tile.size = decoded_size;
     entry->tile.zoom = zoom;

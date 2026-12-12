@@ -148,8 +148,41 @@ namespace pixeler
       CacheEntry* next{nullptr};
     };
 
+    /**
+     * @brief Зчитує діапазон із відкритого архіву.
+     *
+     * @param offset Зміщення у файлі.
+     * @param[out] buffer Буфер для даних.
+     * @param size Кількість байтів.
+     * @return Result Результат читання.
+     */
     Result readAt(uint32_t offset, void* buffer, size_t size);
+    /**
+     * @brief Перевіряє заголовок PMTiles і зберігає параметри архіву.
+     *
+     * @param header Буфер повного заголовка PMTiles.
+     * @return Result Результат перевірки.
+     */
+    Result parseHeader(const uint8_t* header);
+    /**
+     * @brief Зчитує та за потреби розпаковує секцію архіву.
+     *
+     * @param offset Зміщення секції у файлі.
+     * @param size Розмір секції у файлі.
+     * @param compression Тип стиснення.
+     * @param[out] data Виділений буфер або nullptr у разі помилки.
+     * @param[out] data_size Розмір даних у буфері.
+     * @return Result Результат читання.
+     */
     Result readSection(uint32_t offset, uint32_t size, uint8_t compression, uint8_t*& data, size_t& data_size);
+    /**
+     * @brief Знаходить розташування тайла в архіві за ідентифікатором.
+     *
+     * @param id Ідентифікатор тайла.
+     * @param[out] offset Зміщення даних тайла.
+     * @param[out] size Розмір даних тайла.
+     * @return Result Результат пошуку.
+     */
     Result findTile(uint32_t id, uint32_t& offset, uint32_t& size);
 
     /**
@@ -164,8 +197,30 @@ namespace pixeler
      * @return Result Результат пошуку.
      */
     Result findFirstTile(uint32_t dir_offset, uint32_t dir_size, uint8_t depth, uint32_t first_id, uint32_t last_id, uint32_t& id);
+    /**
+     * @brief Зчитує ціле число varint із буфера архіву.
+     *
+     * @param data Буфер даних.
+     * @param size Розмір буфера.
+     * @param[in,out] pos Позиція читання.
+     * @param[out] value Прочитане число.
+     * @return true Якщо число прочитано; false якщо дані некоректні.
+     */
     static bool readVarint(const uint8_t* data, size_t size, size_t& pos, uint64_t& value);
+    /**
+     * @brief Обчислює ідентифікатор тайла PMTiles.
+     *
+     * @param zoom Масштаб тайла.
+     * @param x Номер стовпця.
+     * @param y Номер рядка.
+     * @return Ідентифікатор тайла.
+     */
     static uint32_t tileId(uint8_t zoom, uint32_t x, uint32_t y);
+    /**
+     * @brief Видаляє найдавніше використаний тайл із кешу.
+     *
+     * @return true Якщо тайл видалено; false якщо кеш порожній.
+     */
     bool evictTile();
 
   private:

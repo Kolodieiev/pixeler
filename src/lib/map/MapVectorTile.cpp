@@ -55,7 +55,8 @@ namespace pixeler
       pos += static_cast<size_t>(length);
       return Status::OK;
     }
-    const size_t length = result.wire == 1 ? 8 : result.wire == 5 ? 4 : 0;
+    const size_t length = result.wire == 1 ? 8 : result.wire == 5 ? 4 :
+                                                                    0;
     if (!length || length > data.size - pos)
       return Status::INVALID;
     result.bytes = {data.data + pos, length};

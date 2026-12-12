@@ -6,7 +6,9 @@
 
 static constexpr float MAP_PI = 3.14159265358979323846f;
 static constexpr float MAX_LATITUDE = 85.05112878f;
-static constexpr uint32_t WORLD_PIXELS = 1u << 25;
+static constexpr uint8_t WORLD_ZOOM = 17;
+static constexpr uint8_t WORLD_SHIFT = 25;
+static constexpr uint32_t WORLD_PIXELS = 1u << WORLD_SHIFT;
 static constexpr uint16_t ALL_LAYERS = 0x01ffu;
 static constexpr uint8_t LAYER_COUNT = 9;
 
@@ -66,7 +68,7 @@ namespace pixeler
 
   bool MapController::setZoom(uint8_t zoom)
   {
-    if (!_generator->isOpen() || zoom > 17 || zoom < _generator->getMinZoom())
+    if (!_generator->isOpen() || zoom > WORLD_ZOOM || zoom < _generator->getMinZoom())
       return false;
     if (_zoom != zoom)
     {
@@ -80,7 +82,7 @@ namespace pixeler
   {
     if (!_has_position || (!dx && !dy))
       return;
-    const int32_t scale = 1 << (17 - getZoom());
+    const int32_t scale = 1 << (WORLD_ZOOM - getZoom());
     const int32_t span = static_cast<int32_t>(WORLD_PIXELS) / scale;
     const int32_t x_shift = (dx % span) * scale;
     int32_t x = static_cast<int32_t>(_center_x) - x_shift;
@@ -167,11 +169,20 @@ namespace pixeler
   {
     if (!_has_position)
       return false;
-    const float x = static_cast<float>(_center_x) / WORLD_PIXELS;
-    const float y = static_cast<float>(_center_y) / WORLD_PIXELS;
-    longitude = x * 360.0f - 180.0f;
-    latitude = atanf(sinhf(MAP_PI * (1.0f - 2.0f * y))) * 180.0f / MAP_PI;
+
+    const Coordinates coordinates = worldToCoordinates(_center_x, _center_y);
+    longitude = coordinates.longitude;
+    latitude = coordinates.latitude;
     return true;
+  }
+
+  MapController::Coordinates MapController::worldToCoordinates(uint32_t world_x, uint32_t world_y)
+  {
+    const float x = static_cast<float>(world_x) / WORLD_PIXELS;
+    const float y = static_cast<float>(world_y) / WORLD_PIXELS;
+    const float longitude = x * 360.0f - 180.0f;
+    const float latitude = atanf(sinhf(MAP_PI * (1.0f - 2.0f * y))) * 180.0f / MAP_PI;
+    return {latitude, longitude};
   }
 
   MapController::Coverage MapController::checkPositionCoverage(MapGenerator::Result& error)
@@ -190,14 +201,11 @@ namespace pixeler
       error = MapGenerator::Result::NOT_OPEN;
       return Coverage::ERROR;
     }
-    const float x = static_cast<float>(world_x) / WORLD_PIXELS;
-    const float y = static_cast<float>(world_y) / WORLD_PIXELS;
-    const float longitude = x * 360.0f - 180.0f;
-    const float latitude = atanf(sinhf(MAP_PI * (1.0f - 2.0f * y))) * 180.0f / MAP_PI;
-    if (longitude * 10000000.0f < static_cast<float>(bounds.min_longitude) ||
-        longitude * 10000000.0f > static_cast<float>(bounds.max_longitude) ||
-        latitude * 10000000.0f < static_cast<float>(bounds.min_latitude) ||
-        latitude * 10000000.0f > static_cast<float>(bounds.max_latitude))
+    const Coordinates coordinates = worldToCoordinates(world_x, world_y);
+    if (coordinates.longitude * 10000000.0f < static_cast<float>(bounds.min_longitude) ||
+        coordinates.longitude * 10000000.0f > static_cast<float>(bounds.max_longitude) ||
+        coordinates.latitude * 10000000.0f < static_cast<float>(bounds.min_latitude) ||
+        coordinates.latitude * 10000000.0f > static_cast<float>(bounds.max_latitude))
       return Coverage::OUTSIDE_BOUNDS;
     const uint8_t view_zoom = getZoom();
     const uint8_t zoom = view_zoom > _generator->getMaxZoom() ? _generator->getMaxZoom() : view_zoom;
@@ -206,7 +214,7 @@ namespace pixeler
       error = MapGenerator::Result::INVALID_ARGUMENT;
       return Coverage::ERROR;
     }
-    const uint8_t shift = 25 - zoom;
+    const uint8_t shift = WORLD_SHIFT - zoom;
     const MapGenerator::Tile* tile = nullptr;
     error = _generator->acquireTile(zoom, world_x >> shift, world_y >> shift, tile);
     if (error == MapGenerator::Result::NOT_FOUND)

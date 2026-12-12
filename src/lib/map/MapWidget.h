@@ -136,9 +136,42 @@ namespace pixeler
     MapGenerator::Result getLastResult() const;
 
   protected:
+    /**
+     * @brief Копіює налаштування віджета в його клон.
+     *
+     * @param[out] widget Віджет-отримувач.
+     */
     void copyTo(IWidget* widget) const override;
 
   private:
+    struct TerrainReuse
+    {
+      int32_t dx;
+      int32_t dy;
+      bool reuse;
+    };
+
+    struct LabelCacheView
+    {
+      int32_t min_x;
+      int32_t max_x;
+      int32_t min_y;
+      int32_t max_y;
+      int32_t origin_x;
+      int32_t origin_y;
+      float screen_x;
+      float screen_y;
+      float tile_size;
+    };
+
+    struct LabelCacheState
+    {
+      int32_t dx;
+      int32_t dy;
+      bool reuse;
+      bool update;
+    };
+
     struct LabelRect
     {
       int32_t left;
@@ -228,15 +261,182 @@ namespace pixeler
       bool valid;
     };
 
+    /**
+     * @brief Звільняє тимчасові буфери поточного перемальовування.
+     */
     void clearBuffers();
+    /**
+     * @brief Звільняє буфери та кеші, що зберігаються між перемальовуваннями.
+     */
+    void clearTerrainBuffers();
+    /**
+     * @brief Перевіряє стан віджета та готує параметри нового кадру.
+     *
+     * @param[out] coverage Стан покриття центру мапи.
+     * @param[out] zoom Масштаб відображення.
+     * @param[out] source_zoom Масштаб тайлів архіву.
+     * @param[out] map_revision Ревізія мапи.
+     * @return true Якщо кадр можна малювати; false якщо малювання не потрібне або неможливе.
+     */
+    bool prepareFrame(MapController::Coverage& coverage, uint8_t& zoom, uint8_t& source_zoom, uint32_t& map_revision);
+    /**
+     * @brief Виділяє буфер, за потреби поступово звільняючи кеші мапи.
+     *
+     * @param size Розмір буфера в байтах.
+     * @return Вказівник на буфер або nullptr, якщо пам'яті недостатньо.
+     */
+    void* allocateDrawBuffer(size_t size);
+    /**
+     * @brief Виділяє обов'язкові робочі буфери кадру.
+     *
+     * @return true Якщо буфери доступні; false якщо пам'яті недостатньо.
+     */
+    bool prepareRequiredBuffers();
+    /**
+     * @brief Створює необов'язкові буфери та оновлює кеші для перемальовування.
+     *
+     * @param map_revision Поточна ревізія відкритої мапи.
+     */
+    void prepareOptionalBuffers(uint32_t map_revision);
+    /**
+     * @brief Готує повторне використання попереднього буфера рельєфу.
+     *
+     * @param center_x Світова координата X центру.
+     * @param center_y Світова координата Y центру.
+     * @param display_scale Масштаб світових координат.
+     * @param map_revision Поточна ревізія мапи.
+     * @param zoom Масштаб відображення.
+     * @param layers Маска видимих шарів.
+     * @return Зсув і ознака повторного використання буфера.
+     */
+    TerrainReuse prepareTerrainReuse(uint32_t center_x, uint32_t center_y, uint32_t display_scale,
+                                     uint32_t map_revision, uint8_t zoom, uint16_t layers);
+    /**
+     * @brief Готує повторне використання кешу підписів у новому viewport.
+     *
+     * @param view Межі та положення видимих тайлів.
+     * @param center_x Світова координата X центру.
+     * @param center_y Світова координата Y центру.
+     * @param map_revision Ревізія мапи.
+     * @param zoom Масштаб відображення.
+     * @param layers Маска видимих шарів.
+     * @return Стан повторного використання та зсув підписів.
+     */
+    LabelCacheState prepareLabelCache(const LabelCacheView& view, uint32_t center_x, uint32_t center_y,
+                                      uint32_t map_revision, uint8_t zoom, uint16_t layers);
+    /**
+     * @brief Зберігає параметри зібраного кешу підписів.
+     *
+     * @param center_x Світова координата X центру.
+     * @param center_y Світова координата Y центру.
+     * @param map_revision Ревізія мапи.
+     * @param zoom Масштаб відображення.
+     * @param layers Маска видимих шарів.
+     * @param min_x Перший стовпець тайлів.
+     * @param max_x Останній стовпець тайлів.
+     * @param min_y Перший рядок тайлів.
+     * @param max_y Останній рядок тайлів.
+     */
+    void finishLabelCache(uint32_t center_x, uint32_t center_y, uint32_t map_revision, uint8_t zoom, uint16_t layers,
+                          int32_t min_x, int32_t max_x, int32_t min_y, int32_t max_y);
+    /**
+     * @brief Зберігає намальований terrain-буфер для наступного кадру.
+     *
+     * @param center_x Світова координата X центру.
+     * @param center_y Світова координата Y центру.
+     * @param map_revision Ревізія мапи.
+     * @param zoom Масштаб відображення.
+     * @param layers Маска видимих шарів.
+     */
+    void finishTerrain(uint32_t center_x, uint32_t center_y, uint32_t map_revision, uint8_t zoom, uint16_t layers);
+    /**
+     * @brief Малює повідомлення, маркери, атрибуцію та рамку поверх мапи.
+     *
+     * @param coverage Стан покриття центру мапи.
+     */
+    void drawOverlays(MapController::Coverage coverage);
+    /**
+     * @brief Отримує тайл, за потреби поступово звільняючи необов'язкові кеші.
+     *
+     * @param zoom Масштаб тайла.
+     * @param x Номер стовпця.
+     * @param y Номер рядка.
+     * @param[out] tile Отриманий тайл або nullptr у разі помилки.
+     * @return Результат завантаження тайла.
+     */
+    MapGenerator::Result acquireTileWithFallback(uint8_t zoom, uint32_t x, uint32_t y, const MapGenerator::Tile*& tile);
+    /**
+     * @brief Перевіряє, чи потрібно малювати прохід мапи.
+     *
+     * @param pass Номер проходу.
+     * @param zoom Поточний масштаб.
+     * @return true Якщо прохід увімкнений; false інакше.
+     */
+    bool isPassVisible(uint8_t pass, uint8_t zoom) const;
+    /**
+     * @brief Малює маркер поточної позиції.
+     */
     void drawMarker();
+    /**
+     * @brief Малює власні точки та їхні підписи.
+     */
     void drawPoints();
+    /**
+     * @brief Малює хрестик у центрі viewport.
+     */
     void drawCenterCrosshair();
+    /**
+     * @brief Перетворює світові координати Z17 на координати екрана.
+     *
+     * @param world_x Світова координата X.
+     * @param world_y Світова координата Y.
+     * @param[out] x Координата X на екрані.
+     * @param[out] y Координата Y на екрані.
+     */
+    void worldToScreen(uint32_t world_x, uint32_t world_y, float& x, float& y) const;
+    /**
+     * @brief Перетворює видиму точку на координати екрана.
+     *
+     * @param point Точка у світових координатах.
+     * @param[out] x Координата X на екрані.
+     * @param[out] y Координата Y на екрані.
+     * @return true Якщо точка видима; false інакше.
+     */
     bool pointToScreen(const Point& point, int32_t& x, int32_t& y) const;
+    /**
+     * @brief Малює повідомлення на мапі.
+     *
+     * @param text Текст повідомлення.
+     */
     void drawMessage(const char* text);
+    /**
+     * @brief Малює повідомлення про помилку відображення мапи.
+     *
+     * @param result Результат роботи генератора.
+     */
     void drawError(MapGenerator::Result result);
+    /**
+     * @brief Малює атрибуцію джерела мапи.
+     */
     void drawAttribution();
+    /**
+     * @brief Визначає горизонтальні межі видимого рядка віджета.
+     *
+     * @param y Координата рядка на екрані.
+     * @param[out] left Ліва межа включно.
+     * @param[out] right Права межа включно.
+     * @return true Якщо рядок видимий; false інакше.
+     */
     bool getRowBounds(int32_t y, int32_t& left, int32_t& right) const;
+    /**
+     * @brief Малює лінію з урахуванням меж віджета.
+     *
+     * @param x0 Початкова координата X.
+     * @param y0 Початкова координата Y.
+     * @param x1 Кінцева координата X.
+     * @param y1 Кінцева координата Y.
+     * @param color Колір лінії.
+     */
     void drawClippedLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color);
     /**
      * @brief Малює лінію геометрії в буфер terrain.
@@ -257,11 +457,41 @@ namespace pixeler
      * @param color Колір відрізка.
      */
     void fillTerrainSpan(int32_t x, int32_t y, int32_t width, uint16_t color);
+    /**
+     * @brief Заповнює відрізки між відсортованими перетинами полігона.
+     *
+     * @param row Координата рядка.
+     * @param left Ліва межа малювання.
+     * @param right Права межа малювання.
+     * @param count Кількість перетинів у буфері.
+     * @param color Колір заповнення.
+     */
+    void fillPolygonRow(int32_t row, int32_t left, int32_t right, uint32_t count, uint16_t color);
+    /**
+     * @brief Малює потрібні шари тайла для одного проходу.
+     *
+     * @param tile Дані тайла.
+     * @param pass Номер проходу.
+     * @param tile_x Координата X тайла на екрані.
+     * @param tile_y Координата Y тайла на екрані.
+     * @param tile_size Розмір тайла на екрані.
+     */
     void renderTile(const MapGenerator::Tile& tile,
                     uint8_t pass,
                     float tile_x,
                     float tile_y,
                     float tile_size);
+    /**
+     * @brief Малює об'єкт тайла для одного проходу.
+     *
+     * @param tile Дані тайла.
+     * @param layer Шар об'єкта.
+     * @param feature Об'єкт шару.
+     * @param pass Номер проходу.
+     * @param tile_x Координата X тайла на екрані.
+     * @param tile_y Координата Y тайла на екрані.
+     * @param tile_size Розмір тайла на екрані.
+     */
     void renderFeature(const MapGenerator::Tile& tile,
                        const MapVectorTile::Layer& layer,
                        const MapVectorTile::Feature& feature,
@@ -269,6 +499,18 @@ namespace pixeler
                        float tile_x,
                        float tile_y,
                        float tile_size);
+    /**
+     * @brief Малює лінійну геометрію об'єкта.
+     *
+     * @param layer Шар об'єкта.
+     * @param feature Об'єкт шару.
+     * @param tile_x Координата X тайла на екрані.
+     * @param tile_y Координата Y тайла на екрані.
+     * @param tile_size Розмір тайла на екрані.
+     * @param color Колір лінії.
+     * @param thickness Товщина лінії.
+     * @param[out] bounds Необов'язковий запис кешу меж.
+     */
     void renderLine(const MapVectorTile::Layer& layer,
                     const MapVectorTile::Feature& feature,
                     float tile_x,
@@ -277,6 +519,17 @@ namespace pixeler
                     uint16_t color,
                     uint8_t thickness,
                     RoadBoundsCacheEntry* bounds);
+    /**
+     * @brief Малює полігональну геометрію об'єкта.
+     *
+     * @param layer Шар об'єкта.
+     * @param feature Об'єкт шару.
+     * @param tile_x Координата X тайла на екрані.
+     * @param tile_y Координата Y тайла на екрані.
+     * @param tile_size Розмір тайла на екрані.
+     * @param color Колір заповнення.
+     * @param[out] bounds Необов'язковий запис кешу меж.
+     */
     void renderPolygon(const MapVectorTile::Layer& layer,
                        const MapVectorTile::Feature& feature,
                        float tile_x,
@@ -284,6 +537,16 @@ namespace pixeler
                        float tile_size,
                        uint16_t color,
                        BuildingBoundsCacheEntry* bounds);
+    /**
+     * @brief Знаходить і малює підпис об'єкта.
+     *
+     * @param layer Шар об'єкта.
+     * @param feature Об'єкт шару.
+     * @param tile_x Координата X тайла на екрані.
+     * @param tile_y Координата Y тайла на екрані.
+     * @param tile_size Розмір тайла на екрані.
+     * @param key Назва атрибута підпису.
+     */
     void renderLabel(const MapVectorTile::Layer& layer,
                      const MapVectorTile::Feature& feature,
                      float tile_x,

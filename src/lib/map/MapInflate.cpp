@@ -36,9 +36,9 @@ namespace pixeler
 
     const size_t trailer = input_size - 4;
     const uint32_t decoded_size = static_cast<uint32_t>(input[trailer]) |
-                                  (static_cast<uint32_t>(input[trailer + 1]) << 8) |
-                                  (static_cast<uint32_t>(input[trailer + 2]) << 16) |
-                                  (static_cast<uint32_t>(input[trailer + 3]) << 24);
+        (static_cast<uint32_t>(input[trailer + 1]) << 8) |
+        (static_cast<uint32_t>(input[trailer + 2]) << 16) |
+        (static_cast<uint32_t>(input[trailer + 3]) << 24);
     if (decoded_size > max_output_size || decoded_size == UINT_MAX)
       return Result::TOO_LARGE;
     if (!psramInit())

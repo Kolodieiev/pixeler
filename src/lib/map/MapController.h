@@ -86,7 +86,7 @@ namespace pixeler
      *
      * @param x Світова координата X.
      * @param y Світова координата Y.
-     * @return true Якщо координати допустимі.
+     * @return true Якщо координати допустимі; false інакше.
      */
     bool setViewportCenter(uint32_t x, uint32_t y);
 
@@ -213,6 +213,28 @@ namespace pixeler
     uint32_t getPositionY() const;
 
   private:
+    struct Coordinates
+    {
+      float latitude;
+      float longitude;
+    };
+
+    /**
+     * @brief Перетворює світові координати Z17 на градуси WGS84.
+     *
+     * @param x Світова координата X.
+     * @param y Світова координата Y.
+     * @return Широта і довгота у градусах.
+     */
+    static Coordinates worldToCoordinates(uint32_t x, uint32_t y);
+    /**
+     * @brief Перевіряє покриття точки у світових координатах Z17.
+     *
+     * @param x Світова координата X.
+     * @param y Світова координата Y.
+     * @param[out] error Результат генератора у разі помилки.
+     * @return Coverage Стан покриття точки.
+     */
     Coverage checkCoverageAt(uint32_t x, uint32_t y, MapGenerator::Result& error);
 
   private:
