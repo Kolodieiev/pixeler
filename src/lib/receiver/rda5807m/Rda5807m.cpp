@@ -14,27 +14,27 @@ static constexpr uint16_t TUNE = 0x0010u;
 
 namespace pixeler
 {
-  uint32_t Rda5807m::bandStart() const
+  uint32_t Rda5807m::bandStart(Band band)
   {
-    if (_band == BAND_87_108)
+    if (band == BAND_87_108)
       return 87000u;
-    if (_band == BAND_65_76)
+    if (band == BAND_65_76)
       return 65000u;
     return 76000u;
   }
 
-  uint32_t Rda5807m::bandEnd() const
+  uint32_t Rda5807m::bandEnd(Band band)
   {
-    if (_band == BAND_76_91)
+    if (band == BAND_76_91)
       return 91000u;
-    if (_band == BAND_65_76)
+    if (band == BAND_65_76)
       return 76000u;
     return 108000u;
   }
 
-  uint32_t Rda5807m::channelSpacing() const
+  uint32_t Rda5807m::channelSpacing(Spacing spacing)
   {
-    switch (_spacing)
+    switch (spacing)
     {
       case SPACING_200_KHZ: return 200u;
       case SPACING_50_KHZ: return 50u;
@@ -77,9 +77,9 @@ namespace pixeler
         settings.spacing > SPACING_25_KHZ || settings.volume > 15u || settings.seek_threshold > 15u)
       return false;
 
-    const uint32_t start = settings.band == BAND_87_108 ? 87000u : (settings.band == BAND_65_76 ? 65000u : 76000u);
-    const uint32_t end = settings.band == BAND_76_91 ? 91000u : (settings.band == BAND_65_76 ? 76000u : 108000u);
-    const uint32_t spacing = settings.spacing == SPACING_200_KHZ ? 200u : (settings.spacing == SPACING_50_KHZ ? 50u : (settings.spacing == SPACING_25_KHZ ? 25u : 100u));
+    const uint32_t start = bandStart(settings.band);
+    const uint32_t end = bandEnd(settings.band);
+    const uint32_t spacing = channelSpacing(settings.spacing);
     if (frequency_khz < start || frequency_khz > end || (frequency_khz - start) % spacing != 0 ||
         (frequency_khz - start) / spacing > 1023u)
       return false;
@@ -114,15 +114,15 @@ namespace pixeler
 
   bool Rda5807m::tune(uint32_t frequency_khz)
   {
-    if (!_is_inited || _tuning || _seeking || frequency_khz < bandStart() || frequency_khz > bandEnd())
+    if (!_is_inited || _tuning || _seeking || frequency_khz < bandStart(_band) || frequency_khz > bandEnd(_band))
       return false;
 
-    const uint32_t offset = frequency_khz - bandStart();
-    const uint32_t spacing = channelSpacing();
+    const uint32_t offset = frequency_khz - bandStart(_band);
+    const uint32_t spacing = channelSpacing(_spacing);
     if (offset % spacing != 0 || offset / spacing > 1023u)
       return false;
 
-    uint16_t registers[2] = {_registers[0], static_cast<uint16_t>((offset / spacing << 6) | (_registers[1] & 0x000Fu) | TUNE)};
+    const uint16_t registers[2] = {_registers[0], static_cast<uint16_t>((offset / spacing << 6) | (_registers[1] & 0x000Fu) | TUNE)};
     if (!writeRegisters(registers, 2))
       return false;
 
@@ -172,7 +172,7 @@ namespace pixeler
       return false;
 
     const uint16_t channel = registers[0] & 0x03FFu;
-    out_status.frequency_khz = bandStart() + channel * channelSpacing();
+    out_status.frequency_khz = bandStart(_band) + channel * channelSpacing(_spacing);
     out_status.signal_level = static_cast<uint8_t>(registers[1] >> 9);
     out_status.ready = (registers[1] & 0x0080u) != 0;
     out_status.complete = (registers[0] & 0x4000u) != 0;
@@ -435,7 +435,7 @@ namespace pixeler
     if (!_is_inited || _tuning || _seeking || volume > 15u)
       return false;
 
-    uint16_t registers[4] = {
+    const uint16_t registers[4] = {
         static_cast<uint16_t>((_registers[0] & ~0x4000u) | (mute ? 0u : 0x4000u)),
         _registers[1], _registers[2], static_cast<uint16_t>((_registers[3] & ~0x000Fu) | volume)};
     if (!writeRegisters(registers, 4))

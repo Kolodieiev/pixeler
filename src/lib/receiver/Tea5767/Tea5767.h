@@ -98,6 +98,12 @@ namespace pixeler
     bool readStatus(Status& out_status) const;
 
   private:
+    /**
+     * @brief Записує керувальні байти та зберігає їх після успіху.
+     *
+     * @param control Масив із п'яти керувальних байтів.
+     * @return true Якщо байти записано. false - інакше.
+     */
     bool writeControl(const uint8_t* control);
 
     uint32_t _reference_hz{0u};

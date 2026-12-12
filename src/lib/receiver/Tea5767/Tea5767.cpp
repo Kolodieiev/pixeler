@@ -1,6 +1,7 @@
 #include "Tea5767.h"
 
 #include "bus/I2C_Bus.h"
+#include <string.h>
 
 static constexpr uint8_t TEA5767_ADDR = 0x60;
 static constexpr uint32_t TEA5767_IF_KHZ = 225u;
@@ -20,7 +21,7 @@ namespace pixeler
 
     const uint32_t reference_hz = clock == CLOCK_32768_HZ ? 32768u : 50000u;
     const uint32_t pll = ((frequency_khz + TEA5767_IF_KHZ) * 4000u + reference_hz / 2u) / reference_hz;
-    uint8_t control[5] = {
+    const uint8_t control[5] = {
         static_cast<uint8_t>(pll >> 8),
         static_cast<uint8_t>(pll),
         0x10u,
@@ -44,8 +45,7 @@ namespace pixeler
       return false;
     }
 
-    for (uint8_t i = 0; i < sizeof(_control); ++i)
-      _control[i] = control[i];
+    memcpy(_control, control, sizeof(_control));
     return true;
   }
 
@@ -59,8 +59,7 @@ namespace pixeler
       return false;
 
     uint8_t control[5];
-    for (uint8_t i = 0; i < sizeof(control); ++i)
-      control[i] = _control[i];
+    memcpy(control, _control, sizeof(control));
 
     uint32_t pll = (static_cast<uint32_t>(data[0] & 0x3Fu) << 8) | data[1];
     if (settings.high_side_injection != ((_control[2] & 0x10u) != 0))
@@ -103,8 +102,7 @@ namespace pixeler
     const uint32_t oscillator_khz = (_control[2] & 0x10u) ? frequency_khz + TEA5767_IF_KHZ : frequency_khz - TEA5767_IF_KHZ;
     const uint32_t pll = (oscillator_khz * 4000u + _reference_hz / 2u) / _reference_hz;
     uint8_t control[5];
-    for (uint8_t i = 0; i < sizeof(control); ++i)
-      control[i] = _control[i];
+    memcpy(control, _control, sizeof(control));
     control[0] = static_cast<uint8_t>((control[0] & 0x80u) | (pll >> 8));
     control[1] = static_cast<uint8_t>(pll);
     return writeControl(control);
@@ -120,8 +118,7 @@ namespace pixeler
       return false;
 
     uint8_t control[5];
-    for (uint8_t i = 0; i < sizeof(control); ++i)
-      control[i] = _control[i];
+    memcpy(control, _control, sizeof(control));
     control[0] = static_cast<uint8_t>((control[0] & 0x80u) | 0x40u | (data[0] & 0x3Fu));
     control[1] = data[1];
     control[2] = static_cast<uint8_t>((control[2] & 0x1Fu) | (upwards ? 0x80u : 0u) | (static_cast<uint8_t>(level) << 5));
@@ -138,8 +135,7 @@ namespace pixeler
       return false;
 
     uint8_t control[5];
-    for (uint8_t i = 0; i < sizeof(control); ++i)
-      control[i] = _control[i];
+    memcpy(control, _control, sizeof(control));
     control[0] = static_cast<uint8_t>((control[0] & 0x80u) | (data[0] & 0x3Fu));
     control[1] = data[1];
     return writeControl(control);

@@ -202,23 +202,26 @@ namespace pixeler
     /**
      * @brief Повертає нижню межу вибраного діапазону.
      *
+     * @param band Діапазон приймача.
      * @return Частота в кГц.
      */
-    uint32_t bandStart() const;
+    static uint32_t bandStart(Band band);
 
     /**
      * @brief Повертає верхню межу вибраного діапазону.
      *
+     * @param band Діапазон приймача.
      * @return Частота в кГц.
      */
-    uint32_t bandEnd() const;
+    static uint32_t bandEnd(Band band);
 
     /**
      * @brief Повертає вибраний крок каналів.
      *
+     * @param spacing Крок каналів.
      * @return Крок у кГц.
      */
-    uint32_t channelSpacing() const;
+    static uint32_t channelSpacing(Spacing spacing);
 
     uint16_t _registers[4]{};
     char _station_name[9]{};
