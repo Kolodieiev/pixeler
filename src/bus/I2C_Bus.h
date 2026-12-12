@@ -222,6 +222,8 @@ namespace pixeler
     I2C_Bus& operator=(I2C_Bus&&) = delete;
 
   private:
+    friend class I2C_BusGuard;
+
     size_t _buffer_size{0u};
     SemaphoreHandle_t _mutex{nullptr};
     mutable TaskHandle_t _transaction_owner{nullptr};
