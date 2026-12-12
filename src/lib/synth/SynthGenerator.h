@@ -150,6 +150,7 @@ namespace pixeler
 
     /**
      * @brief Зупиняє аудіо-потік, деактивує I2S-вихід та звільняє пам'ять.
+     * У разі таймауту зупинки аудіо-задачі перезапускає пристрій.
      */
     void deinit();
 
@@ -912,13 +913,14 @@ namespace pixeler
     /**
      * @brief Завантажує WAV-файл із карти пам'яті в буфер лупера без зупинки синтезатора.
      * Підтримує моно/стерео, PCM 8/16/24/32 біт, IEEE Float 32 біт та автоматичний ресемплінг.
+     * Для збереження наявної доріжки в разі помилки потрібна додаткова PSRAM розміром із записану доріжку.
      *
      * @param path Шлях до WAV-файлу без точки монтування (передається у _fs).
      * @param overlay false - замінити доріжку з нуля; true - накласти поверх поточної.
      * @param gain Підсилення завантажуваної доріжки у межах [0.0f, 2.0f].
      * @param auto_play Якщо true - автоматично запускає відтворення лупера після завантаження.
      * @return true - Якщо файл успішно декодовано та завантажено.
-     * @return false - У разі помилки файлу, карти пам'яті або формату.
+     * @return false - У разі помилки файлу, карти пам'яті, формату або нестачі пам'яті.
      */
     bool loadLoopFromWav(const char* path, bool overlay = false, float gain = 1.0f, bool auto_play = true);
 
@@ -999,18 +1001,157 @@ namespace pixeler
   private:
     struct DspState;
 
+    /**
+     * @brief Виконує аудіозадачу до запиту зупинки.
+     *
+     * @param arg Вказівник на екземпляр синтезатора.
+     */
     static void __audioTask(void* arg);
 
+    /**
+     * @brief Формує аудіоблок і передає його на I2S.
+     */
     void __renderAndWriteBlock();
+
+    /**
+     * @brief Обробляє команди, отримані аудіозадачею.
+     */
     void __processCommands();
+
+    /**
+     * @brief Очищає утримувані та відкладені ноти.
+     */
+    void __clearHeldNotes();
+
+    /**
+     * @brief Миттєво зупиняє голоси та очищає буфери ефектів.
+     */
+    void __stopSound();
+
+    /**
+     * @brief Очищає стан і буфери реверберації.
+     */
+    void __clearReverb();
+
+    /**
+     * @brief Скидає транспорт синтезатора та позицію лупера.
+     */
+    void __resetTransport();
+
+    /**
+     * @brief Виконує або ставить у чергу команду лупера.
+     *
+     * @param cmd_type Тип команди.
+     */
+    void __processLoopCommand(uint8_t cmd_type);
+
+    /**
+     * @brief Запускає ноти, що очікують на межу квантизації.
+     */
+    void __triggerPendingNotes();
+
+    /**
+     * @brief Згладжує параметри аудіоблоку.
+     */
+    void __smoothParameters();
+
+    /**
+     * @brief Запускає голос синтезатора.
+     *
+     * @param src Джерело ноти.
+     * @param id Ідентифікатор ноти.
+     * @param freq_hz Частота ноти в герцах.
+     * @param vel Гучність ноти.
+     * @param auto_off_samples Кількість семплів до автоматичного вимкнення або нуль.
+     * @param use_base_freq Чи використовувати базову частоту.
+     * @param slide Чи застосовувати плавний перехід висоти.
+     */
     void __triggerVoice(uint8_t src, uint8_t id, float freq_hz, float vel, uint32_t auto_off_samples, bool use_base_freq, bool slide);
-    void __releaseVoice(uint8_t src, uint8_t id);
+
+    /**
+     * @brief Переводить відповідні голоси у фазу затухання.
+     *
+     * @param src Джерело нот.
+     * @param id Ідентифікатор ноти або маркер усіх нот джерела.
+     */
+    void __releaseVoice(uint8_t src, int32_t id);
+
+    /**
+     * @brief Запускає ударний інструмент.
+     *
+     * @param drum_idx Індекс інструмента.
+     * @param vel Сила удару.
+     */
     void __triggerDrum(uint8_t drum_idx, float vel);
+
+    /**
+     * @brief Формує стереоблок ударних.
+     *
+     * @param[out] out_l Лівий канал.
+     * @param[out] out_r Правий канал.
+     * @param frames Кількість аудіокадрів.
+     */
     void __renderDrums(float* out_l, float* out_r, uint32_t frames);
+
+    /**
+     * @brief Застосовує команду переходу стану лупера.
+     *
+     * @param cmd_type Тип команди.
+     */
     void __executeLoopTransition(uint8_t cmd_type);
+
+    /**
+     * @brief Завершує запис лупера та переходить у заданий стан, якщо доріжка достатньо довга.
+     *
+     * @param next_state Стан після успішного завершення запису.
+     */
+    void __finishLoopRecording(LooperState next_state);
+
+    /**
+     * @brief Згладжує краї записаної доріжки лупера.
+     */
     void __applyLoopSeamFade();
+
+    /**
+     * @brief Записує декодований фрагмент WAV у буфер лупера.
+     *
+     * @param stereo_chunk Вхідні стереосемпли.
+     * @param dst_frame Початковий кадр у буфері лупера.
+     * @param count Кількість кадрів.
+     * @param overlay Чи накладати фрагмент на наявну доріжку.
+     * @param existing_len Довжина наявної доріжки в кадрах.
+     */
     void __commitWavChunk(const float* stereo_chunk, uint32_t dst_frame, uint32_t count, bool overlay, uint32_t existing_len);
+
+    /**
+     * @brief Завершує облік файлової операції та звільняє її блокування.
+     *
+     * @param io_mutex Захоплений м'ютекс файлової операції.
+     */
+    void __endLoopIo(SemaphoreHandle_t io_mutex);
+
+    /**
+     * @brief Звільняє ресурси після невдалої ініціалізації.
+     */
     void __freeResources();
+
+    /**
+     * @brief Звільняє примітиви синхронізації та від'єднаний стан DSP.
+     *
+     * @param dsp Від'єднаний стан DSP або nullptr.
+     */
+    void __freeResources(DspState* dsp);
+
+    /**
+     * @brief Додає команду до черги аудіозадачі.
+     *
+     * @param type Тип команди.
+     * @param id Ідентифікатор ноти або інструмента.
+     * @param param Додатковий параметр.
+     * @param value Числове значення команди.
+     * @return true - Команду додано до черги.
+     * @return false - Синтезатор недоступний або черга заповнена.
+     */
     bool __pushCmd(uint8_t type, uint8_t id, uint8_t param, float value);
 
     mutable portMUX_TYPE _state_mux = portMUX_INITIALIZER_UNLOCKED;

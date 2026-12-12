@@ -3,6 +3,7 @@
 #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
 
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 
 #include <cmath>
 #include <cstring>
@@ -39,10 +40,19 @@ static constexpr uint32_t STOP_TIMEOUT_MS{2000u};
 static constexpr uint32_t MAX_SEEK_POS{0x7FFFFFFFu};
 static constexpr uint32_t TAP_TIMEOUT_MS{2000u};
 static constexpr uint32_t TAP_MIN_INTERVAL_MS{180u};
+static constexpr char AUDIO_TASK_NAME[]{"synth_dsp"};
 
 static constexpr uint16_t WAV_FMT_PCM{1u};
 static constexpr uint16_t WAV_FMT_IEEE_FLOAT{3u};
 static constexpr uint16_t WAV_FMT_EXTENSIBLE{0xFFFEu};
+static constexpr char WAV_RIFF_ID[]{"RIFF"};
+static constexpr char WAV_WAVE_ID[]{"WAVE"};
+static constexpr char WAV_FMT_ID[]{"fmt "};
+static constexpr char WAV_DATA_ID[]{"data"};
+static constexpr char FILE_READ_BINARY[]{"rb"};
+static constexpr char FILE_WRITE_BINARY[]{"wb"};
+static constexpr char WAV_SAVE_RECORDING_ERROR[]{"зупиніть запис перед збереженням WAV"};
+static constexpr char WAV_SAVE_EMPTY_ERROR[]{"немає записаної доріжки для збереження"};
 
 static constexpr float PI_F{3.14159265f};
 static constexpr float TWO_PI_F{6.28318530f};
@@ -152,12 +162,44 @@ static constexpr float DRUM_PAN_TABLE[DRUM_COUNT]{0.0f, 0.0f, -0.28f, -0.35f, 0.
 static constexpr float DRUM_DEFAULT_VOL[DRUM_COUNT]{0.95f, 0.82f, 0.58f, 0.62f, 0.72f, 0.78f, 0.75f, 0.55f};
 static constexpr float DRUM_DEFAULT_DECAY[DRUM_COUNT]{0.45f, 0.40f, 0.32f, 0.48f, 0.42f, 0.45f, 0.40f, 0.35f};
 
+static constexpr uint8_t DRUM_KICK{1u << static_cast<uint8_t>(pixeler::DrumType::KICK)};
+static constexpr uint8_t DRUM_SNARE{1u << static_cast<uint8_t>(pixeler::DrumType::SNARE)};
+static constexpr uint8_t DRUM_CLOSED_HAT{1u << static_cast<uint8_t>(pixeler::DrumType::CLOSED_HAT)};
+static constexpr uint8_t DRUM_OPEN_HAT{1u << static_cast<uint8_t>(pixeler::DrumType::OPEN_HAT)};
+static constexpr uint8_t DRUM_CLAP{1u << static_cast<uint8_t>(pixeler::DrumType::CLAP)};
+static constexpr uint8_t DRUM_TOM_LOW{1u << static_cast<uint8_t>(pixeler::DrumType::TOM_LOW)};
+static constexpr uint8_t DRUM_TOM_HIGH{1u << static_cast<uint8_t>(pixeler::DrumType::TOM_HIGH)};
+static constexpr uint8_t DRUM_COWBELL{1u << static_cast<uint8_t>(pixeler::DrumType::COWBELL)};
+static constexpr uint8_t DRUM_PRESET_COUNT{6u};
+static constexpr uint8_t DRUM_PRESET_LENGTH{16u};
+static constexpr uint8_t DRUM_PRESET_MASKS[DRUM_PRESET_COUNT][DRUM_PRESET_LENGTH]{
+    {DRUM_KICK, 0u, DRUM_OPEN_HAT, 0u, DRUM_KICK | DRUM_CLAP, 0u, DRUM_OPEN_HAT, DRUM_CLOSED_HAT,
+     DRUM_KICK, 0u, DRUM_OPEN_HAT, 0u, DRUM_KICK | DRUM_CLAP, 0u, DRUM_OPEN_HAT, DRUM_CLOSED_HAT},
+    {DRUM_KICK | DRUM_CLOSED_HAT, 0u, DRUM_CLOSED_HAT, 0u, DRUM_SNARE | DRUM_CLOSED_HAT, 0u, DRUM_CLOSED_HAT, DRUM_KICK,
+     DRUM_CLOSED_HAT, 0u, DRUM_KICK | DRUM_CLOSED_HAT, 0u, DRUM_SNARE | DRUM_CLOSED_HAT, 0u, DRUM_OPEN_HAT, 0u},
+    {DRUM_KICK | DRUM_CLOSED_HAT, 0u, DRUM_CLOSED_HAT, 0u, DRUM_SNARE | DRUM_CLOSED_HAT, 0u, DRUM_CLOSED_HAT, DRUM_SNARE,
+     DRUM_CLOSED_HAT, DRUM_SNARE, DRUM_KICK | DRUM_CLOSED_HAT, 0u, DRUM_SNARE | DRUM_CLOSED_HAT, 0u, DRUM_OPEN_HAT, DRUM_CLOSED_HAT},
+    {DRUM_KICK | DRUM_CLOSED_HAT, DRUM_CLOSED_HAT, DRUM_OPEN_HAT, DRUM_CLOSED_HAT, DRUM_KICK | DRUM_CLAP | DRUM_CLOSED_HAT, DRUM_CLOSED_HAT, DRUM_OPEN_HAT, DRUM_CLOSED_HAT,
+     DRUM_KICK | DRUM_CLOSED_HAT, DRUM_CLOSED_HAT, DRUM_OPEN_HAT, DRUM_TOM_LOW, DRUM_KICK | DRUM_CLAP | DRUM_CLOSED_HAT, DRUM_CLOSED_HAT, DRUM_OPEN_HAT, DRUM_TOM_HIGH},
+    {DRUM_KICK | DRUM_CLOSED_HAT, 0u, DRUM_CLOSED_HAT, 0u, DRUM_SNARE | DRUM_CLAP | DRUM_CLOSED_HAT, 0u, DRUM_CLOSED_HAT, 0u,
+     DRUM_KICK | DRUM_CLOSED_HAT, 0u, DRUM_KICK | DRUM_CLOSED_HAT, 0u, DRUM_SNARE | DRUM_CLAP | DRUM_CLOSED_HAT, DRUM_TOM_HIGH, DRUM_TOM_LOW, DRUM_OPEN_HAT},
+    {DRUM_KICK | DRUM_CLOSED_HAT, DRUM_CLOSED_HAT, DRUM_CLOSED_HAT, DRUM_COWBELL, DRUM_SNARE | DRUM_CLAP | DRUM_CLOSED_HAT, DRUM_CLOSED_HAT, DRUM_KICK | DRUM_CLOSED_HAT, DRUM_CLOSED_HAT,
+     DRUM_CLOSED_HAT, DRUM_CLOSED_HAT, DRUM_KICK | DRUM_CLOSED_HAT, DRUM_COWBELL, DRUM_SNARE | DRUM_CLAP | DRUM_CLOSED_HAT, DRUM_CLOSED_HAT, DRUM_OPEN_HAT, DRUM_CLOSED_HAT}};
+static constexpr uint8_t DRUM_PRESET_ACCENTS[DRUM_PRESET_COUNT][DRUM_PRESET_LENGTH]{
+    {DRUM_KICK, 0u, 0u, 0u, DRUM_CLAP, 0u, 0u, 0u, 0u, 0u, 0u, 0u, DRUM_CLAP},
+    {DRUM_KICK, 0u, 0u, 0u, DRUM_SNARE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, DRUM_SNARE},
+    {DRUM_KICK, 0u, 0u, 0u, DRUM_SNARE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, DRUM_SNARE},
+    {DRUM_KICK, 0u, 0u, 0u, DRUM_KICK, 0u, 0u, 0u, DRUM_KICK, 0u, 0u, 0u, DRUM_KICK},
+    {0u, 0u, 0u, 0u, DRUM_SNARE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, DRUM_SNARE},
+    {DRUM_KICK, 0u, 0u, 0u, DRUM_SNARE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, DRUM_SNARE}};
+
 static constexpr uint32_t NOISE_INIT_SEED{0x12345678u};
 static constexpr uint8_t MIDI_NOTE_NONE{0xFFu};
 
 static constexpr uint8_t VOICE_SRC_MANUAL{0u};
 static constexpr uint8_t VOICE_SRC_SEQ{1u};
 static constexpr uint8_t VOICE_SRC_ARP{2u};
+static constexpr int32_t VOICE_ID_ALL{-1};
 
 static constexpr uint8_t CMD_NOTE_ON{1u};
 static constexpr uint8_t CMD_NOTE_ON_BASE{2u};
@@ -414,6 +456,21 @@ namespace
     return ((step_in_bar & 1u) == 0u) ? (base_16th * (1.0f + swing_amt)) : (base_16th * (1.0f - swing_amt));
   }
 
+  /**
+   * @brief Знаходить найближчий крок патерну для живого запису.
+   *
+   * @param step Поточний крок.
+   * @param length Довжина патерну, більша за нуль.
+   * @param sample_pos Поточна позиція в кроці.
+   * @param step_length Тривалість кроку в семплах.
+   * @return Індекс найближчого кроку.
+   */
+  inline uint8_t nearestRecordStep(uint8_t step, uint8_t length, float sample_pos, float step_length)
+  {
+    const float progress = (step_length > 0.0f) ? (sample_pos / step_length) : 0.0f;
+    return (progress < 0.5f) ? static_cast<uint8_t>(step % length) : static_cast<uint8_t>((step + 1u) % length);
+  }
+
   inline float sampleSineLut(const float* sine_lut, float phase)
   {
     const float pos = phase * SINE_LUT_SIZE_F;
@@ -523,6 +580,58 @@ namespace pixeler
     bool slide;
   };
 
+  /**
+   * @brief Готує вільний або відібраний голос до нової ноти.
+   *
+   * @param[in,out] voice Стан голосу.
+   * @param freq_hz Початкова частота в герцах.
+   * @param idle Чи був голос вільним.
+   */
+  static inline void resetVoice(Voice& voice, float freq_hz, bool idle)
+  {
+    voice.freq_hz = freq_hz;
+    voice.phase = 0.0f;
+    voice.phase2 = 0.33f;
+    voice.phase3 = 0.67f;
+    voice.sub_phase = 0.0f;
+    voice.env = 0.0f;
+    voice.svf_ic1eq = 0.0f;
+    voice.svf_ic2eq = 0.0f;
+    voice.last_cutoff = -1.0f;
+    voice.last_res = -1.0f;
+    if (idle)
+    {
+      voice.prev_sample = 0.0f;
+      voice.steal_sample = 0.0f;
+      voice.steal_fade = 0.0f;
+    }
+    else
+    {
+      voice.steal_sample = voice.prev_sample;
+      voice.steal_fade = 1.0f;
+    }
+  }
+
+  /**
+   * @brief Завершує утримання голосу та запускає його затухання.
+   *
+   * @param[in,out] voice Стан голосу.
+   */
+  static inline void releaseVoice(Voice& voice)
+  {
+    voice.gate = false;
+    voice.auto_off_samples = 0u;
+    if (voice.env <= ENV_SILENCE_THRESHOLD)
+    {
+      voice.env = 0.0f;
+      voice.stage = ENV_IDLE;
+    }
+    else
+    {
+      voice.stage = ENV_RELEASE;
+    }
+  }
+
   struct DrumVoice
   {
     float phase;
@@ -555,6 +664,7 @@ namespace pixeler
   {
     float freq_hz;
     uint8_t id;
+    bool pressed;
   };
 
   struct SeqStep
@@ -564,6 +674,19 @@ namespace pixeler
     bool accent;
     bool slide;
   };
+
+  /**
+   * @brief Очищає ноти та параметри кроку секвенсора.
+   *
+   * @param[out] step Крок секвенсора.
+   */
+  static void clearSeqStepData(SeqStep& step)
+  {
+    memset(step.notes, MIDI_NOTE_NONE, sizeof(step.notes));
+    step.count = 0u;
+    step.accent = false;
+    step.slide = false;
+  }
 
   struct DrumStep
   {
@@ -725,6 +848,7 @@ namespace pixeler
     float smooth_detune;
     float smooth_glide;
     float smooth_sustain;
+    float poly_gain;
 
     float lfo_phase;
     float lfo_sh_val;
@@ -855,6 +979,7 @@ namespace pixeler
     _dsp->max_freq_hz = sr_f * MAX_FREQ_RATIO;
     _dsp->noise_state = NOISE_INIT_SEED;
     _dsp->prev_lfo_amp_gain = 1.0f;
+    _dsp->poly_gain = 1.0f;
     _dsp->arp_dir = 1;
     _dsp->metro_decay_mult = expf(-1.0f / (METRO_DECAY_SEC * sr_f));
     _dsp->lim_attack_coeff = 1.0f - expf(-1.0f / (LIMITER_ATTACK_SEC * sr_f));
@@ -1113,7 +1238,7 @@ namespace pixeler
 
     const BaseType_t created = xTaskCreatePinnedToCore(
         __audioTask,
-        "synth_dsp",
+        AUDIO_TASK_NAME,
         AUDIO_TASK_STACK_BYTES,
         this,
         AUDIO_TASK_PRIORITY,
@@ -1168,8 +1293,8 @@ namespace pixeler
 
     if (!task_stopped)
     {
-      log_e("SynthGenerator: таймаут зупинки аудіо-задачі, звільнення ресурсів скасовано");
-      return;
+      log_e("SynthGenerator: таймаут зупинки аудіо-задачі, перезапуск пристрою");
+      esp_restart();
     }
 
     delay(2u);
@@ -1184,33 +1309,7 @@ namespace pixeler
     _sample_rate = 0u;
     portEXIT_CRITICAL(&_state_mux);
 
-    if (_io_mutex)
-    {
-      vSemaphoreDelete(_io_mutex);
-      _io_mutex = nullptr;
-    }
-
-    if (_loop_mutex)
-    {
-      vSemaphoreDelete(_loop_mutex);
-      _loop_mutex = nullptr;
-    }
-
-    if (_stop_sem)
-    {
-      vSemaphoreDelete(_stop_sem);
-      _stop_sem = nullptr;
-    }
-
-    if (old_dsp)
-    {
-      free(old_dsp->loop_buf);
-      free(old_dsp->reverb_mem);
-      free(old_dsp->delay_buf_r);
-      free(old_dsp->delay_buf_l);
-      free(old_dsp->chorus_buf);
-      free(old_dsp);
-    }
+    __freeResources(old_dsp);
   }
 
   bool SynthGenerator::isInited() const
@@ -2030,13 +2129,7 @@ namespace pixeler
 
     portENTER_CRITICAL(&_state_mux);
     if (_is_inited && _dsp)
-    {
-      SeqStep& st = _dsp->seq_steps[step];
-      memset(st.notes, MIDI_NOTE_NONE, sizeof(st.notes));
-      st.count = 0u;
-      st.accent = false;
-      st.slide = false;
-    }
+      clearSeqStepData(_dsp->seq_steps[step]);
     portEXIT_CRITICAL(&_state_mux);
   }
 
@@ -2046,12 +2139,7 @@ namespace pixeler
     if (_is_inited && _dsp)
     {
       for (uint32_t s{0u}; s < MAX_SEQ_STEPS; ++s)
-      {
-        memset(_dsp->seq_steps[s].notes, MIDI_NOTE_NONE, sizeof(_dsp->seq_steps[s].notes));
-        _dsp->seq_steps[s].count = 0u;
-        _dsp->seq_steps[s].accent = false;
-        _dsp->seq_steps[s].slide = false;
-      }
+        clearSeqStepData(_dsp->seq_steps[s]);
     }
     portEXIT_CRITICAL(&_state_mux);
   }
@@ -2327,91 +2415,13 @@ namespace pixeler
     }
 
     memset(_dsp->drum_steps, 0, sizeof(_dsp->drum_steps));
-    _dsp->target.drum_len = 16u;
+    _dsp->target.drum_len = DRUM_PRESET_LENGTH;
 
-    const uint8_t K = 1u << static_cast<uint8_t>(DrumType::KICK);
-    const uint8_t S = 1u << static_cast<uint8_t>(DrumType::SNARE);
-    const uint8_t CH = 1u << static_cast<uint8_t>(DrumType::CLOSED_HAT);
-    const uint8_t OH = 1u << static_cast<uint8_t>(DrumType::OPEN_HAT);
-    const uint8_t CP = 1u << static_cast<uint8_t>(DrumType::CLAP);
-    const uint8_t TL = 1u << static_cast<uint8_t>(DrumType::TOM_LOW);
-    const uint8_t TH = 1u << static_cast<uint8_t>(DrumType::TOM_HIGH);
-    const uint8_t CB = 1u << static_cast<uint8_t>(DrumType::COWBELL);
-
-    const uint8_t idx = static_cast<uint8_t>(preset_idx % 6u);
-    DrumStep* st = _dsp->drum_steps;
-
-    if (idx == 0u)
+    const uint8_t idx = preset_idx % DRUM_PRESET_COUNT;
+    for (uint8_t i{0u}; i < DRUM_PRESET_LENGTH; ++i)
     {
-      // House 4-on-the-floor
-      const uint8_t pat[16]{
-          K, 0u, OH, 0u, K | CP, 0u, OH, CH,
-          K, 0u, OH, 0u, K | CP, 0u, OH, CH};
-      for (uint8_t i{0u}; i < 16u; ++i)
-        st[i].mask = pat[i];
-      st[0].accent_mask = K;
-      st[4].accent_mask = CP;
-      st[12].accent_mask = CP;
-    }
-    else if (idx == 1u)
-    {
-      // BoomBap Hip-Hop
-      const uint8_t pat[16]{
-          K | CH, 0u, CH, 0u, S | CH, 0u, CH, K,
-          CH, 0u, K | CH, 0u, S | CH, 0u, OH, 0u};
-      for (uint8_t i{0u}; i < 16u; ++i)
-        st[i].mask = pat[i];
-      st[0].accent_mask = K;
-      st[4].accent_mask = S;
-      st[12].accent_mask = S;
-    }
-    else if (idx == 2u)
-    {
-      // Breakbeat / DnB
-      const uint8_t pat[16]{
-          K | CH, 0u, CH, 0u, S | CH, 0u, CH, S,
-          CH, S, K | CH, 0u, S | CH, 0u, OH, CH};
-      for (uint8_t i{0u}; i < 16u; ++i)
-        st[i].mask = pat[i];
-      st[0].accent_mask = K;
-      st[4].accent_mask = S;
-      st[12].accent_mask = S;
-    }
-    else if (idx == 3u)
-    {
-      // Techno
-      const uint8_t pat[16]{
-          K | CH, CH, OH, CH, K | CP | CH, CH, OH, CH,
-          K | CH, CH, OH, TL, K | CP | CH, CH, OH, TH};
-      for (uint8_t i{0u}; i < 16u; ++i)
-        st[i].mask = pat[i];
-      st[0].accent_mask = K;
-      st[4].accent_mask = K;
-      st[8].accent_mask = K;
-      st[12].accent_mask = K;
-    }
-    else if (idx == 4u)
-    {
-      // Synthwave
-      const uint8_t pat[16]{
-          K | CH, 0u, CH, 0u, S | CP | CH, 0u, CH, 0u,
-          K | CH, 0u, K | CH, 0u, S | CP | CH, TH, TL, OH};
-      for (uint8_t i{0u}; i < 16u; ++i)
-        st[i].mask = pat[i];
-      st[4].accent_mask = S;
-      st[12].accent_mask = S;
-    }
-    else
-    {
-      // Electro 808
-      const uint8_t pat[16]{
-          K | CH, CH, CH, CB, S | CP | CH, CH, K | CH, CH,
-          CH, CH, K | CH, CB, S | CP | CH, CH, OH, CH};
-      for (uint8_t i{0u}; i < 16u; ++i)
-        st[i].mask = pat[i];
-      st[0].accent_mask = K;
-      st[4].accent_mask = S;
-      st[12].accent_mask = S;
+      _dsp->drum_steps[i].mask = DRUM_PRESET_MASKS[idx][i];
+      _dsp->drum_steps[i].accent_mask = DRUM_PRESET_ACCENTS[idx][i];
     }
 
     portEXIT_CRITICAL(&_state_mux);
@@ -2670,6 +2680,14 @@ namespace pixeler
     return peak;
   }
 
+  void SynthGenerator::__endLoopIo(SemaphoreHandle_t io_mutex)
+  {
+    xSemaphoreGive(io_mutex);
+    portENTER_CRITICAL(&_state_mux);
+    --_active_io_count;
+    portEXIT_CRITICAL(&_state_mux);
+  }
+
   bool SynthGenerator::loadLoopFromWav(const char* path, bool overlay, float gain, bool auto_play)
   {
     if (!path || path[0] == '\0' || std::isnan(gain) || std::isinf(gain))
@@ -2700,30 +2718,24 @@ namespace pixeler
 
     if (aborted_early)
     {
-      xSemaphoreGive(io_mux);
-      portENTER_CRITICAL(&_state_mux);
-      --_active_io_count;
-      portEXIT_CRITICAL(&_state_mux);
+      __endLoopIo(io_mux);
       return false;
     }
 
     DspState& dsp = *_dsp;
     const size_t file_size = _fs.getFileSize(path);
-    FILE* file = (file_size >= sizeof(WavFileHeader)) ? _fs.openFile(path, "rb") : nullptr;
+    FILE* file = (file_size >= sizeof(WavFileHeader)) ? _fs.openFile(path, FILE_READ_BINARY) : nullptr;
     if (!file)
     {
       log_e("SynthGenerator: WAV-файл відсутній або не відкривається (%s)", path);
-      xSemaphoreGive(io_mux);
-      portENTER_CRITICAL(&_state_mux);
-      --_active_io_count;
-      portEXIT_CRITICAL(&_state_mux);
+      __endLoopIo(io_mux);
       return false;
     }
 
     WavRiffHeader riff{};
     const bool header_ok = _fs.readFromFileExact(file, &riff, sizeof(riff), 0u) &&
-        (memcmp(riff.riff_id, "RIFF", 4u) == 0) &&
-        (memcmp(riff.wave_id, "WAVE", 4u) == 0);
+        (memcmp(riff.riff_id, WAV_RIFF_ID, sizeof(riff.riff_id)) == 0) &&
+        (memcmp(riff.wave_id, WAV_WAVE_ID, sizeof(riff.wave_id)) == 0);
 
     WavFmtBody fmt{};
     bool has_fmt{false};
@@ -2740,7 +2752,7 @@ namespace pixeler
 
       pos += sizeof(WavChunkHeader);
 
-      if (memcmp(chunk.id, "fmt ", 4u) == 0)
+      if (memcmp(chunk.id, WAV_FMT_ID, sizeof(chunk.id)) == 0)
       {
         if (chunk.size < sizeof(WavFmtBody) || chunk.size > file_size - pos)
           break;
@@ -2779,11 +2791,13 @@ namespace pixeler
         if (has_data)
           break;
       }
-      else if (memcmp(chunk.id, "data", 4u) == 0)
+      else if (memcmp(chunk.id, WAV_DATA_ID, sizeof(chunk.id)) == 0)
       {
+        if (chunk.size > file_size - pos)
+          break;
+
         data_offset = pos;
-        const size_t avail = file_size - pos;
-        data_size = (chunk.size > avail) ? avail : chunk.size;
+        data_size = chunk.size;
         has_data = true;
         if (has_fmt)
           break;
@@ -2834,10 +2848,7 @@ namespace pixeler
     {
       log_e("SynthGenerator: непідтримуваний або порожній WAV (%s)", path);
       _fs.closeFile(file);
-      xSemaphoreGive(io_mux);
-      portENTER_CRITICAL(&_state_mux);
-      --_active_io_count;
-      portEXIT_CRITICAL(&_state_mux);
+      __endLoopIo(io_mux);
       return false;
     }
 
@@ -2849,32 +2860,47 @@ namespace pixeler
       free(raw_buf);
       free(mix_buf);
       _fs.closeFile(file);
-      xSemaphoreGive(io_mux);
-      portENTER_CRITICAL(&_state_mux);
-      --_active_io_count;
-      portEXIT_CRITICAL(&_state_mux);
+      __endLoopIo(io_mux);
       return false;
     }
 
     xSemaphoreTake(_loop_mutex, portMAX_DELAY);
+    const uint32_t saved_len = dsp.loop_len_frames;
+    const uint32_t saved_pos = dsp.loop_pos_frame;
+    const float saved_frac = dsp.loop_pos_frac;
+    const LooperState saved_state = dsp.looper_state;
+    const uint8_t saved_pending = dsp.pending_loop_cmd;
+    dsp.loop_write_locked = true;
+    portENTER_CRITICAL(&_state_mux);
+    dsp.snap_loop_io_busy = true;
+    portEXIT_CRITICAL(&_state_mux);
+    xSemaphoreGive(_loop_mutex);
+
+    const uint32_t backup_bytes = saved_len * 2u * sizeof(int16_t);
+    int16_t* loop_backup = backup_bytes ? static_cast<int16_t*>(ps_malloc(backup_bytes)) : nullptr;
+    if (backup_bytes && !loop_backup)
+    {
+      log_e("SynthGenerator: не вдалося виділити резервний буфер лупера");
+      xSemaphoreTake(_loop_mutex, portMAX_DELAY);
+      dsp.loop_write_locked = false;
+      portENTER_CRITICAL(&_state_mux);
+      dsp.snap_loop_io_busy = false;
+      portEXIT_CRITICAL(&_state_mux);
+      xSemaphoreGive(_loop_mutex);
+      free(raw_buf);
+      free(mix_buf);
+      _fs.closeFile(file);
+      __endLoopIo(io_mux);
+      return false;
+    }
+
+    if (backup_bytes)
+      memcpy(loop_backup, dsp.loop_buf, backup_bytes);
+
+    xSemaphoreTake(_loop_mutex, portMAX_DELAY);
     dsp.pending_loop_cmd = 0u;
     if (dsp.looper_state == LooperState::RECORDING)
-    {
-      if (dsp.loop_len_frames >= MIN_LOOP_FRAMES)
-      {
-        __applyLoopSeamFade();
-        dsp.loop_pos_frame = 0u;
-        dsp.loop_pos_frac = 0.0f;
-        dsp.looper_state = LooperState::PLAYING;
-      }
-      else
-      {
-        dsp.loop_len_frames = 0u;
-        dsp.loop_pos_frame = 0u;
-        dsp.loop_pos_frac = 0.0f;
-        dsp.looper_state = LooperState::EMPTY;
-      }
-    }
+      __finishLoopRecording(LooperState::PLAYING);
 
     const bool do_overlay = overlay && (dsp.loop_len_frames >= MIN_LOOP_FRAMES);
     const uint32_t existing_len = do_overlay ? dsp.loop_len_frames : 0u;
@@ -2886,9 +2912,7 @@ namespace pixeler
       dsp.loop_pos_frac = 0.0f;
     }
 
-    dsp.loop_write_locked = true;
     portENTER_CRITICAL(&_state_mux);
-    dsp.snap_loop_io_busy = true;
     dsp.snap_loop_pending = false;
     portEXIT_CRITICAL(&_state_mux);
     xSemaphoreGive(_loop_mutex);
@@ -3072,47 +3096,43 @@ namespace pixeler
     free(mix_buf);
     _fs.closeFile(file);
 
-    bool result{false};
+    const bool result = !io_error && (do_overlay ? dst_frame > 0u : dst_frame >= MIN_LOOP_FRAMES);
+    if (!result && backup_bytes)
+      memcpy(dsp.loop_buf, loop_backup, backup_bytes);
+
+    free(loop_backup);
     xSemaphoreTake(_loop_mutex, portMAX_DELAY);
-    if (!io_error)
+    if (result)
     {
       if (do_overlay)
       {
         if (dst_frame > existing_len)
           dsp.loop_len_frames = dst_frame;
 
-        if (dst_frame > 0u)
-          __applyLoopSeamFade();
+        __applyLoopSeamFade();
 
         if (auto_play && dsp.looper_state == LooperState::STOPPED)
           dsp.looper_state = LooperState::PLAYING;
-
-        result = (dst_frame > 0u);
       }
-      else if (dst_frame >= MIN_LOOP_FRAMES)
+      else
       {
         dsp.loop_len_frames = dst_frame;
         dsp.loop_pos_frame = 0u;
         dsp.loop_pos_frac = 0.0f;
+        portENTER_CRITICAL(&_state_mux);
         dsp.loop_base_bpm = dsp.target.bpm;
+        portEXIT_CRITICAL(&_state_mux);
         __applyLoopSeamFade();
         dsp.looper_state = auto_play ? LooperState::PLAYING : LooperState::STOPPED;
-        result = true;
-      }
-      else
-      {
-        dsp.loop_len_frames = 0u;
-        dsp.loop_pos_frame = 0u;
-        dsp.loop_pos_frac = 0.0f;
-        dsp.looper_state = LooperState::EMPTY;
       }
     }
-    else if (!do_overlay)
+    else
     {
-      dsp.loop_len_frames = 0u;
-      dsp.loop_pos_frame = 0u;
-      dsp.loop_pos_frac = 0.0f;
-      dsp.looper_state = LooperState::EMPTY;
+      dsp.loop_len_frames = saved_len;
+      dsp.loop_pos_frame = saved_pos;
+      dsp.loop_pos_frac = saved_frac;
+      dsp.looper_state = saved_state;
+      dsp.pending_loop_cmd = saved_pending;
     }
 
     dsp.loop_write_locked = false;
@@ -3120,14 +3140,12 @@ namespace pixeler
     dsp.snap_looper_state = dsp.looper_state;
     dsp.snap_loop_len_frames = dsp.loop_len_frames;
     dsp.snap_loop_pos_frame = dsp.loop_pos_frame;
+    dsp.snap_loop_pending = dsp.pending_loop_cmd != 0u;
     dsp.snap_loop_io_busy = false;
     portEXIT_CRITICAL(&_state_mux);
     xSemaphoreGive(_loop_mutex);
 
-    xSemaphoreGive(io_mux);
-    portENTER_CRITICAL(&_state_mux);
-    --_active_io_count;
-    portEXIT_CRITICAL(&_state_mux);
+    __endLoopIo(io_mux);
 
     if (!result)
       log_e("SynthGenerator: помилка завантаження WAV-доріжки (%s)", path);
@@ -3164,10 +3182,7 @@ namespace pixeler
 
     if (aborted_early)
     {
-      xSemaphoreGive(io_mux);
-      portENTER_CRITICAL(&_state_mux);
-      --_active_io_count;
-      portEXIT_CRITICAL(&_state_mux);
+      __endLoopIo(io_mux);
       return false;
     }
 
@@ -3177,11 +3192,8 @@ namespace pixeler
     {
       const bool is_rec = (dsp.looper_state == LooperState::RECORDING);
       xSemaphoreGive(_loop_mutex);
-      xSemaphoreGive(io_mux);
-      portENTER_CRITICAL(&_state_mux);
-      --_active_io_count;
-      portEXIT_CRITICAL(&_state_mux);
-      log_e("SynthGenerator: %s", is_rec ? "зупиніть запис перед збереженням WAV" : "немає записаної доріжки для збереження");
+      __endLoopIo(io_mux);
+      log_e("SynthGenerator: %s", is_rec ? WAV_SAVE_RECORDING_ERROR : WAV_SAVE_EMPTY_ERROR);
       return false;
     }
 
@@ -3197,15 +3209,15 @@ namespace pixeler
 
     if (io_buf)
     {
-      FILE* file = _fs.openFile(path, "wb");
+      FILE* file = _fs.openFile(path, FILE_WRITE_BINARY);
       if (file)
       {
         const uint32_t data_bytes = save_frames * 2u * sizeof(int16_t);
         WavFileHeader hdr{};
-        memcpy(hdr.riff_id, "RIFF", 4u);
+        memcpy(hdr.riff_id, WAV_RIFF_ID, sizeof(hdr.riff_id));
         hdr.riff_size = 36u + data_bytes;
-        memcpy(hdr.wave_id, "WAVE", 4u);
-        memcpy(hdr.fmt_id, "fmt ", 4u);
+        memcpy(hdr.wave_id, WAV_WAVE_ID, sizeof(hdr.wave_id));
+        memcpy(hdr.fmt_id, WAV_FMT_ID, sizeof(hdr.fmt_id));
         hdr.fmt_size = 16u;
         hdr.audio_format = WAV_FMT_PCM;
         hdr.num_channels = 2u;
@@ -3213,7 +3225,7 @@ namespace pixeler
         hdr.block_align = 4u;
         hdr.byte_rate = _sample_rate * hdr.block_align;
         hdr.bits_per_sample = 16u;
-        memcpy(hdr.data_id, "data", 4u);
+        memcpy(hdr.data_id, WAV_DATA_ID, sizeof(hdr.data_id));
         hdr.data_size = data_bytes;
 
         ok = (_fs.writeToFile(file, &hdr, sizeof(hdr)) == sizeof(hdr));
@@ -3269,10 +3281,7 @@ namespace pixeler
     portEXIT_CRITICAL(&_state_mux);
     xSemaphoreGive(_loop_mutex);
 
-    xSemaphoreGive(io_mux);
-    portENTER_CRITICAL(&_state_mux);
-    --_active_io_count;
-    portEXIT_CRITICAL(&_state_mux);
+    __endLoopIo(io_mux);
 
     if (!ok)
       log_e("SynthGenerator: не вдалося зберегти WAV-файл (%s)", path);
@@ -3353,28 +3362,8 @@ namespace pixeler
       const bool is_idle = (v.stage == ENV_IDLE);
       v.id = id;
       v.src = VOICE_SRC_MANUAL;
-      v.freq_hz = freq_hz;
       v.target_freq_hz = freq_hz;
-      v.phase = 0.0f;
-      v.phase2 = 0.33f;
-      v.phase3 = 0.67f;
-      v.sub_phase = 0.0f;
-      v.env = 0.0f;
-      v.svf_ic1eq = 0.0f;
-      v.svf_ic2eq = 0.0f;
-      v.last_cutoff = -1.0f;
-      v.last_res = -1.0f;
-      if (is_idle)
-      {
-        v.prev_sample = 0.0f;
-        v.steal_sample = 0.0f;
-        v.steal_fade = 0.0f;
-      }
-      else
-      {
-        v.steal_sample = v.prev_sample;
-        v.steal_fade = 1.0f;
-      }
+      resetVoice(v, freq_hz, is_idle);
       v.vel = vel;
       v.auto_off_samples = auto_off_samples;
       v.stage = ENV_ATTACK;
@@ -3450,41 +3439,14 @@ namespace pixeler
     v.src = src;
     v.target_freq_hz = freq_hz;
 
-    if (!is_retrigger)
-    {
-      v.freq_hz = freq_hz;
-      v.phase = 0.0f;
-      v.phase2 = 0.33f;
-      v.phase3 = 0.67f;
-      v.sub_phase = 0.0f;
-      v.env = 0.0f;
-      v.svf_ic1eq = 0.0f;
-      v.svf_ic2eq = 0.0f;
-      v.last_cutoff = -1.0f;
-      v.last_res = -1.0f;
-      v.prev_sample = 0.0f;
-      v.steal_sample = 0.0f;
-      v.steal_fade = 0.0f;
-    }
-    else if (keep_smooth_retrigger)
+    if (is_retrigger && keep_smooth_retrigger)
     {
       if (!use_base_freq)
         v.freq_hz = freq_hz;
     }
     else
     {
-      v.freq_hz = freq_hz;
-      v.phase = 0.0f;
-      v.phase2 = 0.33f;
-      v.phase3 = 0.67f;
-      v.sub_phase = 0.0f;
-      v.env = 0.0f;
-      v.svf_ic1eq = 0.0f;
-      v.svf_ic2eq = 0.0f;
-      v.last_cutoff = -1.0f;
-      v.last_res = -1.0f;
-      v.steal_sample = v.prev_sample;
-      v.steal_fade = 1.0f;
+      resetVoice(v, freq_hz, !is_retrigger);
     }
 
     v.vel = vel;
@@ -3496,7 +3458,7 @@ namespace pixeler
     v.age = ++dsp.voice_age_counter;
   }
 
-  void SynthGenerator::__releaseVoice(uint8_t src, uint8_t id)
+  void SynthGenerator::__releaseVoice(uint8_t src, int32_t id)
   {
     DspState& dsp = *_dsp;
     for (uint32_t v{0u}; v < MAX_VOICES; ++v)
@@ -3505,20 +3467,10 @@ namespace pixeler
       if (!voice.gate || voice.src != src)
         continue;
 
-      if (id != MIDI_NOTE_NONE && voice.id != id)
+      if (id != VOICE_ID_ALL && voice.id != id)
         continue;
 
-      voice.gate = false;
-      voice.auto_off_samples = 0u;
-      if (voice.env <= ENV_SILENCE_THRESHOLD)
-      {
-        voice.env = 0.0f;
-        voice.stage = ENV_IDLE;
-      }
-      else
-      {
-        voice.stage = ENV_RELEASE;
-      }
+      releaseVoice(voice);
     }
   }
 
@@ -3620,9 +3572,17 @@ namespace pixeler
     memset(out_l, 0, frames * sizeof(float));
     memset(out_r, 0, frames * sizeof(float));
 
-    const float drum_gain = dsp.smooth_drum_vol * DRUM_BUS_GAIN;
-    if (drum_gain <= EFFECT_OFF_THRESHOLD)
-      return;
+    const float level = dsp.smooth_drum_vol * DRUM_BUS_GAIN;
+    const float drum_gain = (level <= EFFECT_OFF_THRESHOLD) ? 0.0f : level;
+    if (drum_gain == 0.0f)
+    {
+      bool active{false};
+      for (uint32_t d{0u}; d < DRUM_COUNT; ++d)
+        active |= dsp.drums[d].active;
+
+      if (!active)
+        return;
+    }
 
     const float sr_f = static_cast<float>(_sample_rate);
     const float inv_sr = dsp.inv_sample_rate;
@@ -3822,42 +3782,12 @@ namespace pixeler
     else if (cmd_type == CMD_LOOP_REC_STOP)
     {
       if (dsp.looper_state == LooperState::RECORDING)
-      {
-        if (dsp.loop_len_frames >= MIN_LOOP_FRAMES)
-        {
-          __applyLoopSeamFade();
-          dsp.loop_pos_frame = 0u;
-          dsp.loop_pos_frac = 0.0f;
-          dsp.looper_state = LooperState::PLAYING;
-        }
-        else
-        {
-          dsp.loop_len_frames = 0u;
-          dsp.loop_pos_frame = 0u;
-          dsp.loop_pos_frac = 0.0f;
-          dsp.looper_state = LooperState::EMPTY;
-        }
-      }
+        __finishLoopRecording(LooperState::PLAYING);
     }
     else if (cmd_type == CMD_LOOP_OVERDUB_START)
     {
       if (dsp.looper_state == LooperState::RECORDING)
-      {
-        if (dsp.loop_len_frames >= MIN_LOOP_FRAMES)
-        {
-          __applyLoopSeamFade();
-          dsp.loop_pos_frame = 0u;
-          dsp.loop_pos_frac = 0.0f;
-          dsp.looper_state = LooperState::OVERDUBBING;
-        }
-        else
-        {
-          dsp.loop_len_frames = 0u;
-          dsp.loop_pos_frame = 0u;
-          dsp.loop_pos_frac = 0.0f;
-          dsp.looper_state = LooperState::EMPTY;
-        }
-      }
+        __finishLoopRecording(LooperState::OVERDUBBING);
       else if (dsp.loop_len_frames >= MIN_LOOP_FRAMES)
       {
         dsp.loop_pos_frac = 0.0f;
@@ -3872,22 +3802,7 @@ namespace pixeler
     else if (cmd_type == CMD_LOOP_PLAY)
     {
       if (dsp.looper_state == LooperState::RECORDING)
-      {
-        if (dsp.loop_len_frames >= MIN_LOOP_FRAMES)
-        {
-          __applyLoopSeamFade();
-          dsp.loop_pos_frame = 0u;
-          dsp.loop_pos_frac = 0.0f;
-          dsp.looper_state = LooperState::PLAYING;
-        }
-        else
-        {
-          dsp.loop_len_frames = 0u;
-          dsp.loop_pos_frame = 0u;
-          dsp.loop_pos_frac = 0.0f;
-          dsp.looper_state = LooperState::EMPTY;
-        }
-      }
+        __finishLoopRecording(LooperState::PLAYING);
       else if (dsp.loop_len_frames >= MIN_LOOP_FRAMES)
       {
         dsp.looper_state = LooperState::PLAYING;
@@ -3896,22 +3811,7 @@ namespace pixeler
     else if (cmd_type == CMD_LOOP_STOP)
     {
       if (dsp.looper_state == LooperState::RECORDING)
-      {
-        if (dsp.loop_len_frames >= MIN_LOOP_FRAMES)
-        {
-          __applyLoopSeamFade();
-          dsp.loop_pos_frame = 0u;
-          dsp.loop_pos_frac = 0.0f;
-          dsp.looper_state = LooperState::STOPPED;
-        }
-        else
-        {
-          dsp.loop_len_frames = 0u;
-          dsp.loop_pos_frame = 0u;
-          dsp.loop_pos_frac = 0.0f;
-          dsp.looper_state = LooperState::EMPTY;
-        }
-      }
+        __finishLoopRecording(LooperState::STOPPED);
       else if (dsp.loop_len_frames >= MIN_LOOP_FRAMES)
       {
         dsp.loop_pos_frame = 0u;
@@ -3926,6 +3826,23 @@ namespace pixeler
       dsp.loop_pos_frac = 0.0f;
       dsp.looper_state = LooperState::EMPTY;
     }
+  }
+
+  void SynthGenerator::__finishLoopRecording(LooperState next_state)
+  {
+    DspState& dsp = *_dsp;
+    if (dsp.loop_len_frames >= MIN_LOOP_FRAMES)
+    {
+      __applyLoopSeamFade();
+      dsp.looper_state = next_state;
+    }
+    else
+    {
+      dsp.loop_len_frames = 0u;
+      dsp.looper_state = LooperState::EMPTY;
+    }
+    dsp.loop_pos_frame = 0u;
+    dsp.loop_pos_frac = 0.0f;
   }
 
   void SynthGenerator::__applyLoopSeamFade()
@@ -3985,6 +3902,132 @@ namespace pixeler
     xSemaphoreGive(_loop_mutex);
   }
 
+  void SynthGenerator::__clearHeldNotes()
+  {
+    DspState& dsp = *_dsp;
+    dsp.held_key_count = 0u;
+    dsp.physical_key_count = 0u;
+    for (uint32_t p{0u}; p < MAX_VOICES; ++p)
+      dsp.pending_notes[p].active = false;
+  }
+
+  void SynthGenerator::__clearReverb()
+  {
+    DspState& dsp = *_dsp;
+    memset(dsp.reverb_mem, 0, dsp.reverb_total_samples * sizeof(float));
+    for (uint32_t i{0u}; i < REVERB_NUM_COMBS; ++i)
+    {
+      dsp.comb_l[i].filter_store = 0.0f;
+      dsp.comb_l[i].idx = 0u;
+      dsp.comb_r[i].filter_store = 0.0f;
+      dsp.comb_r[i].idx = 0u;
+    }
+    for (uint32_t i{0u}; i < REVERB_NUM_ALLPASS; ++i)
+    {
+      dsp.ap_l[i].idx = 0u;
+      dsp.ap_r[i].idx = 0u;
+    }
+    dsp.reverb_active = false;
+  }
+
+  void SynthGenerator::__stopSound()
+  {
+    DspState& dsp = *_dsp;
+    __clearHeldNotes();
+
+    for (uint32_t v{0u}; v < MAX_VOICES; ++v)
+    {
+      dsp.voices[v].stage = ENV_IDLE;
+      dsp.voices[v].env = 0.0f;
+      dsp.voices[v].gate = false;
+      dsp.voices[v].auto_off_samples = 0u;
+      dsp.voices[v].svf_ic1eq = 0.0f;
+      dsp.voices[v].svf_ic2eq = 0.0f;
+      dsp.voices[v].prev_sample = 0.0f;
+      dsp.voices[v].steal_fade = 0.0f;
+    }
+
+    for (uint32_t d{0u}; d < DRUM_COUNT; ++d)
+    {
+      dsp.drums[d].active = false;
+      dsp.drums[d].env = 0.0f;
+      dsp.drums[d].clap_bursts = 0u;
+    }
+
+    dsp.bc_phase = 0.0f;
+    dsp.bc_hold_l = 0.0f;
+    dsp.bc_hold_r = 0.0f;
+    dsp.chorus_write_idx = 0u;
+    dsp.chorus_active = false;
+    memset(dsp.chorus_buf, 0, CHORUS_BUF_LEN * sizeof(float));
+
+    dsp.delay_lp_l = 0.0f;
+    dsp.delay_lp_r = 0.0f;
+    dsp.delay_write_idx = 0u;
+    dsp.delay_active = false;
+    memset(dsp.delay_buf_l, 0, dsp.delay_buf_len * sizeof(float));
+    memset(dsp.delay_buf_r, 0, dsp.delay_buf_len * sizeof(float));
+
+    __clearReverb();
+
+    dsp.dc_prev_in_l = 0.0f;
+    dsp.dc_prev_out_l = 0.0f;
+    dsp.dc_prev_in_r = 0.0f;
+    dsp.dc_prev_out_r = 0.0f;
+    dsp.lim_env = 0.0f;
+  }
+
+  void SynthGenerator::__resetTransport()
+  {
+    DspState& dsp = *_dsp;
+    const TargetParams& tgt = dsp.block_tgt;
+    dsp.clock_step_16th = 15u;
+    dsp.seq_step = (tgt.seq_len > 0u) ? static_cast<uint8_t>(tgt.seq_len - 1u) : 0u;
+    dsp.drum_step = (tgt.drum_len > 0u) ? static_cast<uint8_t>(tgt.drum_len - 1u) : 0u;
+    dsp.arp_index = 0;
+    dsp.arp_dir = 1;
+    dsp.cur_step_len = calcStepSamples(_sample_rate, tgt.bpm, tgt.swing, 15u);
+    dsp.step_sample_pos = dsp.cur_step_len;
+
+    xSemaphoreTake(_loop_mutex, portMAX_DELAY);
+    if (dsp.loop_buf && !dsp.loop_write_locked && dsp.looper_state != LooperState::RECORDING)
+    {
+      dsp.loop_pos_frame = (tgt.loop_reverse && dsp.loop_len_frames > 0u) ? (dsp.loop_len_frames - 1u) : 0u;
+      dsp.loop_pos_frac = 0.0f;
+    }
+    xSemaphoreGive(_loop_mutex);
+  }
+
+  void SynthGenerator::__processLoopCommand(uint8_t cmd_type)
+  {
+    DspState& dsp = *_dsp;
+    xSemaphoreTake(_loop_mutex, portMAX_DELAY);
+    const bool mutating = (cmd_type == CMD_LOOP_REC_START) ||
+        (cmd_type == CMD_LOOP_REC_STOP) || (cmd_type == CMD_LOOP_CLEAR);
+
+    if (dsp.loop_buf && !dsp.loop_write_locked && (!dsp.loop_read_locked || !mutating))
+    {
+      const bool quantizable = (dsp.block_tgt.loop_quantize != QuantizeGrid::OFF) &&
+          (cmd_type != CMD_LOOP_STOP) && (cmd_type != CMD_LOOP_CLEAR);
+
+      if (quantizable)
+      {
+        if (cmd_type == CMD_LOOP_REC_STOP && dsp.pending_loop_cmd == CMD_LOOP_REC_START)
+          dsp.pending_loop_cmd = 0u;
+        else if (cmd_type == CMD_LOOP_OVERDUB_STOP && dsp.pending_loop_cmd == CMD_LOOP_OVERDUB_START)
+          dsp.pending_loop_cmd = 0u;
+        else
+          dsp.pending_loop_cmd = cmd_type;
+      }
+      else
+      {
+        dsp.pending_loop_cmd = 0u;
+        __executeLoopTransition(cmd_type);
+      }
+    }
+    xSemaphoreGive(_loop_mutex);
+  }
+
   void SynthGenerator::__processCommands()
   {
     DspState& dsp = *_dsp;
@@ -4014,8 +4057,7 @@ namespace pixeler
 
         if (tgt.seq_enabled && tgt.seq_record && tgt.seq_len > 0u)
         {
-          const float progress = (dsp.cur_step_len > 0.0f) ? (dsp.step_sample_pos / dsp.cur_step_len) : 0.0f;
-          const uint8_t rec_step = (progress < 0.5f) ? static_cast<uint8_t>(dsp.seq_step % tgt.seq_len) : static_cast<uint8_t>((dsp.seq_step + 1u) % tgt.seq_len);
+          const uint8_t rec_step = nearestRecordStep(dsp.seq_step, tgt.seq_len, dsp.step_sample_pos, dsp.cur_step_len);
 
           portENTER_CRITICAL(&_state_mux);
           SeqStep& st = dsp.seq_steps[rec_step];
@@ -4048,6 +4090,11 @@ namespace pixeler
           {
             if (dsp.held_keys[i].id == cmd.id)
             {
+              if (!dsp.held_keys[i].pressed)
+              {
+                dsp.held_keys[i].pressed = true;
+                ++dsp.physical_key_count;
+              }
               exists = true;
               break;
             }
@@ -4063,6 +4110,7 @@ namespace pixeler
             }
             dsp.held_keys[pos].id = cmd.id;
             dsp.held_keys[pos].freq_hz = note_freq;
+            dsp.held_keys[pos].pressed = true;
             ++dsp.held_key_count;
             ++dsp.physical_key_count;
           }
@@ -4122,26 +4170,29 @@ namespace pixeler
       {
         if (tgt.arp_mode != ArpMode::OFF)
         {
-          if (dsp.physical_key_count > 0u)
-            --dsp.physical_key_count;
-
-          if (!tgt.arp_latch)
+          for (uint8_t i{0u}; i < dsp.held_key_count; ++i)
           {
-            for (uint8_t i{0u}; i < dsp.held_key_count; ++i)
-            {
-              if (dsp.held_keys[i].id == cmd.id)
-              {
-                for (uint8_t j = i; j + 1u < dsp.held_key_count; ++j)
-                  dsp.held_keys[j] = dsp.held_keys[j + 1u];
+            if (dsp.held_keys[i].id != cmd.id)
+              continue;
 
-                --dsp.held_key_count;
-                break;
-              }
+            if (dsp.held_keys[i].pressed)
+            {
+              dsp.held_keys[i].pressed = false;
+              --dsp.physical_key_count;
             }
 
-            if (dsp.held_key_count == 0u)
-              __releaseVoice(VOICE_SRC_ARP, MIDI_NOTE_NONE);
+            if (!tgt.arp_latch)
+            {
+              for (uint8_t j = i; j + 1u < dsp.held_key_count; ++j)
+                dsp.held_keys[j] = dsp.held_keys[j + 1u];
+
+              --dsp.held_key_count;
+            }
+            break;
           }
+
+          if (!tgt.arp_latch && dsp.held_key_count == 0u)
+            __releaseVoice(VOICE_SRC_ARP, VOICE_ID_ALL);
         }
 
         for (uint32_t p{0u}; p < MAX_VOICES; ++p)
@@ -4161,8 +4212,7 @@ namespace pixeler
 
           if (tgt.drum_enabled && tgt.drum_record && tgt.drum_len > 0u)
           {
-            const float progress = (dsp.cur_step_len > 0.0f) ? (dsp.step_sample_pos / dsp.cur_step_len) : 0.0f;
-            const uint8_t rec_step = (progress < 0.5f) ? static_cast<uint8_t>(dsp.drum_step % tgt.drum_len) : static_cast<uint8_t>((dsp.drum_step + 1u) % tgt.drum_len);
+            const uint8_t rec_step = nearestRecordStep(dsp.drum_step, tgt.drum_len, dsp.step_sample_pos, dsp.cur_step_len);
             const uint8_t bit = static_cast<uint8_t>(1u << drum_idx);
 
             portENTER_CRITICAL(&_state_mux);
@@ -4175,123 +4225,80 @@ namespace pixeler
       }
       else if (cmd.type == CMD_ALL_NOTES_OFF)
       {
-        dsp.held_key_count = 0u;
-        dsp.physical_key_count = 0u;
-        for (uint32_t p{0u}; p < MAX_VOICES; ++p)
-          dsp.pending_notes[p].active = false;
+        __clearHeldNotes();
 
-        __releaseVoice(VOICE_SRC_MANUAL, MIDI_NOTE_NONE);
-        __releaseVoice(VOICE_SRC_SEQ, MIDI_NOTE_NONE);
-        __releaseVoice(VOICE_SRC_ARP, MIDI_NOTE_NONE);
+        __releaseVoice(VOICE_SRC_MANUAL, VOICE_ID_ALL);
+        __releaseVoice(VOICE_SRC_SEQ, VOICE_ID_ALL);
+        __releaseVoice(VOICE_SRC_ARP, VOICE_ID_ALL);
       }
       else if (cmd.type == CMD_STOP_ALL_SOUND)
       {
-        dsp.held_key_count = 0u;
-        dsp.physical_key_count = 0u;
-        for (uint32_t p{0u}; p < MAX_VOICES; ++p)
-          dsp.pending_notes[p].active = false;
-
-        for (uint32_t v{0u}; v < MAX_VOICES; ++v)
-        {
-          dsp.voices[v].stage = ENV_IDLE;
-          dsp.voices[v].env = 0.0f;
-          dsp.voices[v].gate = false;
-          dsp.voices[v].auto_off_samples = 0u;
-          dsp.voices[v].svf_ic1eq = 0.0f;
-          dsp.voices[v].svf_ic2eq = 0.0f;
-          dsp.voices[v].prev_sample = 0.0f;
-          dsp.voices[v].steal_fade = 0.0f;
-        }
-
-        for (uint32_t d{0u}; d < DRUM_COUNT; ++d)
-        {
-          dsp.drums[d].active = false;
-          dsp.drums[d].env = 0.0f;
-          dsp.drums[d].clap_bursts = 0u;
-        }
-
-        dsp.bc_phase = 0.0f;
-        dsp.bc_hold_l = 0.0f;
-        dsp.bc_hold_r = 0.0f;
-        dsp.chorus_write_idx = 0u;
-        dsp.chorus_active = false;
-        memset(dsp.chorus_buf, 0, CHORUS_BUF_LEN * sizeof(float));
-
-        dsp.delay_lp_l = 0.0f;
-        dsp.delay_lp_r = 0.0f;
-        dsp.delay_write_idx = 0u;
-        dsp.delay_active = false;
-        memset(dsp.delay_buf_l, 0, dsp.delay_buf_len * sizeof(float));
-        memset(dsp.delay_buf_r, 0, dsp.delay_buf_len * sizeof(float));
-
-        dsp.reverb_active = false;
-        memset(dsp.reverb_mem, 0, dsp.reverb_total_samples * sizeof(float));
-        for (uint32_t i{0u}; i < REVERB_NUM_COMBS; ++i)
-        {
-          dsp.comb_l[i].filter_store = 0.0f;
-          dsp.comb_l[i].idx = 0u;
-          dsp.comb_r[i].filter_store = 0.0f;
-          dsp.comb_r[i].idx = 0u;
-        }
-        for (uint32_t i{0u}; i < REVERB_NUM_ALLPASS; ++i)
-        {
-          dsp.ap_l[i].idx = 0u;
-          dsp.ap_r[i].idx = 0u;
-        }
-
-        dsp.dc_prev_in_l = 0.0f;
-        dsp.dc_prev_out_l = 0.0f;
-        dsp.dc_prev_in_r = 0.0f;
-        dsp.dc_prev_out_r = 0.0f;
-        dsp.lim_env = 0.0f;
+        __stopSound();
       }
       else if (cmd.type == CMD_RESET_TRANSPORT)
       {
-        dsp.clock_step_16th = 15u;
-        dsp.seq_step = (tgt.seq_len > 0u) ? static_cast<uint8_t>(tgt.seq_len - 1u) : 0u;
-        dsp.drum_step = (tgt.drum_len > 0u) ? static_cast<uint8_t>(tgt.drum_len - 1u) : 0u;
-        dsp.arp_index = 0;
-        dsp.arp_dir = 1;
-        dsp.cur_step_len = calcStepSamples(_sample_rate, tgt.bpm, tgt.swing, 15u);
-        dsp.step_sample_pos = dsp.cur_step_len;
-
-        xSemaphoreTake(_loop_mutex, portMAX_DELAY);
-        if (dsp.loop_buf && !dsp.loop_write_locked && dsp.looper_state != LooperState::RECORDING)
-        {
-          dsp.loop_pos_frame = (tgt.loop_reverse && dsp.loop_len_frames > 0u) ? (dsp.loop_len_frames - 1u) : 0u;
-          dsp.loop_pos_frac = 0.0f;
-        }
-        xSemaphoreGive(_loop_mutex);
+        __resetTransport();
       }
       else if (cmd.type >= CMD_LOOP_REC_START && cmd.type <= CMD_LOOP_CLEAR)
       {
-        xSemaphoreTake(_loop_mutex, portMAX_DELAY);
-        const bool mutating = (cmd.type == CMD_LOOP_REC_START) ||
-            (cmd.type == CMD_LOOP_REC_STOP) || (cmd.type == CMD_LOOP_CLEAR);
-
-        if (dsp.loop_buf && !dsp.loop_write_locked && (!dsp.loop_read_locked || !mutating))
-        {
-          const bool quantizable = (tgt.loop_quantize != QuantizeGrid::OFF) &&
-              (cmd.type != CMD_LOOP_STOP) && (cmd.type != CMD_LOOP_CLEAR);
-
-          if (quantizable)
-          {
-            if (cmd.type == CMD_LOOP_REC_STOP && dsp.pending_loop_cmd == CMD_LOOP_REC_START)
-              dsp.pending_loop_cmd = 0u;
-            else if (cmd.type == CMD_LOOP_OVERDUB_STOP && dsp.pending_loop_cmd == CMD_LOOP_OVERDUB_START)
-              dsp.pending_loop_cmd = 0u;
-            else
-              dsp.pending_loop_cmd = cmd.type;
-          }
-          else
-          {
-            dsp.pending_loop_cmd = 0u;
-            __executeLoopTransition(cmd.type);
-          }
-        }
-        xSemaphoreGive(_loop_mutex);
+        __processLoopCommand(cmd.type);
       }
     }
+  }
+
+  void SynthGenerator::__triggerPendingNotes()
+  {
+    DspState& dsp = *_dsp;
+    const uint32_t tap_hold = static_cast<uint32_t>(QUANTIZE_TAP_HOLD_SEC * static_cast<float>(_sample_rate));
+    for (uint32_t p{0u}; p < MAX_VOICES; ++p)
+    {
+      PendingNote& pn = dsp.pending_notes[p];
+      if (!pn.active)
+        continue;
+
+      const float freq_hz = pn.use_base_freq ? dsp.block_tgt.base_freq_hz : pn.freq_hz;
+      __triggerVoice(VOICE_SRC_MANUAL, pn.id, freq_hz, 1.0f, pn.released_early ? tap_hold : 0u, pn.use_base_freq, false);
+      pn.active = false;
+    }
+  }
+
+  void SynthGenerator::__smoothParameters()
+  {
+    DspState& dsp = *_dsp;
+    const TargetParams& tgt = dsp.block_tgt;
+
+    dsp.smooth_sustain += (tgt.sustain - dsp.smooth_sustain) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_cutoff += (tgt.cutoff - dsp.smooth_cutoff) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_resonance += (tgt.resonance - dsp.smooth_resonance) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_filter_env += (tgt.filter_env - dsp.smooth_filter_env) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_lfo_rate += (tgt.lfo_rate - dsp.smooth_lfo_rate) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_lfo_depth += (tgt.lfo_depth - dsp.smooth_lfo_depth) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_drive += (tgt.drive - dsp.smooth_drive) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_bitcrush += (tgt.bitcrush - dsp.smooth_bitcrush) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_chorus_mix += (tgt.chorus_mix - dsp.smooth_chorus_mix) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_delay_time += (tgt.delay_time - dsp.smooth_delay_time) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_delay_fb += (tgt.delay_feedback - dsp.smooth_delay_fb) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_delay_mix += (tgt.delay_mix - dsp.smooth_delay_mix) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_reverb_room += (tgt.reverb_room - dsp.smooth_reverb_room) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_reverb_damp += (tgt.reverb_damp - dsp.smooth_reverb_damp) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_reverb_mix += (tgt.reverb_mix - dsp.smooth_reverb_mix) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_master_vol += (tgt.master_vol - dsp.smooth_master_vol) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_drum_vol += (tgt.drum_vol - dsp.smooth_drum_vol) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_loop_vol += (tgt.loop_vol - dsp.smooth_loop_vol) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_loop_speed += (tgt.loop_speed - dsp.smooth_loop_speed) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_pulse_width += (tgt.pulse_width - dsp.smooth_pulse_width) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_sub_level += (tgt.sub_osc_level - dsp.smooth_sub_level) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_noise_level += (tgt.noise_level - dsp.smooth_noise_level) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_stereo_spread += (tgt.stereo_spread - dsp.smooth_stereo_spread) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_detune += (tgt.detune - dsp.smooth_detune) * BLOCK_SMOOTH_COEFF;
+    dsp.smooth_glide += (tgt.glide - dsp.smooth_glide) * BLOCK_SMOOTH_COEFF;
+
+    if (tgt.chorus_mix == 0.0f && dsp.smooth_chorus_mix < EFFECT_OFF_THRESHOLD)
+      dsp.smooth_chorus_mix = 0.0f;
+    if (tgt.delay_mix == 0.0f && dsp.smooth_delay_mix < EFFECT_OFF_THRESHOLD)
+      dsp.smooth_delay_mix = 0.0f;
+    if (tgt.reverb_mix == 0.0f && dsp.smooth_reverb_mix < EFFECT_OFF_THRESHOLD)
+      dsp.smooth_reverb_mix = 0.0f;
   }
 
   void SynthGenerator::__audioTask(void* arg)
@@ -4336,7 +4343,7 @@ namespace pixeler
       {
         dsp.held_key_count = 0u;
         dsp.physical_key_count = 0u;
-        __releaseVoice(VOICE_SRC_ARP, MIDI_NOTE_NONE);
+        __releaseVoice(VOICE_SRC_ARP, VOICE_ID_ALL);
       }
       dsp.arp_index = 0;
       dsp.arp_dir = 1;
@@ -4346,13 +4353,13 @@ namespace pixeler
     if (!tgt.arp_latch && dsp.physical_key_count == 0u && dsp.held_key_count > 0u)
     {
       dsp.held_key_count = 0u;
-      __releaseVoice(VOICE_SRC_ARP, MIDI_NOTE_NONE);
+      __releaseVoice(VOICE_SRC_ARP, VOICE_ID_ALL);
     }
 
     if (tgt.seq_enabled != dsp.prev_seq_enabled)
     {
       if (!tgt.seq_enabled)
-        __releaseVoice(VOICE_SRC_SEQ, MIDI_NOTE_NONE);
+        __releaseVoice(VOICE_SRC_SEQ, VOICE_ID_ALL);
       else
         dsp.seq_step = static_cast<uint8_t>(tgt.seq_len - 1u);
 
@@ -4368,19 +4375,7 @@ namespace pixeler
     }
 
     if (tgt.note_quantize == QuantizeGrid::OFF)
-    {
-      const uint32_t tap_hold = static_cast<uint32_t>(QUANTIZE_TAP_HOLD_SEC * sr_f);
-      for (uint32_t p{0u}; p < MAX_VOICES; ++p)
-      {
-        PendingNote& pn = dsp.pending_notes[p];
-        if (!pn.active)
-          continue;
-
-        const float f = pn.use_base_freq ? tgt.base_freq_hz : pn.freq_hz;
-        __triggerVoice(VOICE_SRC_MANUAL, pn.id, f, 1.0f, pn.released_early ? tap_hold : 0u, pn.use_base_freq, false);
-        pn.active = false;
-      }
-    }
+      __triggerPendingNotes();
 
     for (uint32_t v{0u}; v < MAX_VOICES; ++v)
     {
@@ -4390,17 +4385,7 @@ namespace pixeler
 
       if (voice.auto_off_samples <= BLOCK_FRAMES)
       {
-        voice.auto_off_samples = 0u;
-        voice.gate = false;
-        if (voice.env <= ENV_SILENCE_THRESHOLD)
-        {
-          voice.env = 0.0f;
-          voice.stage = ENV_IDLE;
-        }
-        else
-        {
-          voice.stage = ENV_RELEASE;
-        }
+        releaseVoice(voice);
       }
       else
       {
@@ -4442,19 +4427,7 @@ namespace pixeler
         loop_trigger_offset = tick_offset;
 
       if (tgt.note_quantize != QuantizeGrid::OFF && matchesGrid(dsp.clock_step_16th, tgt.note_quantize))
-      {
-        const uint32_t tap_hold = static_cast<uint32_t>(QUANTIZE_TAP_HOLD_SEC * sr_f);
-        for (uint32_t p{0u}; p < MAX_VOICES; ++p)
-        {
-          PendingNote& pn = dsp.pending_notes[p];
-          if (!pn.active)
-            continue;
-
-          const float f = pn.use_base_freq ? tgt.base_freq_hz : pn.freq_hz;
-          __triggerVoice(VOICE_SRC_MANUAL, pn.id, f, 1.0f, pn.released_early ? tap_hold : 0u, pn.use_base_freq, false);
-          pn.active = false;
-        }
-      }
+        __triggerPendingNotes();
 
       const float gate_ratio = 0.10f + 0.85f * tgt.seq_gate;
 
@@ -4469,7 +4442,7 @@ namespace pixeler
         if (st.count > 0u)
         {
           if (!st.slide)
-            __releaseVoice(VOICE_SRC_SEQ, MIDI_NOTE_NONE);
+            __releaseVoice(VOICE_SRC_SEQ, VOICE_ID_ALL);
 
           const uint32_t gate_samples = static_cast<uint32_t>(dsp.cur_step_len * (st.slide ? 1.05f : gate_ratio));
           const float vel = st.accent ? SEQ_ACCENT_VEL : 1.0f;
@@ -4539,7 +4512,7 @@ namespace pixeler
             arp_step_samples *= 4.0f;
 
           const uint32_t arp_gate = static_cast<uint32_t>(arp_step_samples * gate_ratio);
-          __releaseVoice(VOICE_SRC_ARP, MIDI_NOTE_NONE);
+          __releaseVoice(VOICE_SRC_ARP, VOICE_ID_ALL);
           __triggerVoice(VOICE_SRC_ARP, 0u, arp_freq, 1.0f, (arp_gate > BLOCK_FRAMES) ? arp_gate : BLOCK_FRAMES, false, false);
 
           if (tgt.arp_mode == ArpMode::UP)
@@ -4581,38 +4554,7 @@ namespace pixeler
       dsp.step_sample_pos += static_cast<float>(BLOCK_FRAMES);
     }
 
-    dsp.smooth_sustain += (tgt.sustain - dsp.smooth_sustain) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_cutoff += (tgt.cutoff - dsp.smooth_cutoff) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_resonance += (tgt.resonance - dsp.smooth_resonance) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_filter_env += (tgt.filter_env - dsp.smooth_filter_env) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_lfo_rate += (tgt.lfo_rate - dsp.smooth_lfo_rate) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_lfo_depth += (tgt.lfo_depth - dsp.smooth_lfo_depth) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_drive += (tgt.drive - dsp.smooth_drive) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_bitcrush += (tgt.bitcrush - dsp.smooth_bitcrush) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_chorus_mix += (tgt.chorus_mix - dsp.smooth_chorus_mix) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_delay_time += (tgt.delay_time - dsp.smooth_delay_time) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_delay_fb += (tgt.delay_feedback - dsp.smooth_delay_fb) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_delay_mix += (tgt.delay_mix - dsp.smooth_delay_mix) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_reverb_room += (tgt.reverb_room - dsp.smooth_reverb_room) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_reverb_damp += (tgt.reverb_damp - dsp.smooth_reverb_damp) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_reverb_mix += (tgt.reverb_mix - dsp.smooth_reverb_mix) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_master_vol += (tgt.master_vol - dsp.smooth_master_vol) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_drum_vol += (tgt.drum_vol - dsp.smooth_drum_vol) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_loop_vol += (tgt.loop_vol - dsp.smooth_loop_vol) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_loop_speed += (tgt.loop_speed - dsp.smooth_loop_speed) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_pulse_width += (tgt.pulse_width - dsp.smooth_pulse_width) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_sub_level += (tgt.sub_osc_level - dsp.smooth_sub_level) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_noise_level += (tgt.noise_level - dsp.smooth_noise_level) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_stereo_spread += (tgt.stereo_spread - dsp.smooth_stereo_spread) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_detune += (tgt.detune - dsp.smooth_detune) * BLOCK_SMOOTH_COEFF;
-    dsp.smooth_glide += (tgt.glide - dsp.smooth_glide) * BLOCK_SMOOTH_COEFF;
-
-    if (tgt.chorus_mix == 0.0f && dsp.smooth_chorus_mix < EFFECT_OFF_THRESHOLD)
-      dsp.smooth_chorus_mix = 0.0f;
-    if (tgt.delay_mix == 0.0f && dsp.smooth_delay_mix < EFFECT_OFF_THRESHOLD)
-      dsp.smooth_delay_mix = 0.0f;
-    if (tgt.reverb_mix == 0.0f && dsp.smooth_reverb_mix < EFFECT_OFF_THRESHOLD)
-      dsp.smooth_reverb_mix = 0.0f;
+    __smoothParameters();
 
     float lfo_val{0.0f};
     if (tgt.lfo_target != LfoTarget::OFF && dsp.smooth_lfo_depth > EFFECT_OFF_THRESHOLD)
@@ -4921,6 +4863,20 @@ namespace pixeler
       voice.stage = stage;
     }
 
+    const float target_poly_gain = (active_voices > 1u) ? 1.0f / sqrtf(static_cast<float>(active_voices)) : 1.0f;
+    if (target_poly_gain != 1.0f || dsp.poly_gain != 1.0f)
+    {
+      const float gain_step = (target_poly_gain - dsp.poly_gain) / static_cast<float>(BLOCK_FRAMES);
+      float gain = dsp.poly_gain;
+      for (uint32_t s{0u}; s < BLOCK_FRAMES; ++s)
+      {
+        gain += gain_step;
+        dsp.synth_l[s] *= gain;
+        dsp.synth_r[s] *= gain;
+      }
+    }
+    dsp.poly_gain = target_poly_gain;
+
     const float target_amp_gain = (tgt.lfo_target == LfoTarget::AMP) ? clampFloat(1.0f - 0.5f * (dsp.smooth_lfo_depth - lfo_val), 0.1f, 1.0f) : 1.0f;
     if (fabsf(target_amp_gain - 1.0f) > 1.0e-4f || fabsf(dsp.prev_lfo_amp_gain - 1.0f) > 1.0e-4f)
     {
@@ -5133,20 +5089,7 @@ namespace pixeler
     {
       if (dsp.smooth_reverb_mix <= EFFECT_OFF_THRESHOLD && tgt.reverb_mix == 0.0f)
       {
-        memset(dsp.reverb_mem, 0, dsp.reverb_total_samples * sizeof(float));
-        for (uint32_t i{0u}; i < REVERB_NUM_COMBS; ++i)
-        {
-          dsp.comb_l[i].filter_store = 0.0f;
-          dsp.comb_l[i].idx = 0u;
-          dsp.comb_r[i].filter_store = 0.0f;
-          dsp.comb_r[i].idx = 0u;
-        }
-        for (uint32_t i{0u}; i < REVERB_NUM_ALLPASS; ++i)
-        {
-          dsp.ap_l[i].idx = 0u;
-          dsp.ap_r[i].idx = 0u;
-        }
-        dsp.reverb_active = false;
+        __clearReverb();
       }
       else
       {
@@ -5263,11 +5206,11 @@ namespace pixeler
     const float master_vol = dsp.smooth_master_vol * MASTER_MAKEUP_GAIN;
     const float loop_vol = dsp.smooth_loop_vol;
     const float overdub_fb = tgt.overdub_fb;
+    xSemaphoreTake(_loop_mutex, portMAX_DELAY);
     float eff_loop_speed = dsp.smooth_loop_speed;
     if (tgt.loop_sync_bpm && dsp.loop_base_bpm > 1.0f)
       eff_loop_speed = clampFloat(eff_loop_speed * (tgt.bpm / dsp.loop_base_bpm), MIN_LOOP_SPEED, MAX_LOOP_SPEED);
 
-    xSemaphoreTake(_loop_mutex, portMAX_DELAY);
     if (dsp.loop_buf && !dsp.loop_write_locked)
     {
       for (uint32_t s{0u}; s < BLOCK_FRAMES; ++s)
@@ -5378,10 +5321,12 @@ namespace pixeler
       }
     }
 
-    const LooperState snap_state = dsp.looper_state;
-    const uint32_t snap_len = dsp.loop_len_frames;
-    const uint32_t snap_pos = dsp.loop_pos_frame;
-    const bool snap_pending = (dsp.pending_loop_cmd != 0u);
+    portENTER_CRITICAL(&_state_mux);
+    dsp.snap_looper_state = dsp.looper_state;
+    dsp.snap_loop_len_frames = dsp.loop_len_frames;
+    dsp.snap_loop_pos_frame = dsp.loop_pos_frame;
+    dsp.snap_loop_pending = (dsp.pending_loop_cmd != 0u);
+    portEXIT_CRITICAL(&_state_mux);
     xSemaphoreGive(_loop_mutex);
 
     if (metro_trigger_offset >= 0 || dsp.metro_env > EFFECT_OFF_THRESHOLD)
@@ -5469,10 +5414,6 @@ namespace pixeler
 
     portENTER_CRITICAL(&_state_mux);
     dsp.snap_active_voices = active_voices;
-    dsp.snap_looper_state = snap_state;
-    dsp.snap_loop_len_frames = snap_len;
-    dsp.snap_loop_pos_frame = snap_pos;
-    dsp.snap_loop_pending = snap_pending;
     dsp.snap_beat = static_cast<uint8_t>(dsp.clock_step_16th >> 2u);
     dsp.snap_seq_step = dsp.seq_step;
     dsp.snap_drum_step = dsp.drum_step;
@@ -5484,6 +5425,13 @@ namespace pixeler
   }
 
   void SynthGenerator::__freeResources()
+  {
+    DspState* dsp = _dsp;
+    _dsp = nullptr;
+    __freeResources(dsp);
+  }
+
+  void SynthGenerator::__freeResources(DspState* dsp)
   {
     if (_io_mutex)
     {
@@ -5503,15 +5451,14 @@ namespace pixeler
       _stop_sem = nullptr;
     }
 
-    if (_dsp)
+    if (dsp)
     {
-      free(_dsp->loop_buf);
-      free(_dsp->reverb_mem);
-      free(_dsp->delay_buf_r);
-      free(_dsp->delay_buf_l);
-      free(_dsp->chorus_buf);
-      free(_dsp);
-      _dsp = nullptr;
+      free(dsp->loop_buf);
+      free(dsp->reverb_mem);
+      free(dsp->delay_buf_r);
+      free(dsp->delay_buf_l);
+      free(dsp->chorus_buf);
+      free(dsp);
     }
   }
 
