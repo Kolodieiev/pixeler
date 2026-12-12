@@ -7,6 +7,19 @@ static constexpr uint8_t RTC_TIME_REG = 0x00;
 static constexpr uint8_t RTC_TIME_SIZE = 7;
 static constexpr uint8_t RTC_DAYS_IN_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 
+/**
+ * @brief Обчислює кількість днів у місяці.
+ *
+ * @param year Рік.
+ * @param month Місяць від 1 до 12.
+ * @return Кількість днів у місяці.
+ */
+static uint8_t daysInMonth(uint16_t year, uint8_t month)
+{
+  const bool leap = year % 4u == 0u && (year % 100u != 0u || year % 400u == 0u);
+  return RTC_DAYS_IN_MONTH[month - 1u] + ((month == 2u && leap) ? 1u : 0u);
+}
+
 namespace pixeler
 {
   bool IRtc::begin() const
@@ -46,9 +59,7 @@ namespace pixeler
     if (decoded_seconds > 59u || decoded_minutes > 59u || decoded_month < 1u || decoded_month > 12u)
       return false;
 
-    const bool leap = decoded_year % 4u == 0u && (decoded_year % 100u != 0u || decoded_year % 400u == 0u);
-    const uint8_t max_day = RTC_DAYS_IN_MONTH[decoded_month - 1u] + ((decoded_month == 2u && leap) ? 1u : 0u);
-    if (decoded_day < 1u || decoded_day > max_day)
+    if (decoded_day < 1u || decoded_day > daysInMonth(decoded_year, decoded_month))
       return false;
 
     RtcDateTime result{};
@@ -83,27 +94,17 @@ namespace pixeler
         date_time.minute > 59u || date_time.second > 59u)
       return false;
 
-    const bool leap = date_time.year % 4u == 0u && (date_time.year % 100u != 0u || date_time.year % 400u == 0u);
-    const uint8_t max_day = RTC_DAYS_IN_MONTH[date_time.month - 1u] + ((date_time.month == 2u && leap) ? 1u : 0u);
-    if (date_time.day_of_month < 1u || date_time.day_of_month > max_day)
+    if (date_time.day_of_month < 1u || date_time.day_of_month > daysInMonth(date_time.year, date_time.month))
       return false;
 
     const auto encode = [](uint8_t value) -> uint8_t
     { return (value / 10u << 4) | (value % 10u); };
 
-    uint32_t days = 0u;
-    for (uint16_t year = 2000u; year < date_time.year; ++year)
-      days += 365u + ((year % 4u == 0u && (year % 100u != 0u || year % 400u == 0u)) ? 1u : 0u);
-
-    for (uint8_t month = 1u; month < date_time.month; ++month)
-      days += RTC_DAYS_IN_MONTH[month - 1u] + ((month == 2u && leap) ? 1u : 0u);
-    days += date_time.day_of_month - 1u;
-
     const uint8_t data[RTC_TIME_SIZE] = {
         static_cast<uint8_t>(encode(date_time.second) | seconds_flags),
         encode(date_time.minute),
         encode(date_time.hour),
-        static_cast<uint8_t>((days + 5u) % 7u + 1u),
+        static_cast<uint8_t>(date_time.dayOfWeek() + 1u),
         encode(date_time.day_of_month),
         static_cast<uint8_t>(encode(date_time.month) | ((has_century && date_time.year >= 2100u) ? 0x80u : 0u)),
         encode(date_time.year % 100u)};

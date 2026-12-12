@@ -1,6 +1,6 @@
 #include "DS1307.h"
 
-#include "bus/I2C_Bus.h"
+#include "bus/I2C_BusGuard.h"
 
 static constexpr uint8_t DS1307_ADDR = 0x68;
 static constexpr uint8_t DS1307_SECONDS_REG = 0x00;
@@ -18,6 +18,10 @@ namespace pixeler
 
   bool DS1307::setDateTime(const RtcDateTime& date_time) const
   {
+    I2C_BusGuard lock(_i2c);
+    if (!lock)
+      return false;
+
     uint8_t seconds;
     if (!_i2c.readRegister8(DS1307_ADDR, DS1307_SECONDS_REG, &seconds))
       return false;
@@ -37,6 +41,10 @@ namespace pixeler
 
   bool DS1307::setRunning(bool enabled) const
   {
+    I2C_BusGuard lock(_i2c);
+    if (!lock)
+      return false;
+
     uint8_t seconds;
     if (!_i2c.readRegister8(DS1307_ADDR, DS1307_SECONDS_REG, &seconds))
       return false;

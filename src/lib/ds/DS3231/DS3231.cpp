@@ -1,6 +1,12 @@
 #include "DS3231.h"
 
 #include "DS3231Util.h"
+#include "bus/I2C_BusGuard.h"
+
+static constexpr uint8_t CNTRL_BIT_EOSC = 7;
+static constexpr uint8_t STS_BIT_OSF = 7;
+static constexpr uint8_t REG_TEMPERATURE = 0x11;
+static constexpr uint8_t ALARM_FLAGS = 0x03;
 
 namespace pixeler
 {
@@ -31,26 +37,37 @@ namespace pixeler
 
   bool DS3231::enable() const
   {
-    uint8_t ctrl_reg;
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg)))
-      return false;
-
-    ctrl_reg &= ~_BV(CNTRL_BIT_EOSC);
-    return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg));
+    return setBatteryOscillatorEnabled(true);
   }
 
   bool DS3231::disable() const
   {
+    return setBatteryOscillatorEnabled(false);
+  }
+
+  bool DS3231::setBatteryOscillatorEnabled(bool enabled) const
+  {
+    I2C_BusGuard lock(_i2c);
+    if (!lock)
+      return false;
+
     uint8_t ctrl_reg;
     if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg)))
       return false;
 
-    ctrl_reg |= _BV(CNTRL_BIT_EOSC);
+    if (enabled)
+      ctrl_reg &= ~_BV(CNTRL_BIT_EOSC);
+    else
+      ctrl_reg |= _BV(CNTRL_BIT_EOSC);
     return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg));
   }
 
   bool DS3231::setDateTime(const RtcDateTime& date_time) const
   {
+    I2C_BusGuard lock(_i2c);
+    if (!lock)
+      return false;
+
     if (!writeDateTime(date_time, true, 0u))
       return false;
 
@@ -58,7 +75,7 @@ namespace pixeler
     if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg)))
       return false;
 
-    status_reg = (status_reg & ~_BV(STS_BIT_OSF)) | 0x03u;
+    status_reg = (status_reg & ~_BV(STS_BIT_OSF)) | ALARM_FLAGS;
     return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg));
   }
 
@@ -75,8 +92,9 @@ namespace pixeler
   bool DS3231::getTemperature(float& temperature) const
   {
     uint8_t data[2];
-    if (!_i2c.readRegister8(DS3231_ADDR, 0x11u, data, sizeof(data)))
+    if (!_i2c.readRegister8(DS3231_ADDR, REG_TEMPERATURE, data, sizeof(data)))
       return false;
+
     temperature = static_cast<int8_t>(data[0]) + (data[1] >> 6) * 0.25f;
     return true;
   }
@@ -85,11 +103,12 @@ namespace pixeler
   {
     if (year == 0u || month < 1u || month > 12u || day_of_month < 1u || day_of_month > 31u)
       return 0u;
-    const uint8_t offsets[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-    const uint32_t adjusted_year = year - (month < 3u ? 1u : 0u);
-    const uint32_t sunday_based = (adjusted_year + adjusted_year / 4u - adjusted_year / 100u +
-                                   adjusted_year / 400u + offsets[month - 1u] + day_of_month) % 7u;
-    return sunday_based == 0u ? 7u : sunday_based;
+
+    RtcDateTime date_time{};
+    date_time.year = year;
+    date_time.month = month;
+    date_time.day_of_month = day_of_month;
+    return date_time.dayOfWeek() + 1u;
   }
 
   RtcDateTime DS3231::compiledToRtcDateTime(const char* date, const char* time) const

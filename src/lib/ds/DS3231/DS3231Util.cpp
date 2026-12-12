@@ -5,47 +5,45 @@
 namespace pixeler
 {
 
-  uint8_t bcdToUint8(uint8_t val)
+  uint8_t bcdToUint8(uint8_t value)
   {
-    return val - 6 * (val >> 4);
+    return value - 6 * (value >> 4);
   }
 
-  uint8_t uint8ToBcd(uint8_t val)
+  uint8_t uint8ToBcd(uint8_t value)
   {
-    return val + 6 * (val / 10);
+    return value + 6 * (value / 10);
   }
 
-  uint8_t bcdToBin24Hour(uint8_t bcdHour)
+  uint8_t bcdToBin24Hour(uint8_t bcd_hour)
   {
     uint8_t hour;
-    if (bcdHour & 0x40)
+    if (bcd_hour & 0x40)
     {
-      bool isPm = ((bcdHour & 0x20) != 0);
+      const bool is_pm = (bcd_hour & 0x20) != 0;
 
-      hour = bcdToUint8(bcdHour & 0x1f) % 12u;
-      if (isPm)
+      hour = bcdToUint8(bcd_hour & 0x1f) % 12u;
+      if (is_pm)
         hour += 12;
     }
     else
-      hour = bcdToUint8(bcdHour);
+      hour = bcdToUint8(bcd_hour);
 
     return hour;
   }
 
-  uint8_t strToUint8(const char* pString)
+  uint8_t strToUint8(const char* text)
   {
     uint8_t value = 0;
 
-    while ('0' == *pString || *pString == ' ')
-    {
-      pString++;
-    }
+    while ('0' == *text || *text == ' ')
+      text++;
 
-    while ('0' <= *pString && *pString <= '9')
+    while ('0' <= *text && *text <= '9')
     {
       value *= 10;
-      value += *pString - '0';
-      pString++;
+      value += *text - '0';
+      text++;
     }
 
     return value;

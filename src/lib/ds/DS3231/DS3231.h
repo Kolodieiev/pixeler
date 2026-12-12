@@ -99,12 +99,12 @@ namespace pixeler
     RtcDateTime compiledToRtcDateTime(const char* date, const char* time) const;
 
   private:
-    const uint8_t REG_TIMEDATE{0x00};
-    const uint8_t REG_TIMEDATE_SIZE{7};
-    const uint8_t CNTRL_BIT_EOSC{7};
-
-    const uint8_t STS_BIT_BSY{2};
-    const uint8_t STS_BIT_EN32KHZ{3};
-    const uint8_t STS_BIT_OSF{7};
+    /**
+     * @brief Змінює стан генератора від резервного живлення.
+     *
+     * @param enabled true для дозволу роботи, false для заборони.
+     * @return true Якщо налаштування записано. false - інакше.
+     */
+    bool setBatteryOscillatorEnabled(bool enabled) const;
   };
 }  // namespace pixeler
