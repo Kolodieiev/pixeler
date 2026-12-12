@@ -22,9 +22,9 @@ PrefBrightContext::PrefBrightContext()
   //
   _progress = new ProgressBar(ID_PROGRESSBAR);
   layout->addWidget(_progress);
-  _progress->setBackColor(COLOR_BLACK);
-  _progress->setProgressColor(COLOR_ORANGE);
-  _progress->setBorderColor(COLOR_WHITE);
+  _progress->setBackColor(THEME_PROGRESS_BACK);
+  _progress->setProgressColor(THEME_PROGRESS_FILL);
+  _progress->setBorderColor(THEME_PROGRESS_BORDER);
   _progress->setMax(MAX_BRIGHT);
   _progress->setWidth(UI_WIDTH - 5 * 8);
   _progress->setHeight(20);

@@ -180,7 +180,7 @@ void BattChargerContext::showErrLabelTmpl(const String& msg_str)
   state_lbl->setHeight(state_lbl->getCharHgt() * 4);
   state_lbl->setPos(0, getCenterY(state_lbl));
   state_lbl->setBackColor(layout->getBackColor());
-  state_lbl->setTextColor(COLOR_RED);
+  state_lbl->setTextColor(THEME_ERROR);
 }
 
 void BattChargerContext::handleErrState()
@@ -606,14 +606,15 @@ void BattChargerContext::showProfileNameDialog()
   setLayout(layout);
 
   _profile_name_tb = new TextBox(ID_PROF_NAME_TB);
+  _profile_name_tb->setHintColor(THEME_INPUT_HINT);
   layout->addWidget(_profile_name_tb);
 
   _profile_name_tb->setText(_profile_edit_name);
   _profile_name_tb->setHPadding(5);
   _profile_name_tb->setWidth(UI_WIDTH - 10);
   _profile_name_tb->setHeight(40);
-  _profile_name_tb->setBackColor(COLOR_WHITE);
-  _profile_name_tb->setTextColor(COLOR_BLACK);
+  _profile_name_tb->setBackColor(THEME_INPUT_BACK);
+  _profile_name_tb->setTextColor(THEME_INPUT_TEXT);
   _profile_name_tb->setTextSize(2);
   _profile_name_tb->setPos(5, DISPLAY_CUTOUT);
   _profile_name_tb->setCornerRadius(3);
@@ -677,8 +678,8 @@ void BattChargerContext::showProfileMaxVoltDialog()
   layout->addWidget(_spinbox);
 
   _spinbox->setFont(font_inr30);
-  _spinbox->setBackColor(COLOR_WHITE);
-  _spinbox->setTextColor(COLOR_BLACK);
+  _spinbox->setBackColor(THEME_INPUT_BACK);
+  _spinbox->setTextColor(THEME_INPUT_TEXT);
   _spinbox->setCornerRadius(5);
 
   _spinbox->setType(SpinBox::TYPE_FLOAT);
@@ -751,8 +752,8 @@ void BattChargerContext::showProfileMaxCurrDialog()
   layout->addWidget(_spinbox);
 
   _spinbox->setFont(font_inr30);
-  _spinbox->setBackColor(COLOR_WHITE);
-  _spinbox->setTextColor(COLOR_BLACK);
+  _spinbox->setBackColor(THEME_INPUT_BACK);
+  _spinbox->setTextColor(THEME_INPUT_TEXT);
   _spinbox->setCornerRadius(5);
 
   _spinbox->setType(SpinBox::TYPE_FLOAT);
@@ -960,7 +961,7 @@ void BattChargerContext::showChargeTmpl()
   _voltage_lbl->setFont(font_inr30);
   _voltage_lbl->setWidth(UI_WIDTH / 2 - 5);
   _voltage_lbl->setHeight((UI_HEIGHT - 16) / 4);
-  _voltage_lbl->setBackColor(COLOR_RED);
+  _voltage_lbl->setBackColor(THEME_ERROR);
   _voltage_lbl->setAlign(IWidget::ALIGN_CENTER);
   _voltage_lbl->setGravity(IWidget::GRAVITY_CENTER);
   _voltage_lbl->setCornerRadius(10);
@@ -969,7 +970,7 @@ void BattChargerContext::showChargeTmpl()
   _current_lbl = _voltage_lbl->clone(ID_CURRENT_LBL);
   layout->addWidget(_current_lbl);
   _current_lbl->setPos(0, _voltage_lbl->getBottomYPos() + 5);
-  _current_lbl->setBackColor(COLOR_BLUE);
+  _current_lbl->setBackColor(THEME_BATTERY_CURRENT);
   _current_lbl->setFont(font_inr24);
 
   // Отриманий заряд
@@ -977,20 +978,20 @@ void BattChargerContext::showChargeTmpl()
   layout->addWidget(_capacity_lbl);
   _capacity_lbl->setFont(font_10x20);
   _capacity_lbl->setPos(_current_lbl->getXPos(), _current_lbl->getBottomYPos() + 5);
-  _capacity_lbl->setBackColor(COLOR_MAROON);
+  _capacity_lbl->setBackColor(THEME_BATTERY_CAPACITY);
 
   // Час заряджання
   _charge_time_lbl = _capacity_lbl->clone(ID_CHARGE_TIME_LBL);
   layout->addWidget(_charge_time_lbl);
   _charge_time_lbl->setPos(_capacity_lbl->getXPos(), _capacity_lbl->getBottomYPos() + 5);
-  _charge_time_lbl->setBackColor(COLOR_DARKGREEN);
+  _charge_time_lbl->setBackColor(THEME_BATTERY_TIME);
 
   // Очікувана напруга
   Label* max_voltage_lbl = _voltage_lbl->clone(ID_MAX_VOLTAGE_LBL);
   layout->addWidget(max_voltage_lbl);
   max_voltage_lbl->setFont(font_10x20);
   max_voltage_lbl->setPos(_voltage_lbl->getRightXPos() + 5, _voltage_lbl->getYPos());
-  max_voltage_lbl->setBackColor(COLOR_LIGHTGREY);
+  max_voltage_lbl->setBackColor(THEME_BATTERY_LIMIT);
 
   String max_volt_str = "Max: ";
   max_volt_str += _profile.max_voltage;

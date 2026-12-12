@@ -52,6 +52,7 @@ MenuContext::MenuContext()
   _menu->setPos(DISPLAY_PADDING, 0);
   //
   _scrollbar = new ScrollBar(ID_SCROLLBAR);
+  _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
   layout->addWidget(_scrollbar);
   _scrollbar->setWidth(SCROLLBAR_WIDTH);
   _scrollbar->setHeight(_menu->getHeight());

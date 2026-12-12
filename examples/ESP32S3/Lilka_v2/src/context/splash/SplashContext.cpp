@@ -23,22 +23,22 @@ SplashContext::SplashContext()
 
   // SDCARD
   if (_fs.mount(_display.getMutex()))
-    addLabel(OFFSET_LBL_INFO, y_pos, STR_SUCCESS, COLOR_GREEN);
+    addLabel(OFFSET_LBL_INFO, y_pos, STR_SUCCESS, THEME_SUCCESS);
   else
-    addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, COLOR_RED);
+    addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, THEME_ERROR);
 
-  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація SD", COLOR_WHITE);
+  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація SD", THEME_TEXT);
 
   y_pos += _display.getFontHeight(font_unifont) + 7;
 
   // PSRAM
   bool psram_ok = psramInit();
   if (psram_ok)
-    addLabel(OFFSET_LBL_INFO, y_pos, STR_SUCCESS, COLOR_GREEN);
+    addLabel(OFFSET_LBL_INFO, y_pos, STR_SUCCESS, THEME_SUCCESS);
   else
-    addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, COLOR_RED);
+    addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, THEME_ERROR);
 
-  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація PSRAM", COLOR_WHITE);
+  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація PSRAM", THEME_TEXT);
 }
 
 bool SplashContext::loop()

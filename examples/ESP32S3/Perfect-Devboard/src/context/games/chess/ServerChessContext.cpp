@@ -66,6 +66,7 @@ namespace chess
     if (clients->empty())
     {
       Label* empty_lobby_msg = new Label(ID_EMPTY_MSG);
+      empty_lobby_msg->setTextColor(THEME_TEXT);
       layout->addWidget(empty_lobby_msg);
 
       empty_lobby_msg->setText(STR_MISSING_CLIENTS);
@@ -248,6 +249,7 @@ namespace chess
     setLayout(layout);
 
     Label* accept_title = new Label(ID_LBL_ACCEPT_TITLE);
+    accept_title->setTextColor(THEME_TEXT);
     layout->addWidget(accept_title);
     accept_title->setText(STR_WANTS_TO_JOIN);
     accept_title->setBackColor(COLOR_MAIN_BACK);
@@ -261,7 +263,7 @@ namespace chess
     name_lbl->setText(client_name);
     name_lbl->setPos(0, accept_title->getBottomYPos() + 5);
     name_lbl->setFont(font_inr24);
-    name_lbl->setTextColor(COLOR_GREEN);
+    name_lbl->setTextColor(THEME_SUCCESS);
 
     Label* accept_way = accept_title->clone(ID_LBL_ACCEPT_WAY);
     layout->addWidget(accept_way);

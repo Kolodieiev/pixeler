@@ -90,6 +90,7 @@ namespace sokoban
     _lvl_menu->setItemHeight((_lvl_menu->getHeight() - 2) / MENU_ITEMS_NUM);
 
     _scrollbar = new ScrollBar(ID_SCROLL);
+    _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
     layout->addWidget(_scrollbar);
     _scrollbar->setWidth(SCROLLBAR_WIDTH);
     _scrollbar->setHeight(_lvl_menu->getHeight());

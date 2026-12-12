@@ -65,13 +65,6 @@ static constexpr uint8_t SYNTH_PRESET_COUNT{8u};
 static constexpr uint8_t DRUM_PRESET_COUNT{7u};
 static constexpr uint8_t DRUM_TRACK_NUM{8u};
 
-static constexpr uint16_t COLOR_PANEL_DARK{0x18E3u};
-static constexpr uint16_t COLOR_ACCENT_CYAN{0x07FFu};
-static constexpr uint16_t COLOR_ACCENT_AMBER{0xFD20u};
-static constexpr uint16_t COLOR_ACCENT_REC{0xF800u};
-static constexpr uint16_t COLOR_ACCENT_PLAY{0x07E0u};
-static constexpr uint16_t COLOR_TEXT_DIM{0xAD55u};
-
 static const char STR_MUSIC_DIR[] = "/music";
 static const char STR_SYNTH_DIR[] = "/music/synth";
 static const char STR_DEFAULT_PRESET[] = "default.syn";
@@ -1276,7 +1269,7 @@ void SynthContext::showErrTmpl(const String& msg)
   err_lbl->setHeight(err_lbl->getCharHgt() * 4u);
   err_lbl->setPos(DISPLAY_PADDING, getCenterY(err_lbl));
   err_lbl->setBackColor(layout->getBackColor());
-  err_lbl->setTextColor(COLOR_RED);
+  err_lbl->setTextColor(THEME_ERROR);
   err_lbl->setAlign(IWidget::ALIGN_CENTER);
 }
 
@@ -1315,7 +1308,7 @@ void SynthContext::showMainTmpl()
   _mod_info_lbl->setHeight(_mod_info_lbl->getCharHgt() + 6u);
   _mod_info_lbl->setPos(DISPLAY_PADDING, y);
   _mod_info_lbl->setBackColor(COLOR_PANEL_DARK);
-  _mod_info_lbl->setTextColor(COLOR_WHITE);
+  _mod_info_lbl->setTextColor(THEME_TEXT);
   _mod_info_lbl->setHPadding(4u);
   _mod_info_lbl->setGravity(IWidget::GRAVITY_CENTER);
   _mod_info_lbl->setCornerRadius(3u);
@@ -1341,7 +1334,7 @@ void SynthContext::showMainTmpl()
   _loop_info_lbl->setHeight(_loop_info_lbl->getCharHgt() + 4u);
   _loop_info_lbl->setPos(DISPLAY_PADDING, y);
   _loop_info_lbl->setBackColor(layout->getBackColor());
-  _loop_info_lbl->setTextColor(COLOR_WHITE);
+  _loop_info_lbl->setTextColor(THEME_TEXT);
   _loop_info_lbl->setHPadding(2u);
   y = _loop_info_lbl->getBottomYPos() + 2u;
 
@@ -1364,7 +1357,7 @@ void SynthContext::showMainTmpl()
   _seq_bar_lbl->setHeight(_seq_bar_lbl->getCharHgt() + 6u);
   _seq_bar_lbl->setPos(DISPLAY_PADDING, y);
   _seq_bar_lbl->setBackColor(COLOR_PANEL_DARK);
-  _seq_bar_lbl->setTextColor(COLOR_WHITE);
+  _seq_bar_lbl->setTextColor(THEME_TEXT);
   _seq_bar_lbl->setAlign(IWidget::ALIGN_CENTER);
   _seq_bar_lbl->setGravity(IWidget::GRAVITY_CENTER);
   _seq_bar_lbl->setCornerRadius(3u);
@@ -1377,7 +1370,7 @@ void SynthContext::showMainTmpl()
   _pots_info_lbl->setHeight(_pots_info_lbl->getCharHgt() + 6u);
   _pots_info_lbl->setPos(DISPLAY_PADDING, y);
   _pots_info_lbl->setBackColor(COLOR_PANEL_DARK);
-  _pots_info_lbl->setTextColor(COLOR_LIGHTGREY);
+  _pots_info_lbl->setTextColor(THEME_SYNTH_DIM);
   _pots_info_lbl->setHPadding(4u);
   _pots_info_lbl->setGravity(IWidget::GRAVITY_CENTER);
   _pots_info_lbl->setCornerRadius(3u);
@@ -1463,7 +1456,7 @@ void SynthContext::refreshMainUi()
     else if (l_state == LooperState::PLAYING)
       _loop_prog_bar->setProgressColor(COLOR_ACCENT_PLAY);
     else
-      _loop_prog_bar->setProgressColor(COLOR_LIGHTGREY);
+      _loop_prog_bar->setProgressColor(THEME_SYNTH_DIM);
   }
 
   uint32_t prog = static_cast<uint32_t>(_synth.getLoopProgress() * static_cast<float>(LOOP_PROG_MAX));
@@ -2331,7 +2324,7 @@ void SynthContext::showSequencerTmpl(bool from_menu)
   _seq_grid_lbl->setHeight(_seq_grid_lbl->getCharHgt() * 3u + 8u);
   _seq_grid_lbl->setPos(DISPLAY_PADDING, y);
   _seq_grid_lbl->setBackColor(COLOR_PANEL_DARK);
-  _seq_grid_lbl->setTextColor(COLOR_WHITE);
+  _seq_grid_lbl->setTextColor(THEME_TEXT);
   _seq_grid_lbl->setHPadding(4u);
   _seq_grid_lbl->setCornerRadius(3u);
   y = _seq_grid_lbl->getBottomYPos() + 6u;
@@ -2508,7 +2501,7 @@ void SynthContext::showDrumSeqTmpl(bool from_menu)
   _drum_grid_lbl->setHeight(_drum_grid_lbl->getCharHgt() * 3u + 8u);
   _drum_grid_lbl->setPos(DISPLAY_PADDING, y);
   _drum_grid_lbl->setBackColor(COLOR_PANEL_DARK);
-  _drum_grid_lbl->setTextColor(COLOR_WHITE);
+  _drum_grid_lbl->setTextColor(THEME_TEXT);
   _drum_grid_lbl->setHPadding(4u);
   _drum_grid_lbl->setCornerRadius(3u);
   y = _drum_grid_lbl->getBottomYPos() + 6u;
@@ -2702,12 +2695,13 @@ void SynthContext::showTextInputTmpl(TextInputMode mode)
   layout->addWidget(header);
 
   _name_tb = new TextBox(ID_NAME_TB);
+  _name_tb->setHintColor(THEME_INPUT_HINT);
   layout->addWidget(_name_tb);
   _name_tb->setWidth(UI_WIDTH - DISPLAY_PADDING * 4u);
   _name_tb->setHeight(36u);
   _name_tb->setPos(DISPLAY_PADDING * 2u, getCenterY(_name_tb) - 10u);
-  _name_tb->setBackColor(COLOR_WHITE);
-  _name_tb->setTextColor(COLOR_BLACK);
+  _name_tb->setBackColor(THEME_INPUT_BACK);
+  _name_tb->setTextColor(THEME_INPUT_TEXT);
   _name_tb->setHPadding(6u);
   _name_tb->setCornerRadius(4u);
   _name_tb->setFont(font_10x20);

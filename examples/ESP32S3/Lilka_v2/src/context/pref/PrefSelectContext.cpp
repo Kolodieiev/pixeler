@@ -51,8 +51,12 @@ void PrefSelectContext::showMainTmpl()
 
   // Автоматичне підключення wifi
   ToggleItem* wifi_autoconn_item = new ToggleItem(ITEM_ID_WIFI_AUTOCONN);
+  wifi_autoconn_item->setBackColor(COLOR_MENU_ITEM);
+  wifi_autoconn_item->getToggle()->setLeverColor(THEME_TOGGLE_LEVER);
+  wifi_autoconn_item->getToggle()->setOnColor(THEME_TOGGLE_ON);
+  wifi_autoconn_item->getToggle()->setOffColor(THEME_TOGGLE_OFF);
   _menu->addItem(wifi_autoconn_item);
-  wifi_autoconn_item->setFocusBorderColor(COLOR_LIME);
+  wifi_autoconn_item->setFocusBorderColor(THEME_FOCUS_BORDER);
   wifi_autoconn_item->setFocusBackColor(COLOR_FOCUS_BACK);
   wifi_autoconn_item->setChangingBorder(true);
   wifi_autoconn_item->setChangingBack(true);
@@ -90,6 +94,7 @@ void PrefSelectContext::showMainTmpl()
   //
 
   _scrollbar = new ScrollBar(ID_SCROLLBAR);
+  _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
   layout->addWidget(_scrollbar);
   _scrollbar->setWidth(SCROLLBAR_WIDTH);
   _scrollbar->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);

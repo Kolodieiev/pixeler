@@ -6,6 +6,7 @@
 #include "manager/SettingsManager.h"
 #include "manager/file/FileExplorer.h"
 #include "widget/image/Image.h"
+#include "widget/layout/EmptyLayout.h"
 #include "widget/menu/DynamicMenu.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/menu/item/SpinItem.h"
@@ -97,6 +98,12 @@ private:
   void savePref();
   void loadPlayerSettings();
   void showSettingsTmpl();
+  /**
+   * @brief Додає скролбар меню налаштувань.
+   *
+   * @param layout Контейнер меню.
+   */
+  void addSettingsScrollbar(EmptyLayout* layout);
   void showEqualizerTmpl();
   void saveEqualizer();
   void applyEqualizerPreview();

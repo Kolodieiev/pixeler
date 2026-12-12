@@ -37,11 +37,14 @@ struct PaletteColor
 };
 
 static constexpr PaletteColor COLOR_PALETTE[]{
-    {"Чорний", 0x0000u}, {"Білий", 0xFFFFu}, {"Сірий", 0xBDF7u}, {"Червоний", 0xF800u},
-    {"Рожевий", 0xFC18u}, {"Помаранчевий", 0xFD20u}, {"Жовтий", 0xFFE0u},
-    {"Зелений", 0x07E0u}, {"Світло-зелений", 0xAFE5u}, {"Бірюзовий", 0x07FFu},
-    {"Блакитний", 0x5DFFu}, {"Синій", 0x001Fu}, {"Фіолетовий", 0xA81Fu},
-    {"Золотистий", 0xC3E0u}, {"Блакитно-синій", 0x05FFu}, {"Темно-сірий", 0x7BEFu}};
+    {"Чорний", EDITOR_PALETTE_BLACK}, {"Білий", EDITOR_PALETTE_WHITE},
+    {"Сірий", EDITOR_PALETTE_GREY}, {"Червоний", EDITOR_PALETTE_RED},
+    {"Рожевий", EDITOR_PALETTE_PINK}, {"Помаранчевий", EDITOR_PALETTE_ORANGE},
+    {"Жовтий", EDITOR_PALETTE_YELLOW}, {"Зелений", EDITOR_PALETTE_GREEN},
+    {"Світло-зелений", EDITOR_PALETTE_LIGHT_GREEN}, {"Бірюзовий", EDITOR_PALETTE_CYAN},
+    {"Блакитний", EDITOR_PALETTE_LIGHT_BLUE}, {"Синій", EDITOR_PALETTE_BLUE},
+    {"Фіолетовий", EDITOR_PALETTE_PURPLE}, {"Золотистий", EDITOR_PALETTE_GOLD},
+    {"Блакитно-синій", EDITOR_PALETTE_AZURE}, {"Темно-сірий", EDITOR_PALETTE_DARK_GREY}};
 
 EditorContext::EditorContext(const String& path) : _path{path}
 {
@@ -60,8 +63,18 @@ EditorContext::EditorContext(const String& path) : _path{path}
   _editor->setHeight(UI_HEIGHT);
   _editor->setFont(font_6x12);
   _editor->setBackColor(COLOR_MAIN_BACK);
-  _editor->setTextColor(COLOR_WHITE);
-  _editor->setCursorColor(COLOR_WHITE);
+  _editor->setTextColor(THEME_TEXT);
+  _editor->setCursorColor(THEME_TEXT);
+  _editor->setLineNumTextColor(THEME_EDITOR_LINE_TEXT);
+  _editor->setLineNumBackColor(THEME_EDITOR_LINE_BACK);
+  _editor->setLineNumBorderColor(THEME_EDITOR_LINE_BORDER);
+  _editor->setLuaKeywordColor(THEME_EDITOR_KEYWORD);
+  _editor->setLuaFunctionColor(THEME_EDITOR_FUNCTION);
+  _editor->setLuaStringColor(THEME_EDITOR_STRING);
+  _editor->setLuaCommentColor(THEME_EDITOR_COMMENT);
+  _editor->setHintColor(THEME_EDITOR_HINT);
+  _editor->setSelectionBackColor(THEME_EDITOR_SELECTION_BACK);
+  _editor->setSelectionTextColor(THEME_EDITOR_SELECTION_TEXT);
   _editor->setShowLineNumbers(true);
   _editor->setLuaSyntaxHighlighting(_path.endsWith(".lua"));
   loadSyntaxColors();
@@ -479,8 +492,8 @@ void EditorContext::showColorMenu()
     MenuItem* item = WidgetCreator::getMenuItem(i + 1u);
     if (colors[i] == COLOR_BLACK)
     {
-      item->setBackColor(0xBDF7u);
-      item->setFocusBackColor(0xBDF7u);
+      item->setBackColor(THEME_PALETTE_CONTRAST);
+      item->setFocusBackColor(THEME_PALETTE_CONTRAST);
     }
 
     Label* label = WidgetCreator::getItemLabel(COLOR_LABELS[i]);
@@ -512,8 +525,8 @@ void EditorContext::showColorPalette(uint8_t index)
     MenuItem* item = WidgetCreator::getMenuItem(i + 1u);
     if (COLOR_PALETTE[i].color == COLOR_BLACK)
     {
-      item->setBackColor(0xBDF7u);
-      item->setFocusBackColor(0xBDF7u);
+      item->setBackColor(THEME_PALETTE_CONTRAST);
+      item->setFocusBackColor(THEME_PALETTE_CONTRAST);
     }
 
     Label* label = WidgetCreator::getItemLabel(COLOR_PALETTE[i].name);
@@ -537,11 +550,16 @@ void EditorContext::showShortcuts()
   _shortcuts->setWidth(UI_WIDTH - 20);
   _shortcuts->setHeight(150);
   _shortcuts->setPos(10, (UI_HEIGHT - _shortcuts->getHeight()) / 2);
-  _shortcuts->setBackColor(COLOR_DARKCYAN);
-  _shortcuts->getTitleLbl()->setBackColor(COLOR_DARKCYAN);
-  _shortcuts->getMsgLbl()->setBackColor(COLOR_DARKCYAN);
-  _shortcuts->getLeftLbl()->setBackColor(COLOR_DARKCYAN);
-  _shortcuts->getRightLbl()->setBackColor(COLOR_DARKCYAN);
+  _shortcuts->setBackColor(THEME_NOTICE_BACK);
+  _shortcuts->setBorderColor(THEME_CONTEXT_BORDER);
+  _shortcuts->getTitleLbl()->setBackColor(THEME_NOTICE_BACK);
+  _shortcuts->getMsgLbl()->setBackColor(THEME_NOTICE_BACK);
+  _shortcuts->getLeftLbl()->setBackColor(THEME_NOTICE_BACK);
+  _shortcuts->getRightLbl()->setBackColor(THEME_NOTICE_BACK);
+  _shortcuts->getTitleLbl()->setTextColor(THEME_TEXT);
+  _shortcuts->getMsgLbl()->setTextColor(THEME_TEXT);
+  _shortcuts->getLeftLbl()->setTextColor(THEME_TEXT);
+  _shortcuts->getRightLbl()->setTextColor(THEME_TEXT);
   _shortcuts->getMsgLbl()->setFont(font_6x12);
   _shortcuts->getMsgLbl()->setAlign(IWidget::ALIGN_START);
   _shortcuts->getMsgLbl()->setGravity(IWidget::GRAVITY_TOP);

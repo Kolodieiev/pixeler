@@ -44,6 +44,7 @@ namespace chess
     setLayout(layout);
 
     Label* state_lbl = new Label(ID_STATE_LBL);
+    state_lbl->setTextColor(THEME_TEXT);
     layout->addWidget(state_lbl);
 
     state_lbl->setText(msg_str);
@@ -191,16 +192,17 @@ namespace chess
     title_lbl->setGravity(IWidget::GRAVITY_CENTER);
     title_lbl->setWidth(UI_WIDTH);
     title_lbl->setBackColor(COLOR_MAIN_BACK);
-    title_lbl->setTextColor(COLOR_ORANGE);
+    title_lbl->setTextColor(THEME_TEXT_ACCENT);
     title_lbl->setAutoscroll(true);
 
     TextBox* dialog_txt = new TextBox(ID_DIALOG_TEXT);
+    dialog_txt->setHintColor(THEME_INPUT_HINT);
     layout->addWidget(dialog_txt);
     dialog_txt->setHPadding(5);
     dialog_txt->setWidth(UI_WIDTH - 10);
     dialog_txt->setHeight(40);
-    dialog_txt->setBackColor(COLOR_WHITE);
-    dialog_txt->setTextColor(COLOR_BLACK);
+    dialog_txt->setBackColor(THEME_INPUT_BACK);
+    dialog_txt->setTextColor(THEME_INPUT_TEXT);
     dialog_txt->setTextSize(2);
     dialog_txt->setPos(5, title_lbl->getYPos() + title_lbl->getHeight() + 5);
     dialog_txt->setCornerRadius(3);

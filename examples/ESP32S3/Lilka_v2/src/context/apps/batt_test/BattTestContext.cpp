@@ -164,7 +164,7 @@ void BattTestContext::showErrLabelTmpl(const String& msg_str)
   state_lbl->setHeight(state_lbl->getCharHgt() * 4);
   state_lbl->setPos(0, getCenterY(state_lbl));
   state_lbl->setBackColor(layout->getBackColor());
-  state_lbl->setTextColor(COLOR_RED);
+  state_lbl->setTextColor(THEME_ERROR);
 }
 
 void BattTestContext::handleErrState()
@@ -205,7 +205,7 @@ void BattTestContext::showMainTmpl()
   _voltage_lbl->setWidth(UI_WIDTH);
   _voltage_lbl->setPos(0, getCenterY(_voltage_lbl));
   _voltage_lbl->setBackColor(layout->getBackColor());
-  _voltage_lbl->setTextColor(COLOR_RED);
+  _voltage_lbl->setTextColor(THEME_ERROR);
   _voltage_lbl->setAlign(IWidget::ALIGN_CENTER);
   _voltage_lbl->setGravity(IWidget::GRAVITY_CENTER);
 
@@ -719,14 +719,15 @@ void BattTestContext::showProfileNameDialog()
   setLayout(layout);
 
   _profile_name_tb = new TextBox(ID_PROF_NAME_TB);
+  _profile_name_tb->setHintColor(THEME_INPUT_HINT);
   layout->addWidget(_profile_name_tb);
 
   _profile_name_tb->setText(_profile_edit_name);
   _profile_name_tb->setHPadding(5);
   _profile_name_tb->setWidth(UI_WIDTH - 10);
   _profile_name_tb->setHeight(40);
-  _profile_name_tb->setBackColor(COLOR_WHITE);
-  _profile_name_tb->setTextColor(COLOR_BLACK);
+  _profile_name_tb->setBackColor(THEME_INPUT_BACK);
+  _profile_name_tb->setTextColor(THEME_INPUT_TEXT);
   _profile_name_tb->setTextSize(2);
   _profile_name_tb->setPos(5, DISPLAY_CUTOUT);
   _profile_name_tb->setCornerRadius(3);
@@ -788,8 +789,8 @@ void BattTestContext::showProfileMinVoltDialog()
   layout->addWidget(_spinbox);
 
   _spinbox->setFont(font_inr30);
-  _spinbox->setBackColor(COLOR_WHITE);
-  _spinbox->setTextColor(COLOR_BLACK);
+  _spinbox->setBackColor(THEME_INPUT_BACK);
+  _spinbox->setTextColor(THEME_INPUT_TEXT);
   _spinbox->setCornerRadius(5);
 
   _spinbox->setType(SpinBox::TYPE_FLOAT);
@@ -839,8 +840,8 @@ void BattTestContext::showProfileMaxCurrDialog()
   layout->addWidget(_spinbox);
 
   _spinbox->setFont(font_inr30);
-  _spinbox->setBackColor(COLOR_WHITE);
-  _spinbox->setTextColor(COLOR_BLACK);
+  _spinbox->setBackColor(THEME_INPUT_BACK);
+  _spinbox->setTextColor(THEME_INPUT_TEXT);
   _spinbox->setCornerRadius(5);
 
   _spinbox->setType(SpinBox::TYPE_FLOAT);
@@ -890,8 +891,8 @@ void BattTestContext::showProfileFunPwmDialog()
   layout->addWidget(_spinbox);
 
   _spinbox->setFont(font_inr30);
-  _spinbox->setBackColor(COLOR_WHITE);
-  _spinbox->setTextColor(COLOR_BLACK);
+  _spinbox->setBackColor(THEME_INPUT_BACK);
+  _spinbox->setTextColor(THEME_INPUT_TEXT);
   _spinbox->setCornerRadius(5);
 
   _spinbox->setType(SpinBox::TYPE_INT);
@@ -942,7 +943,7 @@ void BattTestContext::showManualTestTmpl()
   _voltage_lbl->setFont(font_inr30);
   _voltage_lbl->setWidth(UI_WIDTH / 2 - 5);
   _voltage_lbl->setHeight((UI_HEIGHT - 16) / 4);
-  _voltage_lbl->setBackColor(COLOR_RED);
+  _voltage_lbl->setBackColor(THEME_ERROR);
   _voltage_lbl->setAlign(IWidget::ALIGN_CENTER);
   _voltage_lbl->setGravity(IWidget::GRAVITY_CENTER);
   _voltage_lbl->setCornerRadius(10);
@@ -950,18 +951,18 @@ void BattTestContext::showManualTestTmpl()
   _current_lbl = _voltage_lbl->clone(ID_CURRENT_LBL);
   layout->addWidget(_current_lbl);
   _current_lbl->setPos(0, _voltage_lbl->getBottomYPos() + 5);
-  _current_lbl->setBackColor(COLOR_BLUE);
+  _current_lbl->setBackColor(THEME_BATTERY_CURRENT);
 
   _power_lbl = _voltage_lbl->clone(ID_POWER_LBL);
   layout->addWidget(_power_lbl);
   _power_lbl->setPos(0, _current_lbl->getBottomYPos() + 5);
-  _power_lbl->setBackColor(COLOR_GREEN);
+  _power_lbl->setBackColor(THEME_SUCCESS);
 
   _fun_pwm_lbl = _voltage_lbl->clone(ID_FUN_PWM_LBL);
   layout->addWidget(_fun_pwm_lbl);
   _fun_pwm_lbl->setFont(font_10x20);
   _fun_pwm_lbl->setPos(_voltage_lbl->getRightXPos() + 5, _voltage_lbl->getYPos());
-  _fun_pwm_lbl->setBackColor(COLOR_LIGHTGREY);
+  _fun_pwm_lbl->setBackColor(THEME_BATTERY_LIMIT);
 
   _opa_pwm_lbl = _fun_pwm_lbl->clone(ID_OPA_PWM_LBL);
   layout->addWidget(_opa_pwm_lbl);
@@ -1050,7 +1051,7 @@ void BattTestContext::showTestTmpl()
   _voltage_lbl->setFont(font_inr30);
   _voltage_lbl->setWidth(UI_WIDTH / 2 - 5);
   _voltage_lbl->setHeight((UI_HEIGHT - 16) / 4);
-  _voltage_lbl->setBackColor(COLOR_RED);
+  _voltage_lbl->setBackColor(THEME_ERROR);
   _voltage_lbl->setAlign(IWidget::ALIGN_CENTER);
   _voltage_lbl->setGravity(IWidget::GRAVITY_CENTER);
   _voltage_lbl->setCornerRadius(10);
@@ -1058,18 +1059,18 @@ void BattTestContext::showTestTmpl()
   _current_lbl = _voltage_lbl->clone(ID_CURRENT_LBL);
   layout->addWidget(_current_lbl);
   _current_lbl->setPos(0, _voltage_lbl->getBottomYPos() + 5);
-  _current_lbl->setBackColor(COLOR_BLUE);
+  _current_lbl->setBackColor(THEME_BATTERY_CURRENT);
 
   _power_lbl = _voltage_lbl->clone(ID_POWER_LBL);
   layout->addWidget(_power_lbl);
   _power_lbl->setPos(0, _current_lbl->getBottomYPos() + 5);
-  _power_lbl->setBackColor(COLOR_GREEN);
+  _power_lbl->setBackColor(THEME_SUCCESS);
 
   Label* min_voltage_lbl = _voltage_lbl->clone(ID_MIN_VOLTAGE_LBL);
   layout->addWidget(min_voltage_lbl);
   min_voltage_lbl->setFont(font_10x20);
   min_voltage_lbl->setPos(_voltage_lbl->getRightXPos() + 5, _voltage_lbl->getYPos());
-  min_voltage_lbl->setBackColor(COLOR_LIGHTGREY);
+  min_voltage_lbl->setBackColor(THEME_BATTERY_LIMIT);
 
   String min_volt_str = "Min: ";
   min_volt_str += _min_test_voltage;

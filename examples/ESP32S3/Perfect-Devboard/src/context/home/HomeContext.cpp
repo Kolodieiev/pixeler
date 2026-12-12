@@ -47,6 +47,7 @@ HomeContext::HomeContext()
   }
 
   _batt_volt_lbl = new Label(ID_BAT_LVL);
+  _batt_volt_lbl->setTextColor(THEME_TEXT);
   layout->addWidget(_batt_volt_lbl);
   _batt_volt_lbl->setText(STR_EMPTY_BAT);
   _batt_volt_lbl->setWidth(ICO_BATTERY_WIDTH);

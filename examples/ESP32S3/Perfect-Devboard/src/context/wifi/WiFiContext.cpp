@@ -100,6 +100,7 @@ void WiFiContext::showMainTmpl()
 
   _main_menu = new FixedMenu(ID_MAIN_MENU);
   layout->addWidget(_main_menu);
+  _main_menu->setBackColor(COLOR_MENU_ITEM);
   _main_menu->setWidth(UI_WIDTH);
   _main_menu->setHeight(UI_HEIGHT);
   _main_menu->setItemHeight(40);
@@ -107,8 +108,9 @@ void WiFiContext::showMainTmpl()
 
   // Add state item
   ToggleItem* wifi_state_item = new ToggleItem(ID_ITEM_WIFI_STATE);
+  wifi_state_item->setBackColor(COLOR_MENU_ITEM);
   _main_menu->addItem(wifi_state_item);
-  wifi_state_item->setFocusBorderColor(COLOR_LIME);
+  wifi_state_item->setFocusBorderColor(THEME_FOCUS_BORDER);
   wifi_state_item->setFocusBackColor(COLOR_FOCUS_BACK);
   wifi_state_item->setChangingBorder(true);
   wifi_state_item->setChangingBack(true);
@@ -117,6 +119,9 @@ void WiFiContext::showMainTmpl()
   wifi_state_item->setLabel(wifi_state_lbl);
 
   ToggleSwitch* wifi_state_toggle = new ToggleSwitch(1);
+  wifi_state_toggle->setLeverColor(THEME_TOGGLE_LEVER);
+  wifi_state_toggle->setOnColor(THEME_TOGGLE_ON);
+  wifi_state_toggle->setOffColor(THEME_TOGGLE_OFF);
   wifi_state_item->setToggle(wifi_state_toggle);
   wifi_state_toggle->setWidth(40);
   wifi_state_toggle->setHeight(20);
@@ -142,12 +147,13 @@ void WiFiContext::showEnterPwdTmpl()
   setLayout(layout);
 
   _pwd_txt = new TextBox(ID_PWD_TXT);
+  _pwd_txt->setHintColor(THEME_INPUT_HINT);
   layout->addWidget(_pwd_txt);
   _pwd_txt->setHPadding(5);
   _pwd_txt->setWidth(UI_WIDTH - 10);
   _pwd_txt->setHeight(40);
-  _pwd_txt->setBackColor(COLOR_WHITE);
-  _pwd_txt->setTextColor(COLOR_BLACK);
+  _pwd_txt->setBackColor(THEME_INPUT_BACK);
+  _pwd_txt->setTextColor(THEME_INPUT_TEXT);
   _pwd_txt->setTextSize(2);
   _pwd_txt->setPos(5, 0);
   _pwd_txt->setCornerRadius(3);

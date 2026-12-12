@@ -1,5 +1,6 @@
 #include "IChessScene.h"
 
+#include "../../../resources/colors.h"
 #include "../obj/IPiece.h"
 #include "../obj/TypeID.h"
 #include "../obj/bishop/BishopObj.h"
@@ -45,11 +46,12 @@ namespace chess
         _cur_y{BOARD_IMG_GLOB_OFF}
   {
     _msg_lbl = new Label(1);
+    _msg_lbl->setTextColor(THEME_TEXT);
     _msg_lbl->setWidth(UI_WIDTH);
     _msg_lbl->setAlign(IWidget::ALIGN_CENTER);
     _msg_lbl->setGravity(IWidget::GRAVITY_CENTER);
     _msg_lbl->setFont(font_10x20);
-    _msg_lbl->setBackColor(COLOR_GREY);
+    _msg_lbl->setBackColor(THEME_CHESS_BOARD_BACK);
     _msg_lbl->setPos(0, 10);
 
     createSpiteTmpls();
@@ -72,11 +74,11 @@ namespace chess
     {
       // Фігуру обрано, малюємо можливі ходи
       for (const auto& pos : _possible_moves)
-        _display.drawRoundRect(pos.x + BOARD_IMG_OFF_X, pos.y + BOARD_IMG_OFF_Y, BOARD_SQUARE_SZ, BOARD_SQUARE_SZ, 5, COLOR_GREEN);
+        _display.drawRoundRect(pos.x + BOARD_IMG_OFF_X, pos.y + BOARD_IMG_OFF_Y, BOARD_SQUARE_SZ, BOARD_SQUARE_SZ, 5, THEME_CHESS_MOVE);
     }
 
     // Малюємо курсор
-    _display.drawRoundRect(_cur_x + BOARD_IMG_OFF_X, _cur_y + BOARD_IMG_OFF_Y, BOARD_SQUARE_SZ, BOARD_SQUARE_SZ, 5, COLOR_RED);
+    _display.drawRoundRect(_cur_x + BOARD_IMG_OFF_X, _cur_y + BOARD_IMG_OFF_Y, BOARD_SQUARE_SZ, BOARD_SQUARE_SZ, 5, THEME_CHESS_CURSOR);
 
     if (IS_SINGLEPLAYER && !_board.isWhiteTurn())
       _display.rotateDisplaySquare(0, BOARD_IMG_GLOB_OFF, SPRITE_CHESS_BOARD_SZ, DisplayWrapper::ROTATE_ANGLE_180);
@@ -116,7 +118,7 @@ namespace chess
                                              0,
                                              BOARD_IMG_GLOB_OFF);
     _terrain.addParallaxLayer(board_layer);
-    _terrain.setBackColor(COLOR_GREY);
+    _terrain.setBackColor(THEME_CHESS_BOARD_BACK);
   }
 
   void IChessScene::createMainObj()

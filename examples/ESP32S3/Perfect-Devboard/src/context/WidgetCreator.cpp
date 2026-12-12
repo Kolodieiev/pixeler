@@ -24,6 +24,7 @@ EmptyLayout* WidgetCreator::getEmptyLayout()
 Label* WidgetCreator::getItemLabel(const String& text, const uint8_t* font_ptr, uint8_t text_size)
 {
   Label* item = new Label(1);
+  item->setTextColor(THEME_TEXT);
   item->setText(text);
   item->setFont(font_ptr);
   item->setTextSize(text_size);
@@ -36,7 +37,7 @@ Label* WidgetCreator::getItemLabel(const String& text, const uint8_t* font_ptr, 
 MenuItem* WidgetCreator::getMenuItem(uint16_t id)
 {
   MenuItem* item = new MenuItem(id);
-  item->setFocusBorderColor(COLOR_LIME);
+  item->setFocusBorderColor(THEME_FOCUS_BORDER);
   item->setFocusBackColor(COLOR_FOCUS_BACK);
   item->setBackColor(COLOR_MENU_ITEM);
   item->setChangingBorder(true);
@@ -47,7 +48,7 @@ MenuItem* WidgetCreator::getMenuItem(uint16_t id)
 DynamicMenu* WidgetCreator::getDynamicMenu(uint16_t id)
 {
   DynamicMenu* menu = new DynamicMenu(id);
-  menu->setBackColor(COLOR_BLACK);
+  menu->setBackColor(COLOR_MAIN_BACK);
   menu->setWidth(UI_WIDTH);
   menu->setHeight(UI_HEIGHT * 2 - 2);
   return menu;
@@ -56,6 +57,7 @@ DynamicMenu* WidgetCreator::getDynamicMenu(uint16_t id)
 Label* WidgetCreator::getStatusMsgLable(uint16_t id, const String& text, uint8_t text_size)
 {
   Label* lbl = new Label(id);
+  lbl->setTextColor(THEME_TEXT);
   lbl->setText(text);
   lbl->setTextSize(text_size);
   lbl->setAlign(IWidget::ALIGN_CENTER);
@@ -127,11 +129,11 @@ Keyboard* WidgetCreator::getEditorKeyboard(uint16_t id, bool ukrainian, bool upp
       key->setFont(font_6x12);
       key->setGravity(IWidget::GRAVITY_CENTER);
       key->setAlign(IWidget::ALIGN_CENTER);
-      key->setFocusBorderColor(COLOR_LIME);
+      key->setFocusBorderColor(THEME_FOCUS_BORDER);
       key->setChangingBorder(true);
       key->setFocusBackColor(COLOR_FOCUS_BACK);
       key->setChangingBack(true);
-      key->setTextColor(COLOR_WHITE);
+      key->setTextColor(THEME_TEXT);
       key->setBackColor(COLOR_BTN_BACK);
       row->addWidget(key);
     }
@@ -169,11 +171,11 @@ Keyboard* WidgetCreator::getStandardEnKeyboard(uint16_t id)
   q->setText("q");
   q->setGravity(IWidget::GRAVITY_CENTER);
   q->setAlign(IWidget::ALIGN_CENTER);
-  q->setFocusBorderColor(COLOR_LIME);
+  q->setFocusBorderColor(THEME_FOCUS_BORDER);
   q->setChangingBorder(true);
   q->setFocusBackColor(COLOR_FOCUS_BACK);
   q->setChangingBack(true);
-  q->setTextColor(COLOR_WHITE);
+  q->setTextColor(THEME_TEXT);
   q->setBackColor(COLOR_BTN_BACK);
   q->setCornerRadius(3);
   //
@@ -372,11 +374,11 @@ Keyboard* WidgetCreator::getCapsdEnKeyboard(uint16_t id)
   q->setText("Q");
   q->setGravity(IWidget::GRAVITY_CENTER);
   q->setAlign(IWidget::ALIGN_CENTER);
-  q->setFocusBorderColor(COLOR_LIME);
+  q->setFocusBorderColor(THEME_FOCUS_BORDER);
   q->setChangingBorder(true);
   q->setFocusBackColor(COLOR_FOCUS_BACK);
   q->setChangingBack(true);
-  q->setTextColor(COLOR_WHITE);
+  q->setTextColor(THEME_TEXT);
   q->setBackColor(COLOR_BTN_BACK);
   q->setCornerRadius(3);
   //
@@ -552,7 +554,7 @@ Label* WidgetCreator::getWindowHeader(uint16_t id, const String& text)
   header_lbl->setText(text);
   header_lbl->setWidth(UI_WIDTH);
   header_lbl->setBackColor(COLOR_MAIN_BACK);
-  header_lbl->setTextColor(COLOR_WHITE);
+  header_lbl->setTextColor(THEME_TEXT);
   header_lbl->setAlign(IWidget::ALIGN_CENTER);
   header_lbl->setGravity(IWidget::GRAVITY_CENTER);
 
@@ -565,7 +567,7 @@ FixedMenu* WidgetCreator::getContextMenu(uint16_t id)
   context_menu->setItemHeight(24);
   context_menu->setWidth((float)UI_WIDTH / 2);
   context_menu->setBackColor(COLOR_MAIN_BACK);
-  context_menu->setBorderColor(COLOR_ORANGE);
+  context_menu->setBorderColor(THEME_CONTEXT_BORDER);
   context_menu->setBorder(true);
   context_menu->setLooped(true);
 

@@ -1,5 +1,6 @@
 #include "IChessScene.h"
 
+#include "../../../resources/colors.h"
 #include "../obj/IPiece.h"
 #include "../obj/TypeID.h"
 #include "../obj/bishop/BishopObj.h"
@@ -47,11 +48,12 @@ namespace chess
         _cur_y{BOARD_IMG_GLOB_OFF_Y}
   {
     _msg_lbl = new Label(1);
+    _msg_lbl->setTextColor(THEME_TEXT);
     _msg_lbl->setWidth(BOARD_IMG_GLOB_OFF_X);
     _msg_lbl->setAlign(IWidget::ALIGN_CENTER);
     _msg_lbl->setGravity(IWidget::GRAVITY_CENTER);
     _msg_lbl->setFont(font_10x20);
-    _msg_lbl->setBackColor(COLOR_GREY);
+    _msg_lbl->setBackColor(THEME_CHESS_BOARD_BACK);
     _msg_lbl->setPos(0, (UI_HEIGHT - _msg_lbl->getHeight()) / 2);
 
     createSpiteTmpls();
@@ -74,11 +76,11 @@ namespace chess
     {
       // Фігуру обрано, малюємо можливі ходи
       for (const auto& pos : _possible_moves)
-        _display.drawRoundRect(pos.x + BOARD_IMG_OFF_X, pos.y + BOARD_IMG_OFF_Y, BOARD_SQUARE_SZ, BOARD_SQUARE_SZ, 5, COLOR_GREEN);
+        _display.drawRoundRect(pos.x + BOARD_IMG_OFF_X, pos.y + BOARD_IMG_OFF_Y, BOARD_SQUARE_SZ, BOARD_SQUARE_SZ, 5, THEME_CHESS_MOVE);
     }
 
     // Малюємо курсор
-    _display.drawRoundRect(_cur_x + BOARD_IMG_OFF_X, _cur_y + BOARD_IMG_OFF_Y, BOARD_SQUARE_SZ, BOARD_SQUARE_SZ, 5, COLOR_RED);
+    _display.drawRoundRect(_cur_x + BOARD_IMG_OFF_X, _cur_y + BOARD_IMG_OFF_Y, BOARD_SQUARE_SZ, BOARD_SQUARE_SZ, 5, THEME_CHESS_CURSOR);
 
     if (IS_SINGLEPLAYER && !_board.isWhiteTurn())
       _display.rotateDisplaySquare(BOARD_IMG_GLOB_OFF_X, BOARD_IMG_GLOB_OFF_Y, SPRITE_CHESS_BOARD_SZ, DisplayWrapper::ROTATE_ANGLE_180);
@@ -91,12 +93,12 @@ namespace chess
       if (_board.isWhiteTurn())
       {
         _msg_lbl->setText(STR_BLACK_WIN);
-        _msg_lbl->setTextColor(COLOR_BLACK);
+        _msg_lbl->setTextColor(THEME_CHESS_BLACK_TEXT);
       }
       else
       {
         _msg_lbl->setText(STR_WHITE_WIN);
-        _msg_lbl->setTextColor(COLOR_WHITE);
+        _msg_lbl->setTextColor(THEME_CHESS_WHITE_TEXT);
       }
 
       _msg_lbl->setWidth(UI_WIDTH);
@@ -109,12 +111,12 @@ namespace chess
     else if (_board.isWhiteTurn())
     {
       _msg_lbl->setText("Б");
-      _msg_lbl->setTextColor(COLOR_WHITE);
+      _msg_lbl->setTextColor(THEME_CHESS_WHITE_TEXT);
     }
     else
     {
       _msg_lbl->setText("Ч");
-      _msg_lbl->setTextColor(COLOR_BLACK);
+      _msg_lbl->setTextColor(THEME_CHESS_BLACK_TEXT);
     }
 
     _msg_lbl->drawForced();
@@ -129,7 +131,7 @@ namespace chess
                                              BOARD_IMG_GLOB_OFF_X,
                                              BOARD_IMG_GLOB_OFF_Y);
     _terrain.addParallaxLayer(board_layer);
-    _terrain.setBackColor(COLOR_GREY);
+    _terrain.setBackColor(THEME_CHESS_BOARD_BACK);
   }
 
   void IChessScene::createMainObj()

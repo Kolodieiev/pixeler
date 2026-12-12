@@ -165,7 +165,7 @@ void MapContext::showMap()
   _header->setHeight(HEADER_HEIGHT);
   _header->setFont(font_6x12);
   _header->setBackColor(COLOR_MAIN_BACK);
-  _header->setTextColor(COLOR_WHITE);
+  _header->setTextColor(THEME_TEXT);
   _header->setGravity(IWidget::GRAVITY_CENTER);
   _header->setAutoscroll(true);
   layout->addWidget(_header);
@@ -176,7 +176,7 @@ void MapContext::showMap()
   _zoom_label->setHeight(HEADER_HEIGHT);
   _zoom_label->setFont(font_6x12);
   _zoom_label->setBackColor(COLOR_MAIN_BACK);
-  _zoom_label->setTextColor(COLOR_WHITE);
+  _zoom_label->setTextColor(THEME_TEXT);
   _zoom_label->setGravity(IWidget::GRAVITY_CENTER);
   _zoom_label->setAlign(IWidget::ALIGN_CENTER);
   layout->addWidget(_zoom_label);
@@ -187,7 +187,7 @@ void MapContext::showMap()
   _satellites_label->setHeight(HEADER_HEIGHT);
   _satellites_label->setFont(font_6x12);
   _satellites_label->setBackColor(COLOR_MAIN_BACK);
-  _satellites_label->setTextColor(COLOR_WHITE);
+  _satellites_label->setTextColor(THEME_TEXT);
   _satellites_label->setGravity(IWidget::GRAVITY_CENTER);
   _satellites_label->setAlign(IWidget::ALIGN_CENTER);
   layout->addWidget(_satellites_label);
@@ -204,7 +204,7 @@ void MapContext::showMap()
   _footer->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   _footer->setHeight(FOOTER_HEIGHT);
   _footer->setBackColor(COLOR_MAIN_BACK);
-  _footer->setTextColor(COLOR_WHITE);
+  _footer->setTextColor(THEME_TEXT);
   _footer->setGravity(IWidget::GRAVITY_CENTER);
   _footer->setAlign(IWidget::ALIGN_CENTER);
   layout->addWidget(_footer);
@@ -222,7 +222,7 @@ void MapContext::updateHeader()
   satellites += String(_satellites_used);
   if (_satellites_label->getText() != satellites)
     _satellites_label->setText(satellites);
-  const uint16_t gps_color = _gps_active ? COLOR_LIME : COLOR_RED;
+  const uint16_t gps_color = _gps_active ? THEME_STATUS_ACTIVE : THEME_ERROR;
   if (_gps_indicator->getBackColor() != gps_color)
     _gps_indicator->setBackColor(gps_color);
   const uint32_t revision = _controller.getRevision();
@@ -727,16 +727,17 @@ void MapContext::showPointInput()
   title->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   title->setHeight(HEADER_HEIGHT);
   title->setText("Назва точки (латиниця)");
-  title->setTextColor(COLOR_WHITE);
+  title->setTextColor(THEME_TEXT);
   title->setBackColor(COLOR_MAIN_BACK);
   layout->addWidget(title);
 
   _input_box = new TextBox(ID_INPUT);
+  _input_box->setHintColor(THEME_INPUT_HINT);
   _input_box->setPos(DISPLAY_CUTOUT, HEADER_HEIGHT);
   _input_box->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   _input_box->setHeight(32);
-  _input_box->setBackColor(COLOR_WHITE);
-  _input_box->setTextColor(COLOR_BLACK);
+  _input_box->setBackColor(THEME_INPUT_BACK);
+  _input_box->setTextColor(THEME_INPUT_TEXT);
   _input_box->setHint("Наприклад: home");
   layout->addWidget(_input_box);
 
@@ -749,7 +750,7 @@ void MapContext::showPointInput()
   hint->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   hint->setHeight(FOOTER_HEIGHT);
   hint->setBackColor(COLOR_MAIN_BACK);
-  hint->setTextColor(COLOR_WHITE);
+  hint->setTextColor(THEME_TEXT);
   hint->setText("OK: символ, утримати OK: зберегти; BACK: стерти/вихід");
   hint->setAutoscroll(true);
   layout->addWidget(hint);
@@ -943,16 +944,17 @@ void MapContext::showCoordinateInput(bool longitude)
   title->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   title->setHeight(HEADER_HEIGHT);
   title->setText(longitude ? "Довгота: -180 .. 180" : "Широта: -85.051 .. 85.051");
-  title->setTextColor(COLOR_WHITE);
+  title->setTextColor(THEME_TEXT);
   title->setBackColor(COLOR_MAIN_BACK);
   layout->addWidget(title);
 
   _input_box = new TextBox(ID_INPUT);
+  _input_box->setHintColor(THEME_INPUT_HINT);
   _input_box->setPos(DISPLAY_CUTOUT, HEADER_HEIGHT);
   _input_box->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   _input_box->setHeight(32);
-  _input_box->setBackColor(COLOR_WHITE);
-  _input_box->setTextColor(COLOR_BLACK);
+  _input_box->setBackColor(THEME_INPUT_BACK);
+  _input_box->setTextColor(THEME_INPUT_TEXT);
   _input_box->setHint("Наприклад: 50.4501");
   layout->addWidget(_input_box);
 
@@ -965,7 +967,7 @@ void MapContext::showCoordinateInput(bool longitude)
   hint->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   hint->setHeight(FOOTER_HEIGHT);
   hint->setBackColor(COLOR_MAIN_BACK);
-  hint->setTextColor(COLOR_WHITE);
+  hint->setTextColor(THEME_TEXT);
   hint->setText("OK: символ, утримати OK: далі; BACK: стерти/вихід");
   hint->setAutoscroll(true);
   layout->addWidget(hint);
@@ -1077,7 +1079,7 @@ void MapContext::showTime()
   _date_label->setAlign(IWidget::ALIGN_CENTER);
   _date_label->setGravity(IWidget::GRAVITY_CENTER);
   _date_label->setBackColor(COLOR_MAIN_BACK);
-  _date_label->setTextColor(COLOR_WHITE);
+  _date_label->setTextColor(THEME_TEXT);
   layout->addWidget(_date_label);
 
   _time_label = new Label(ID_INPUT);
@@ -1088,7 +1090,7 @@ void MapContext::showTime()
   _time_label->setAlign(IWidget::ALIGN_CENTER);
   _time_label->setGravity(IWidget::GRAVITY_CENTER);
   _time_label->setBackColor(COLOR_MAIN_BACK);
-  _time_label->setTextColor(COLOR_WHITE);
+  _time_label->setTextColor(THEME_TEXT);
   layout->addWidget(_time_label);
 
   _summer_time_label = new Label(ID_HINT);
@@ -1096,7 +1098,7 @@ void MapContext::showTime()
   _summer_time_label->setWidth(UI_WIDTH);
   _summer_time_label->setHeight(32);
   _summer_time_label->setBackColor(COLOR_MAIN_BACK);
-  _summer_time_label->setTextColor(COLOR_WHITE);
+  _summer_time_label->setTextColor(THEME_TEXT);
   _summer_time_label->setAlign(IWidget::ALIGN_CENTER);
   _summer_time_label->setGravity(IWidget::GRAVITY_CENTER);
   layout->addWidget(_summer_time_label);
@@ -1106,7 +1108,7 @@ void MapContext::showTime()
   hint->setWidth(UI_WIDTH);
   hint->setHeight(FOOTER_HEIGHT);
   hint->setBackColor(COLOR_MAIN_BACK);
-  hint->setTextColor(COLOR_WHITE);
+  hint->setTextColor(THEME_TEXT);
   hint->setAlign(IWidget::ALIGN_CENTER);
   hint->setGravity(IWidget::GRAVITY_CENTER);
   hint->setText("OK: змінити  BACK: назад");
@@ -1196,7 +1198,7 @@ void MapContext::showAbout(bool from_open)
   label->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   label->setHeight(UI_HEIGHT - DISPLAY_PADDING * 2);
   label->setBackColor(COLOR_MAIN_BACK);
-  label->setTextColor(COLOR_WHITE);
+  label->setTextColor(THEME_TEXT);
   label->setMultiline(true);
   label->setText("Дані мапи: © OpenStreetMap contributors\nЛіцензія: ODbL\nopenstreetmap.org/copyright\n\nOK або BACK: продовжити");
   layout->addWidget(label);

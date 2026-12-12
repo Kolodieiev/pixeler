@@ -270,9 +270,9 @@ void FilesContext::showCopyingTmpl()
 
   _task_progress_bar = new ProgressBar(ID_PROGRESS);
   layout->addWidget(_task_progress_bar);
-  _task_progress_bar->setBackColor(COLOR_BLACK);
-  _task_progress_bar->setProgressColor(COLOR_ORANGE);
-  _task_progress_bar->setBorderColor(COLOR_WHITE);
+  _task_progress_bar->setBackColor(THEME_PROGRESS_BACK);
+  _task_progress_bar->setProgressColor(THEME_PROGRESS_FILL);
+  _task_progress_bar->setBorderColor(THEME_PROGRESS_BORDER);
   _task_progress_bar->setMax(100);
   _task_progress_bar->setWidth(UI_WIDTH - 5 * 8);
   _task_progress_bar->setHeight(20);
@@ -310,9 +310,10 @@ void FilesContext::showFilesTmpl()
 {
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
 
-  layout->setBackColor(COLOR_BLACK);
+  layout->setBackColor(COLOR_MAIN_BACK);
 
   _scrollbar = new ScrollBar(ID_SCROLLBAR);
+  _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
   layout->addWidget(_scrollbar);
   _scrollbar->setWidth(SCROLLBAR_WIDTH);
   _scrollbar->setHeight(UI_HEIGHT - PADDING_BOTT);
@@ -322,21 +323,24 @@ void FilesContext::showFilesTmpl()
   Label* size_title_lbl = new Label(ID_SIZE_TITLE_LBL);
   layout->addWidget(size_title_lbl);
   size_title_lbl->setText(STR_SIZE);
-  size_title_lbl->setTextColor(COLOR_WHITE);
+  size_title_lbl->setTextColor(THEME_TEXT);
+  size_title_lbl->setBackColor(COLOR_MAIN_BACK);
   size_title_lbl->initWidthToFit();
   size_title_lbl->setPos(0, UI_HEIGHT - size_title_lbl->getHeight() * 2 - 2);
 
   _file_size_lbl = new Label(ID_SIZE_LBL);
   layout->addWidget(_file_size_lbl);
   _file_size_lbl->setText("0");
-  _file_size_lbl->setTextColor(COLOR_WHITE);
+  _file_size_lbl->setTextColor(THEME_TEXT);
+  _file_size_lbl->setBackColor(COLOR_MAIN_BACK);
   _file_size_lbl->initWidthToFit();
   _file_size_lbl->setPos(size_title_lbl->getXPos() + size_title_lbl->getWidth() + 2, size_title_lbl->getYPos());
 
   _file_pos_lbl = new Label(ID_FILE_POS_LBL);
   layout->addWidget(_file_pos_lbl);
   _file_pos_lbl->setText("[0/0]");
-  _file_pos_lbl->setTextColor(COLOR_WHITE);
+  _file_pos_lbl->setTextColor(THEME_TEXT);
+  _file_pos_lbl->setBackColor(COLOR_MAIN_BACK);
   _file_pos_lbl->initWidthToFit();
   _file_pos_lbl->setPos(0, UI_HEIGHT - _file_pos_lbl->getHeight() - 2);
 
@@ -506,7 +510,7 @@ void FilesContext::showContextMenu()
   // Фоновий сервер
   ToggleItem* import_back_item = new ToggleItem(ID_ITEM_BACK_IMPORT);
   _context_menu->addItem(import_back_item);
-  import_back_item->setFocusBorderColor(COLOR_LIME);
+  import_back_item->setFocusBorderColor(THEME_FOCUS_BORDER);
   import_back_item->setFocusBackColor(COLOR_FOCUS_BACK);
   import_back_item->setBackColor(COLOR_MENU_ITEM);
   import_back_item->setChangingBorder(true);
@@ -518,6 +522,9 @@ void FilesContext::showContextMenu()
   import_back_lbl->setFullAutoscroll(false);
 
   ToggleSwitch* import_back_toggle = new ToggleSwitch(1);
+  import_back_toggle->setLeverColor(THEME_TOGGLE_LEVER);
+  import_back_toggle->setOnColor(THEME_TOGGLE_ON);
+  import_back_toggle->setOffColor(THEME_TOGGLE_OFF);
   import_back_item->setToggle(import_back_toggle);
   import_back_toggle->setWidth(CONTEXT_TOGGLE_WIDTH);
   import_back_toggle->setHeight(CONTEXT_TOGGLE_HEIGHT);
@@ -550,6 +557,7 @@ void FilesContext::showContextMenu()
   _context_menu->setPos(scrollbar_x - CONTEXT_MENU_MARGIN - _context_menu->getWidth(), menu_y);
 
   _context_scrollbar = new ScrollBar(ID_CONTEXT_SCROLLBAR);
+  _context_scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
   getLayout()->addWidget(_context_scrollbar);
   _context_scrollbar->setWidth(CONTEXT_SCROLLBAR_WIDTH);
   _context_scrollbar->setHeight(menu_height);
@@ -581,8 +589,12 @@ void FilesContext::showSettings()
   _settings_menu->setItemHeight((UI_HEIGHT - 2) / 5);
 
   ToggleItem* item = new ToggleItem(ID_ITEM_SHOW_HIDDEN);
+  item->setBackColor(COLOR_MENU_ITEM);
+  item->getToggle()->setLeverColor(THEME_TOGGLE_LEVER);
+  item->getToggle()->setOnColor(THEME_TOGGLE_ON);
+  item->getToggle()->setOffColor(THEME_TOGGLE_OFF);
   _settings_menu->addItem(item);
-  item->setFocusBorderColor(COLOR_LIME);
+  item->setFocusBorderColor(THEME_FOCUS_BORDER);
   item->setFocusBackColor(COLOR_FOCUS_BACK);
   item->setChangingBorder(true);
   item->setChangingBack(true);
@@ -602,11 +614,12 @@ void FilesContext::showDialog(Mode mode)
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
 
   _dialog_txt = new TextBox(ID_DIALOG_TXT);
+  _dialog_txt->setHintColor(THEME_INPUT_HINT);
   _dialog_txt->setHPadding(5);
   _dialog_txt->setWidth(UI_WIDTH - 10);
   _dialog_txt->setHeight(40);
-  _dialog_txt->setBackColor(COLOR_WHITE);
-  _dialog_txt->setTextColor(COLOR_BLACK);
+  _dialog_txt->setBackColor(THEME_INPUT_BACK);
+  _dialog_txt->setTextColor(THEME_INPUT_TEXT);
   _dialog_txt->setTextSize(2);
   _dialog_txt->setPos(5, 0);
   _dialog_txt->setCornerRadius(3);
@@ -620,7 +633,7 @@ void FilesContext::showDialog(Mode mode)
 
   _keyboard = WidgetCreator::getStandardEnKeyboard(ID_KEYBOARD);
 
-  layout->setBackColor(COLOR_BLACK);
+  layout->setBackColor(COLOR_MAIN_BACK);
   layout->addWidget(_dialog_txt);
   layout->addWidget(_keyboard);
 
@@ -1034,7 +1047,7 @@ void FilesContext::showImagePreview()
   _preview_file_pos = _files_list->getCurrItemID() - 1;
 
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
-  layout->setBackColor(COLOR_BLACK);
+  layout->setBackColor(COLOR_MAIN_BACK);
 
   Image* image = new Image(1);
   image->setWidth(_preview_resource->getWidth());
@@ -1320,6 +1333,7 @@ void FilesContext::makeMenuFilesItems(std::vector<MenuItem*>& items, uint16_t fi
     items.push_back(item);
 
     Label* lbl = new Label(1);
+    lbl->setTextColor(THEME_TEXT);
     item->setLabel(lbl);
     lbl->setAutoscrollInFocus(true);
     lbl->setFont(font_9x15);
@@ -1404,12 +1418,17 @@ void FilesContext::createNotificationObj()
   _notification->setWidth(UI_WIDTH - V_MARGIN);
   _notification->setHeight(UI_HEIGHT - H_MARGIN);
   _notification->setPos((UI_WIDTH - _notification->getWidth()) / 2, (UI_HEIGHT - _notification->getHeight()) / 2);
-  _notification->setBackColor(COLOR_DARKCYAN);
+  _notification->setBackColor(THEME_NOTICE_BACK);
+  _notification->setBorderColor(THEME_CONTEXT_BORDER);
 
-  _notification->getLeftLbl()->setBackColor(COLOR_DARKCYAN);
-  _notification->getRightLbl()->setBackColor(COLOR_DARKCYAN);
-  _notification->getTitleLbl()->setBackColor(COLOR_DARKCYAN);
-  _notification->getMsgLbl()->setBackColor(COLOR_DARKCYAN);
+  _notification->getLeftLbl()->setBackColor(THEME_NOTICE_BACK);
+  _notification->getRightLbl()->setBackColor(THEME_NOTICE_BACK);
+  _notification->getTitleLbl()->setBackColor(THEME_NOTICE_BACK);
+  _notification->getMsgLbl()->setBackColor(THEME_NOTICE_BACK);
+  _notification->getLeftLbl()->setTextColor(THEME_TEXT);
+  _notification->getRightLbl()->setTextColor(THEME_TEXT);
+  _notification->getTitleLbl()->setTextColor(THEME_TEXT);
+  _notification->getMsgLbl()->setTextColor(THEME_TEXT);
 
   _notification->setTitleText(STR_NOTIFICATION);
   _notification->setRightText(STR_OK);

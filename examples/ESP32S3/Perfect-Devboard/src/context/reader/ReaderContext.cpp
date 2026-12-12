@@ -80,6 +80,7 @@ void ReaderContext::showBookDirsTmpl()
   _book_dirs_menu->setItemHeight((_book_dirs_menu->getHeight()) / BOOK_DIR_ITEMS_NUM);
 
   _scrollbar = new ScrollBar(ID_SCROLL);
+  _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
   layout->addWidget(_scrollbar);
   _scrollbar->setWidth(SCROLLBAR_WIDTH);
   _scrollbar->setHeight(UI_HEIGHT);
@@ -124,6 +125,7 @@ void ReaderContext::makeBookDirsItems(std::vector<MenuItem*>& items)
     items.push_back(item);
 
     Label* lbl = new Label(1);
+    lbl->setTextColor(THEME_TEXT);
     item->setLabel(lbl);
     lbl->setAutoscrollInFocus(true);
     lbl->setFont(font_9x15);
@@ -150,6 +152,7 @@ void ReaderContext::showBooksListTmpl()
   _books_list_menu->setOnPrevItemsLoadHandler(onPrevItemsLoad, this);
 
   _scrollbar = new ScrollBar(ID_SCROLL);
+  _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
   layout->addWidget(_scrollbar);
   _scrollbar->setWidth(SCROLLBAR_WIDTH);
   _scrollbar->setHeight(UI_HEIGHT);
@@ -199,6 +202,7 @@ void ReaderContext::makeBooksItems(std::vector<MenuItem*>& items, uint16_t file_
     items.push_back(item);
 
     Label* lbl = new Label(1);
+    lbl->setTextColor(THEME_TEXT);
     item->setLabel(lbl);
     lbl->setAutoscrollInFocus(true);
     lbl->setFont(font_9x15);
@@ -215,13 +219,13 @@ void ReaderContext::showReadTmpl()
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
-  layout->setBackColor(COLOR_DARKGREY);
+  layout->setBackColor(THEME_READER_BACK);
 
   _progress_lbl = new Label(ID_PROGRESS_LBL);
   layout->addWidget(_progress_lbl);
   _progress_lbl->setText("0000/0000");
-  _progress_lbl->setTextColor(COLOR_WHITE);
-  _progress_lbl->setBackColor(COLOR_DARKGREY);
+  _progress_lbl->setTextColor(THEME_TEXT);
+  _progress_lbl->setBackColor(THEME_READER_BACK);
   _progress_lbl->initWidthToFit(5);
   _progress_lbl->setPos(0, UI_HEIGHT - _progress_lbl->getHeight());
 
@@ -231,8 +235,8 @@ void ReaderContext::showReadTmpl()
   _page->setWidth(UI_WIDTH - 10);
   _page->setHeight(UI_HEIGHT - _progress_lbl->getHeight() - 5);
   _page->setPos(5, 0);
-  _page->setBackColor(COLOR_DARKGREY);
-  _page->setTextColor(COLOR_WHITE);
+  _page->setBackColor(THEME_READER_BACK);
+  _page->setTextColor(THEME_TEXT);
 
   _display.setBrightness(_brightness);
 }
@@ -450,9 +454,11 @@ void ReaderContext::showLoadBookTmpl()
 
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
-  layout->setBackColor(COLOR_BLACK);
+  layout->setBackColor(COLOR_MAIN_BACK);
 
   Label* load_msg = new Label(1);
+  load_msg->setTextColor(THEME_TEXT);
+  load_msg->setBackColor(COLOR_MAIN_BACK);
   layout->addWidget(load_msg);
   load_msg->setText(STR_LOADING);
   load_msg->setWidth(UI_WIDTH);

@@ -56,13 +56,17 @@ void PrefSelectContext::showMainTmpl()
   bright_item->setLabel(bright_lbl);
   //
   ToggleItem* wifi_autoconn_item = new ToggleItem(ITEM_ID_WIFI_AUTOCONN);
+  wifi_autoconn_item->setBackColor(COLOR_MENU_ITEM);
   _menu->addItem(wifi_autoconn_item);
-  wifi_autoconn_item->setFocusBorderColor(COLOR_LIME);
+  wifi_autoconn_item->setFocusBorderColor(THEME_FOCUS_BORDER);
   wifi_autoconn_item->setFocusBackColor(COLOR_FOCUS_BACK);
   wifi_autoconn_item->setChangingBorder(true);
   wifi_autoconn_item->setChangingBack(true);
   wifi_autoconn_item->setLabel(WidgetCreator::getItemLabel(STR_WIFI_AUTOCONNECT, font_10x20));
   ToggleSwitch* wifi_toggle = new ToggleSwitch(ID_TOGGLE);
+  wifi_toggle->setLeverColor(THEME_TOGGLE_LEVER);
+  wifi_toggle->setOnColor(THEME_TOGGLE_ON);
+  wifi_toggle->setOffColor(THEME_TOGGLE_OFF);
   wifi_autoconn_item->setToggle(wifi_toggle);
   wifi_toggle->setWidth(40);
   wifi_toggle->setHeight(20);
@@ -101,6 +105,7 @@ void PrefSelectContext::showMainTmpl()
   //
 
   _scrollbar = new ScrollBar(ID_SCROLLBAR);
+  _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
   layout->addWidget(_scrollbar);
   _scrollbar->setWidth(SCROLLBAR_WIDTH);
   _scrollbar->setHeight(UI_HEIGHT);

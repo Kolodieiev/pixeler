@@ -41,10 +41,13 @@ void PrefFileServerContext::showMainTmpl()
   _ssid_lbl->initWidthToFit();
 
   _ssid_txt = new TextBox(ID_TXT_SSID);
+  _ssid_txt->setHintColor(THEME_INPUT_HINT);
+  _ssid_txt->setBackColor(COLOR_MAIN_BACK);
+  _ssid_txt->setTextColor(THEME_TEXT);
   layout->addWidget(_ssid_txt);
   _ssid_txt->setText(_ssid_str);
   _ssid_txt->setHPadding(5);
-  _ssid_txt->setFocusBorderColor(COLOR_ORANGE);
+  _ssid_txt->setFocusBorderColor(THEME_CONTEXT_BORDER);
   _ssid_txt->setChangingBorder(true);
   _ssid_txt->setTextSize(2);
   _ssid_txt->setHeight(_ssid_txt->getHeight() + 4);
@@ -67,16 +70,16 @@ void PrefFileServerContext::showMainTmpl()
 
   if (_is_ssid_edit)
   {
-    _ssid_lbl->setTextColor(COLOR_ORANGE);
-    _pwd_lbl->setTextColor(COLOR_WHITE);
+    _ssid_lbl->setTextColor(THEME_TEXT_ACCENT);
+    _pwd_lbl->setTextColor(THEME_TEXT);
 
     _ssid_txt->setFocus();
     _pwd_txt->removeFocus();
   }
   else
   {
-    _ssid_lbl->setTextColor(COLOR_WHITE);
-    _pwd_lbl->setTextColor(COLOR_ORANGE);
+    _ssid_lbl->setTextColor(THEME_TEXT);
+    _pwd_lbl->setTextColor(THEME_TEXT_ACCENT);
 
     _ssid_txt->removeFocus();
     _pwd_txt->setFocus();
@@ -90,15 +93,16 @@ void PrefFileServerContext::showDialogTmpl()
   IWidgetContainer* layout = getLayout();
   layout->disable();
   layout->delWidgets();
-  layout->setBackColor(COLOR_BLACK);
+  layout->setBackColor(COLOR_MAIN_BACK);
 
   _dialog_txt = new TextBox(ID_TXT_DIALOG);
+  _dialog_txt->setHintColor(THEME_INPUT_HINT);
   layout->addWidget(_dialog_txt);
   _dialog_txt->setHPadding(5);
   _dialog_txt->setWidth(UI_WIDTH - 10);
   _dialog_txt->setHeight(40);
-  _dialog_txt->setBackColor(COLOR_WHITE);
-  _dialog_txt->setTextColor(COLOR_BLACK);
+  _dialog_txt->setBackColor(THEME_INPUT_BACK);
+  _dialog_txt->setTextColor(THEME_INPUT_TEXT);
   _dialog_txt->setTextSize(2);
   _dialog_txt->setPos(5, 5);
   _dialog_txt->setCornerRadius(3);
@@ -206,16 +210,16 @@ void PrefFileServerContext::changeTbFocus()
 {
   if (_is_ssid_edit)
   {
-    _ssid_lbl->setTextColor(COLOR_WHITE);
-    _pwd_lbl->setTextColor(COLOR_ORANGE);
+    _ssid_lbl->setTextColor(THEME_TEXT);
+    _pwd_lbl->setTextColor(THEME_TEXT_ACCENT);
 
     _ssid_txt->removeFocus();
     _pwd_txt->setFocus();
   }
   else
   {
-    _ssid_lbl->setTextColor(COLOR_ORANGE);
-    _pwd_lbl->setTextColor(COLOR_WHITE);
+    _ssid_lbl->setTextColor(THEME_TEXT_ACCENT);
+    _pwd_lbl->setTextColor(THEME_TEXT);
 
     _ssid_txt->setFocus();
     _pwd_txt->removeFocus();

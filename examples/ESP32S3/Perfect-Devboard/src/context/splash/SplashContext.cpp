@@ -28,7 +28,7 @@ SplashContext::SplashContext()
   // SDCARD
   if (_fs.mount())
   {
-    addLabel(OFFSET_LBL_INFO, y_pos, STR_SUCCESS, COLOR_GREEN);
+    addLabel(OFFSET_LBL_INFO, y_pos, STR_SUCCESS, THEME_SUCCESS);
 
     String bright = SettingsManager::get(STR_PREF_BRIGHT);
 
@@ -39,21 +39,21 @@ SplashContext::SplashContext()
   }
   else
   {
-    addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, COLOR_RED);
+    addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, THEME_ERROR);
   }
 
-  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація SD", COLOR_WHITE);
+  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація SD", THEME_TEXT);
 
   y_pos += _display.getFontHeight(font_unifont) + 7;
 
   // PSRAM
   bool psram_ok = psramInit();
   if (psram_ok)
-    addLabel(OFFSET_LBL_INFO, y_pos, STR_SUCCESS, COLOR_GREEN);
+    addLabel(OFFSET_LBL_INFO, y_pos, STR_SUCCESS, THEME_SUCCESS);
   else
-    addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, COLOR_RED);
+    addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, THEME_ERROR);
 
-  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація PSRAM", COLOR_WHITE);
+  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація PSRAM", THEME_TEXT);
 
   blinkLED();
 }
@@ -117,18 +117,18 @@ void SplashContext::blinkLED()
   strip.begin();
 
   strip.clear();
-  strip.setPixelColor(0, strip.Color(255, 0, 255));
+  strip.setPixelColor(0, THEME_LED_START_FIRST);
   strip.show();
   delay(200);
 
   strip.clear();
   for (int i = 0; i < 2; i++)
-    strip.setPixelColor(i, strip.Color(255, 112, 255));
+    strip.setPixelColor(i, THEME_LED_START_SECOND);
   strip.show();
   delay(200);
 
   for (int i = 0; i < LED_COUNT; i++)
-    strip.setPixelColor(i, strip.Color(0, 255, 0));
+    strip.setPixelColor(i, THEME_LED_START_DONE);
   strip.show();
   delay(200);
 
