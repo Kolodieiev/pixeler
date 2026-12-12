@@ -118,6 +118,13 @@ public:
   void clearNeoPixelOutput(uint8_t output);
 
   /**
+   * @brief Встановлює яскравість налаштованих NeoPixel-стрічок.
+   *
+   * @param brightness Яскравість від 0 до 255.
+   */
+  void setNeoPixelBrightness(uint8_t brightness);
+
+  /**
    * @brief Виводить поточні рівні на налаштовані стрічки.
    */
   void drawNeoPixels();
@@ -127,20 +134,32 @@ public:
    */
   void clearNeoPixels();
 
-private:
+ private:
+  /**
+   * @brief Малює спектр стовпчиками.
+   */
+  void drawBars();
+
+  /**
+   * @brief Малює спектр лінією.
+   *
+   * @param mirrored Чи віддзеркалювати лінію.
+   */
+  void drawLine(bool mirrored);
+
   pixeler::DisplayWrapper* _display;
+  Adafruit_NeoPixel* _strips[16]{};
   float _levels[16]{};
   float _transient_baseline[16]{};
   float _transient_previous[16]{};
   float _sensitivity{1.0f};
   uint32_t _last_update{0};
+  uint32_t _strip_colors[16]{};
   uint16_t _x, _y, _width, _height;
   uint16_t _background{0}, _foreground{0xffff}, _end_color{0xffff};
   Effect _effect{LINE};
   uint8_t _attack{220}, _release{40}, _sharpness{128};
+  uint8_t _strip_bands[16]{};
   bool _transient_mode{false};
   bool _transient_initialized{false};
-  Adafruit_NeoPixel* _strips[16]{};
-  uint32_t _strip_colors[16]{};
-  uint8_t _strip_bands[16]{};
 };

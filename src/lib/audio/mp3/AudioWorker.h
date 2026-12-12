@@ -212,6 +212,13 @@ private:
   bool sendCommand(Command& command);
 
   /**
+   * @brief Виконує команду в аудіозадачі.
+   *
+   * @param[in,out] command Команда та її результат.
+   */
+  void executeCommand(Command& command);
+
+  /**
    * @brief Оновлює знімок аудіостанів для інтерфейсу.
    */
   void updateSnapshot();
@@ -242,4 +249,5 @@ private:
   bool _new_stream_title{false};
   bool _spectrum_requested{false};
   bool _spectrum_valid{false};
+  bool _initialized{false};
 };

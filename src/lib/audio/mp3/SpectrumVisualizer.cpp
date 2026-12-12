@@ -3,6 +3,25 @@
 #include <Arduino.h>
 #include <math.h>
 
+static constexpr uint8_t SPECTRUM_BAND_COUNT = 16;
+static constexpr uint8_t LAST_SPECTRUM_BAND = SPECTRUM_BAND_COUNT - 1;
+
+/**
+ * @brief Обчислює колір смуги в градієнті RGB565.
+ *
+ * @param foreground Початковий колір.
+ * @param end_color Кінцевий колір.
+ * @param index Номер смуги від 0 до 15.
+ * @return Колір смуги.
+ */
+static uint16_t gradientColor(uint16_t foreground, uint16_t end_color, uint8_t index)
+{
+  const uint16_t red = (((foreground >> 11) & 31) * (LAST_SPECTRUM_BAND - index) + ((end_color >> 11) & 31) * index) / LAST_SPECTRUM_BAND;
+  const uint16_t green = (((foreground >> 5) & 63) * (LAST_SPECTRUM_BAND - index) + ((end_color >> 5) & 63) * index) / LAST_SPECTRUM_BAND;
+  const uint16_t blue = ((foreground & 31) * (LAST_SPECTRUM_BAND - index) + (end_color & 31) * index) / LAST_SPECTRUM_BAND;
+  return (red << 11) | (green << 5) | blue;
+}
+
 SpectrumVisualizer::SpectrumVisualizer(pixeler::DisplayWrapper* display, uint16_t x, uint16_t y, uint16_t width, uint16_t height)
     : _display(display), _x(x), _y(y), _width(width), _height(height)
 {
@@ -10,7 +29,7 @@ SpectrumVisualizer::SpectrumVisualizer(pixeler::DisplayWrapper* display, uint16_
 
 SpectrumVisualizer::~SpectrumVisualizer()
 {
-  for (uint8_t i = 0; i < 16; ++i)
+  for (uint8_t i = 0; i < SPECTRUM_BAND_COUNT; ++i)
     clearNeoPixelOutput(i);
 }
 
@@ -57,8 +76,8 @@ void SpectrumVisualizer::update(const uint8_t* bands)
 
   const float attack = _attack == 255 && elapsed ? 1.0f : 1.0f - powf(1.0f - _attack / 255.0f, elapsed / 50.0f);
   const float release = 1.0f - powf(1.0f - _release / 255.0f, elapsed / 50.0f);
-  float input[16];
-  for (uint8_t i = 0; i < 16; ++i)
+  float input[SPECTRUM_BAND_COUNT];
+  for (uint8_t i = 0; i < SPECTRUM_BAND_COUNT; ++i)
   {
     const float level = bands[i];
     if (_transient_mode)
@@ -78,9 +97,9 @@ void SpectrumVisualizer::update(const uint8_t* bands)
   }
   _transient_initialized = _transient_mode;
 
-  for (uint8_t i = 0; i < 16; ++i)
+  for (uint8_t i = 0; i < SPECTRUM_BAND_COUNT; ++i)
   {
-    const float neighbors = (input[i ? i - 1 : i] + input[i < 15 ? i + 1 : i]) * 0.5f;
+    const float neighbors = (input[i ? i - 1 : i] + input[i < LAST_SPECTRUM_BAND ? i + 1 : i]) * 0.5f;
     const float level = fmaxf(0.0f, fminf(255.0f, input[i] + (input[i] - neighbors) * (static_cast<int>(_sharpness) - 128) / 128.0f));
     const float target = level * _sensitivity / (1.0f + (_sensitivity - 1.0f) * level / 255.0f);
     _levels[i] += (target - _levels[i]) * (target > _levels[i] ? attack : release);
@@ -94,46 +113,45 @@ void SpectrumVisualizer::draw()
 
   _display->fillRect(_x, _y, _width, _height, _background);
   if (_effect == BARS)
-  {
-    for (uint8_t i = 0; i < 16; ++i)
-    {
-      const uint16_t left = static_cast<uint32_t>(i) * _width / 16;
-      const uint16_t right = static_cast<uint32_t>(i + 1) * _width / 16;
-      const uint16_t height = _levels[i] * _height / 255.0f;
-      if (left == right)
-        continue;
-      const uint16_t red = (((_foreground >> 11) & 31) * (15 - i) + ((_end_color >> 11) & 31) * i) / 15;
-      const uint16_t green = (((_foreground >> 5) & 63) * (15 - i) + ((_end_color >> 5) & 63) * i) / 15;
-      const uint16_t blue = ((_foreground & 31) * (15 - i) + (_end_color & 31) * i) / 15;
-      const uint16_t color = (red << 11) | (green << 5) | blue;
-      _display->fillRect(_x + left, _y + _height - 1, right - left, 1, color);
-      const uint16_t width = right - left > 1 ? right - left - 1 : 1;
-      if (height)
-        _display->fillRect(_x + left, _y + _height - height, width, height, color);
-    }
-    return;
-  }
+    drawBars();
+  else if (_effect == LINE || _effect == MIRRORED_LINE)
+    drawLine(_effect == MIRRORED_LINE);
+}
 
-  if (_effect == LINE || _effect == MIRRORED_LINE)
+void SpectrumVisualizer::drawBars()
+{
+  for (uint8_t i = 0; i < SPECTRUM_BAND_COUNT; ++i)
   {
-    const bool mirrored = _effect == MIRRORED_LINE;
-    const uint16_t amplitude = mirrored ? (_height - 1) / 2 : _height - 1;
-    const int16_t baseline = mirrored ? _y + (_height - 1) / 2 : _y + _height - 1;
-    int16_t previous_x = _x;
-    int16_t previous_y = baseline - static_cast<uint32_t>(_levels[0] * amplitude / 255.0f);
-    for (uint8_t i = 1; i < 16; ++i)
-    {
-      const int16_t x = _x + static_cast<uint32_t>(i) * (_width - 1) / 15;
-      const int16_t y = baseline - static_cast<uint32_t>(_levels[i] * amplitude / 255.0f);
-      const uint16_t red = (((_foreground >> 11) & 31) * (15 - i) + ((_end_color >> 11) & 31) * i) / 15;
-      const uint16_t green = (((_foreground >> 5) & 63) * (15 - i) + ((_end_color >> 5) & 63) * i) / 15;
-      const uint16_t blue = ((_foreground & 31) * (15 - i) + (_end_color & 31) * i) / 15;
-      _display->drawLine(previous_x, previous_y, x, y, (red << 11) | (green << 5) | blue);
-      if (mirrored)
-        _display->drawLine(previous_x, 2 * baseline - previous_y, x, 2 * baseline - y, (red << 11) | (green << 5) | blue);
-      previous_x = x;
-      previous_y = y;
-    }
+    const uint16_t left = static_cast<uint32_t>(i) * _width / SPECTRUM_BAND_COUNT;
+    const uint16_t right = static_cast<uint32_t>(i + 1) * _width / SPECTRUM_BAND_COUNT;
+    const uint16_t height = _levels[i] * _height / 255.0f;
+    if (left == right)
+      continue;
+
+    const uint16_t color = gradientColor(_foreground, _end_color, i);
+    _display->fillRect(_x + left, _y + _height - 1, right - left, 1, color);
+    const uint16_t width = right - left > 1 ? right - left - 1 : 1;
+    if (height)
+      _display->fillRect(_x + left, _y + _height - height, width, height, color);
+  }
+}
+
+void SpectrumVisualizer::drawLine(bool mirrored)
+{
+  const uint16_t amplitude = mirrored ? (_height - 1) / 2 : _height - 1;
+  const int16_t baseline = mirrored ? _y + (_height - 1) / 2 : _y + _height - 1;
+  int16_t previous_x = _x;
+  int16_t previous_y = baseline - static_cast<uint32_t>(_levels[0] * amplitude / 255.0f);
+  for (uint8_t i = 1; i < SPECTRUM_BAND_COUNT; ++i)
+  {
+    const int16_t x = _x + static_cast<uint32_t>(i) * (_width - 1) / LAST_SPECTRUM_BAND;
+    const int16_t y = baseline - static_cast<uint32_t>(_levels[i] * amplitude / 255.0f);
+    const uint16_t color = gradientColor(_foreground, _end_color, i);
+    _display->drawLine(previous_x, previous_y, x, y, color);
+    if (mirrored)
+      _display->drawLine(previous_x, 2 * baseline - previous_y, x, 2 * baseline - y, color);
+    previous_x = x;
+    previous_y = y;
   }
 }
 
@@ -144,10 +162,10 @@ bool SpectrumVisualizer::setNeoPixelBand(uint8_t band, int16_t pin, uint16_t cou
 
 bool SpectrumVisualizer::setNeoPixelOutput(uint8_t output, uint8_t band, int16_t pin, uint16_t count, uint32_t color)
 {
-  if (output >= 16 || band >= 16 || pin < 0 || !count)
+  if (output >= SPECTRUM_BAND_COUNT || band >= SPECTRUM_BAND_COUNT || pin < 0 || !count)
     return false;
 
-  for (uint8_t i = 0; i < 16; ++i)
+  for (uint8_t i = 0; i < SPECTRUM_BAND_COUNT; ++i)
     if (i != output && _strips[i] && _strips[i]->getPin() == pin)
       return false;
   clearNeoPixelOutput(output);
@@ -170,7 +188,7 @@ void SpectrumVisualizer::clearNeoPixelBand(uint8_t band)
 
 void SpectrumVisualizer::clearNeoPixelOutput(uint8_t output)
 {
-  if (output >= 16 || !_strips[output])
+  if (output >= SPECTRUM_BAND_COUNT || !_strips[output])
     return;
 
   _strips[output]->clear();
@@ -179,9 +197,16 @@ void SpectrumVisualizer::clearNeoPixelOutput(uint8_t output)
   _strips[output] = nullptr;
 }
 
+void SpectrumVisualizer::setNeoPixelBrightness(uint8_t brightness)
+{
+  for (uint8_t i = 0; i < SPECTRUM_BAND_COUNT; ++i)
+    if (_strips[i])
+      _strips[i]->setBrightness(brightness);
+}
+
 void SpectrumVisualizer::drawNeoPixels()
 {
-  for (uint8_t band = 0; band < 16; ++band)
+  for (uint8_t band = 0; band < SPECTRUM_BAND_COUNT; ++band)
   {
     Adafruit_NeoPixel* strip = _strips[band];
     if (!strip)
@@ -195,7 +220,7 @@ void SpectrumVisualizer::drawNeoPixels()
 
 void SpectrumVisualizer::clearNeoPixels()
 {
-  for (uint8_t band = 0; band < 16; ++band)
+  for (uint8_t band = 0; band < SPECTRUM_BAND_COUNT; ++band)
   {
     if (!_strips[band])
       continue;

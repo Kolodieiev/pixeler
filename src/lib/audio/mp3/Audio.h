@@ -132,7 +132,12 @@ public:
   uint32_t inBufferFilled();       // returns the number of stored bytes in the inputbuffer
   uint32_t inBufferFree();         // returns the number of free bytes in the inputbuffer
   uint32_t inBufferSize();         // returns the size of the inputbuffer in bytes
-  void setBufferSize(size_t mbs);  // sets the size of the inputbuffer in bytes
+  /**
+   * @brief Задає розмір вхідного буфера до першого підключення.
+   *
+   * @param mbs Розмір у байтах.
+   */
+  void setBufferSize(size_t mbs);
   const char* getCodecname() const;
 
 private:
@@ -163,7 +168,7 @@ private:
   const char* parsePlaylist_PLS();
   const char* parsePlaylist_ASX();
   const char* parsePlaylist_M3U8();
-  const char* m3u8redirection(uint8_t* codec);
+  char* m3u8redirection(uint8_t* codec);
   uint64_t m3u8_findMediaSeqInURL();
   bool STfromEXTINF(char* str);
   void showCodecParams();
@@ -212,61 +217,39 @@ private:
   bool streamDetection(uint32_t bytesAvail);
   void seek_m4a_stsz();
   void seek_m4a_ilst();
+  /**
+   * @brief Зчитує доступні поля метаданих M4A.
+   *
+   * @param data Буфер із метаданими.
+   * @param length Довжина буфера.
+   * @param log_values Чи записувати знайдені значення в журнал.
+   */
+  void readM4aMetadata(const uint8_t* data, size_t length, bool log_values);
   uint32_t m4a_correctResumeFilePos();
   int32_t flac_correctResumeFilePos();
   int32_t mp3_correctResumeFilePos();
   uint8_t determineOggCodec(uint8_t* data, uint16_t len);
 
   //++++ implement several function with respect to the index of string ++++
-  bool b64encode(const char* source, uint16_t sourceLength, char* dest)
-  {
-    size_t size = base64_encode_expected_len(sourceLength) + 1;
-    char* buffer = (char*)malloc(size);
-    if (buffer)
-    {
-      base64_encodestate _state;
-      base64_init_encodestate(&_state);
-      int len = base64_encode_block(&source[0], sourceLength, &buffer[0], &_state);
-      base64_encode_blockend((buffer + len), &_state);
-      memcpy(dest, buffer, strlen(buffer));
-      dest[strlen(buffer)] = '\0';
-      free(buffer);
-      return true;
-    }
-    return false;
-  }
+  /**
+   * @brief Кодує дані Base64 у попередньо виділений буфер.
+   *
+   * @param source Вхідні дані.
+   * @param source_length Довжина вхідних даних.
+   * @param[out] dest Буфер достатнього розміру для результату.
+   */
+  void b64encode(const char* source, uint16_t source_length, char* dest);
 
-  int specialIndexOf(uint8_t* base, const char* str, int baselen, bool exact = false)
-  {
-    int result = 0;  // seek for str in buffer or in header up to baselen, not nullterninated
-    if (strlen(str) > baselen)
-      return -1;  // if exact == true seekstr in buffer must have "\0" at the end
-    for (int i = 0; i < baselen - strlen(str); i++)
-    {
-      result = i;
-      for (int j = 0; j < strlen(str) + exact; j++)
-      {
-        if (*(base + i + j) != *(str + j))
-        {
-          result = -1;
-          break;
-        }
-      }
-      if (result >= 0)
-        break;
-    }
-    return result;
-  }
-
-  int32_t min3(int32_t a, int32_t b, int32_t c)
-  {
-    uint32_t min_val = a;
-    if (b < min_val)
-      min_val = b;
-    if (c < min_val)
-      min_val = c;
-    return min_val;
-  }
+  /**
+   * @brief Шукає рядок у буфері з обмеженою довжиною.
+   *
+   * @param base Буфер для пошуку.
+   * @param str Рядок для пошуку.
+   * @param baselen Довжина буфера.
+   * @param exact Чи повинен рядок у буфері завершуватися нульовим байтом.
+   * @return Позиція збігу або -1, якщо збігу немає.
+   */
+  int specialIndexOf(const uint8_t* base, const char* str, int baselen, bool exact = false);
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
   //  some other functions
   uint64_t bigEndian(uint8_t* base, uint8_t numBytes, uint8_t shiftLeft = 8)
@@ -315,7 +298,7 @@ private:
     return hash;
   }
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-  char* x_ps_malloc(uint16_t len)
+  char* x_ps_malloc(size_t len)
   {
     char* ps_str = NULL;
     if (psramInit())
@@ -327,7 +310,7 @@ private:
     return ps_str;
   }
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-  char* x_ps_calloc(uint16_t len, uint8_t size)
+  char* x_ps_calloc(size_t len, size_t size)
   {
     char* ps_str = NULL;
     if (psramInit())
@@ -339,7 +322,7 @@ private:
     return ps_str;
   }
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-  char* x_ps_realloc(char* ptr, uint16_t len)
+  char* x_ps_realloc(char* ptr, size_t len)
   {
     char* ps_str = NULL;
     if (psramInit())
@@ -356,20 +339,15 @@ private:
     if (!str)
     {
       log_e("Input str is NULL");
-      return NULL;
-    };
-    char* ps_str = NULL;
-    if (psramInit())
-      ps_str = (char*)ps_malloc(strlen(str) + 1);
-    if (!ps_str)
-      ps_str = (char*)malloc(strlen(str) + 1);
-    if (!ps_str)
-    {
-      log_e("oom");
-      return NULL;
+      return nullptr;
     }
-    strcpy(ps_str, str);
-    return ps_str;
+
+    const size_t length = strlen(str) + 1;
+    char* copy = x_ps_malloc(length);
+    if (copy)
+      memcpy(copy, str, length);
+
+    return copy;
   }
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
   void x_ps_free(char** b)
@@ -377,14 +355,6 @@ private:
     if (*b)
     {
       free(*b);
-      *b = NULL;
-    }
-  }
-  void x_ps_free_const(const char** b)
-  {
-    if (b && *b)
-    {
-      free((void*)*b);  // remove const
       *b = NULL;
     }
   }
@@ -405,92 +375,14 @@ private:
     }
   }
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-  char* urlencode(const char* str, bool spacesOnly)
-  {
-    if (str == NULL)
-    {
-      return NULL;  // Eingabe ist NULL
-    }
-
-    // Reserve memory for the result (3x the length of the input string, worst-case)
-    size_t inputLength = strlen(str);
-    size_t bufferSize = inputLength * 3 + 1;  // Worst-case-Szenario
-    char* encoded = (char*)x_ps_malloc(bufferSize);
-    if (encoded == NULL)
-    {
-      return NULL;  // memory allocation failed
-    }
-
-    const char* p_input = str;           // Copy of the input pointer
-    char* p_encoded = encoded;           // pointer of the output buffer
-    size_t remainingSpace = bufferSize;  // remaining space in the output buffer
-
-    while (*p_input)
-    {
-      if (isalnum((unsigned char)*p_input))
-      {
-        // adopt alphanumeric characters directly
-        if (remainingSpace > 1)
-        {
-          *p_encoded++ = *p_input;
-          remainingSpace--;
-        }
-        else
-        {
-          free(encoded);
-          return NULL;  // security check failed
-        }
-      }
-      else if (spacesOnly && *p_input != 0x20)
-      {
-        // Nur Leerzeichen nicht kodieren
-        if (remainingSpace > 1)
-        {
-          *p_encoded++ = *p_input;
-          remainingSpace--;
-        }
-        else
-        {
-          free(encoded);
-          return NULL;  // security check failed
-        }
-      }
-      else
-      {
-        // encode unsafe characters as '%XX'
-        if (remainingSpace > 3)
-        {
-          int written = snprintf(p_encoded, remainingSpace, "%%%02X", (unsigned char)*p_input);
-          if (written < 0 || written >= (int)remainingSpace)
-          {
-            free(encoded);
-            return NULL;  // error writing to buffer
-          }
-          p_encoded += written;
-          remainingSpace -= written;
-        }
-        else
-        {
-          free(encoded);
-          return NULL;  // security check failed
-        }
-      }
-      p_input++;
-    }
-
-    // Null-terminieren
-    if (remainingSpace > 0)
-    {
-      *p_encoded = '\0';
-    }
-    else
-    {
-      free(encoded);
-      return NULL;  // security check failed
-    }
-
-    return encoded;
-  }
+  /**
+   * @brief Кодує URL, виділяючи пам'ять для результату.
+   *
+   * @param str Початковий рядок.
+   * @param spaces_only Чи кодувати лише пробіли.
+   * @return Закодований рядок або nullptr при помилці.
+   */
+  char* urlencode(const char* str, bool spaces_only);
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
   //  Function to reverse the byte order of a 32-bit value (big-endian to little-endian)
   uint32_t bswap32(uint32_t x)
@@ -617,11 +509,11 @@ private:
   static constexpr size_t PID_ARRAY_LEN = 4;
 
   AudioBuffer InBuff;  // instance of input buffer
-  const char* codecname[8] = {"unknown", "WAV", "MP3", "AAC", "M4A", "FLAC", "AACP", "OGG"};
 
   typedef struct _pis_array
   {
     int number;
+    // shortcut: only four program-map PIDs are retained; expand storage for streams with more programs.
     int pids[PID_ARRAY_LEN];
   } pid_array;
 
@@ -649,12 +541,6 @@ private:
   bool _playlist_trailer_cr{false};
   bool _playlist_trailer_has_data{false};
 
-  const size_t m_frameSizeWav = 4096;
-  const size_t m_frameSizeMP3 = 1600;
-  const size_t m_frameSizeAAC = 1600;
-  const size_t m_frameSizeFLAC = 4096 * 6;  // 24576
-  const size_t m_outbuffSize = 4096 * 2;
-
   size_t waw_header_size{0};
   uint32_t waw_cs{0};
   uint8_t waw_bts{0};
@@ -670,6 +556,7 @@ private:
   size_t universal_tmp{0};
 
   uint32_t playchunk_count{0};
+  uint32_t _id3_skip_remaining{0};
   uint8_t http_headers_count{0};
 
   uint64_t audiotime_sumBytesIn = 0;
@@ -695,7 +582,7 @@ private:
   uint8_t no_host_cnt{0};
   unsigned long no_host_timer{0};
 
-  pid_array pidsOfPMT;
+  pid_array pidsOfPMT{};
   int PES_DataLength{0};
   int pidOfAAC{0};
 

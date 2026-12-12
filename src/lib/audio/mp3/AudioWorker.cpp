@@ -27,23 +27,27 @@ AudioWorker::~AudioWorker()
 
 bool AudioWorker::begin(BaseType_t core)
 {
-  if (_task)
+  if (_initialized)
     return true;
 
-  _commands = xQueueCreate(1, sizeof(Command*));
-  _command_done = xSemaphoreCreateBinary();
-  _command_lock = xSemaphoreCreateMutex();
+  if (!_commands)
+    _commands = xQueueCreate(1, sizeof(Command*));
+  if (!_command_done)
+    _command_done = xSemaphoreCreateBinary();
+  if (!_command_lock)
+    _command_lock = xSemaphoreCreateMutex();
   if (!_commands || !_command_done || !_command_lock)
     return false;
 
-  if (xTaskCreatePinnedToCore(taskEntry, "mp3_audio", AUDIO_TASK_STACK_SIZE, this,
-                              AUDIO_TASK_PRIORITY, &_task, core) != pdPASS)
+  if (!_task && xTaskCreatePinnedToCore(taskEntry, "mp3_audio", AUDIO_TASK_STACK_SIZE, this,
+                                        AUDIO_TASK_PRIORITY, &_task, core) != pdPASS)
   {
     _task = nullptr;
     return false;
   }
   Command command{INIT};
-  return sendCommand(command) && command.result;
+  _initialized = sendCommand(command) && command.result;
+  return _initialized;
 }
 
 bool AudioWorker::sendCommand(Command& command)
@@ -84,6 +88,58 @@ void AudioWorker::updateSnapshot()
   portEXIT_CRITICAL(&_snapshot_lock);
 }
 
+void AudioWorker::executeCommand(Command& command)
+{
+  switch (command.type)
+  {
+    case INIT:
+      command.result = _audio.begin();
+      break;
+    case CONNECT_HOST:
+      command.result = _audio.connecttohost(command.text);
+      break;
+    case CONNECT_FILE:
+      command.result = _audio.connecttoFS(command.text);
+      break;
+    case PAUSE_RESUME:
+      command.result = _audio.pauseResume();
+      break;
+    case STOP:
+      command.result = _audio.stopSong();
+      break;
+    case SEEK_POSITION:
+      command.result = _audio.setAudioPlayPosition(command.value);
+      break;
+    case SEEK_OFFSET:
+      command.result = _audio.setTimeOffset(command.value);
+      break;
+    case SET_VOLUME:
+      _audio.setVolume(command.value);
+      break;
+    case SET_VOLUME_STEPS:
+      _audio.setVolumeSteps(command.value);
+      break;
+    case SET_MONO:
+      _audio.forceMono(command.value);
+      break;
+    case SET_EQUALIZER_ENABLED:
+      _audio.setEqualizerEnabled(command.value);
+      break;
+    case SET_EQUALIZER:
+      command.result = _audio.setEqualizer(command.values[0], command.values[1], command.values[2]);
+      break;
+    case GET_STREAM_TITLE:
+      command.result_text = _audio.getStreamTitle();
+      break;
+    case RESET_STREAM_TITLE:
+      _audio.resetStreamTitleState();
+      break;
+    case SHUTDOWN:
+      _audio.stopSong();
+      break;
+  }
+}
+
 void AudioWorker::taskEntry(void* argument)
 {
   AudioWorker* self = static_cast<AudioWorker*>(argument);
@@ -95,54 +151,7 @@ void AudioWorker::taskEntry(void* argument)
     if (xQueueReceive(self->_commands, &command, 0) == pdTRUE)
     {
       const bool shutdown = command->type == SHUTDOWN;
-      switch (command->type)
-      {
-        case INIT:
-          command->result = self->_audio.begin();
-          break;
-        case CONNECT_HOST:
-          command->result = self->_audio.connecttohost(command->text);
-          break;
-        case CONNECT_FILE:
-          command->result = self->_audio.connecttoFS(command->text);
-          break;
-        case PAUSE_RESUME:
-          command->result = self->_audio.pauseResume();
-          break;
-        case STOP:
-          command->result = self->_audio.stopSong();
-          break;
-        case SEEK_POSITION:
-          command->result = self->_audio.setAudioPlayPosition(command->value);
-          break;
-        case SEEK_OFFSET:
-          command->result = self->_audio.setTimeOffset(command->value);
-          break;
-        case SET_VOLUME:
-          self->_audio.setVolume(command->value);
-          break;
-        case SET_VOLUME_STEPS:
-          self->_audio.setVolumeSteps(command->value);
-          break;
-        case SET_MONO:
-          self->_audio.forceMono(command->value);
-          break;
-        case SET_EQUALIZER_ENABLED:
-          self->_audio.setEqualizerEnabled(command->value);
-          break;
-        case SET_EQUALIZER:
-          command->result = self->_audio.setEqualizer(command->values[0], command->values[1], command->values[2]);
-          break;
-        case GET_STREAM_TITLE:
-          command->result_text = self->_audio.getStreamTitle();
-          break;
-        case RESET_STREAM_TITLE:
-          self->_audio.resetStreamTitleState();
-          break;
-        case SHUTDOWN:
-          self->_audio.stopSong();
-          break;
-      }
+      self->executeCommand(*command);
       self->updateSnapshot();
       if (xSemaphoreGive(self->_command_done) != pdTRUE)
       {
