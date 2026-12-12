@@ -65,7 +65,7 @@ static constexpr float DEFAULT_BASE_FREQ_HZ{261.62558f};
 static constexpr uint32_t SVF_G_LUT_SIZE{256u};
 static constexpr float SVF_G_LUT_SIZE_F{256.0f};
 static constexpr float VOICE_GAIN{0.22f};
-static constexpr float MASTER_MAKEUP_GAIN{1.05f};
+static constexpr float MASTER_MAKEUP_GAIN{3.15f};
 static constexpr float SUB_OSC_GAIN{0.48f};
 static constexpr float NOISE_LAYER_GAIN{0.42f};
 static constexpr float SUPERSAW_NORM_GAIN{0.46f};
@@ -848,7 +848,6 @@ namespace pixeler
     float smooth_detune;
     float smooth_glide;
     float smooth_sustain;
-    float poly_gain;
 
     float lfo_phase;
     float lfo_sh_val;
@@ -979,7 +978,6 @@ namespace pixeler
     _dsp->max_freq_hz = sr_f * MAX_FREQ_RATIO;
     _dsp->noise_state = NOISE_INIT_SEED;
     _dsp->prev_lfo_amp_gain = 1.0f;
-    _dsp->poly_gain = 1.0f;
     _dsp->arp_dir = 1;
     _dsp->metro_decay_mult = expf(-1.0f / (METRO_DECAY_SEC * sr_f));
     _dsp->lim_attack_coeff = 1.0f - expf(-1.0f / (LIMITER_ATTACK_SEC * sr_f));
@@ -4862,20 +4860,6 @@ namespace pixeler
       voice.steal_fade = steal_fade;
       voice.stage = stage;
     }
-
-    const float target_poly_gain = (active_voices > 1u) ? 1.0f / sqrtf(static_cast<float>(active_voices)) : 1.0f;
-    if (target_poly_gain != 1.0f || dsp.poly_gain != 1.0f)
-    {
-      const float gain_step = (target_poly_gain - dsp.poly_gain) / static_cast<float>(BLOCK_FRAMES);
-      float gain = dsp.poly_gain;
-      for (uint32_t s{0u}; s < BLOCK_FRAMES; ++s)
-      {
-        gain += gain_step;
-        dsp.synth_l[s] *= gain;
-        dsp.synth_r[s] *= gain;
-      }
-    }
-    dsp.poly_gain = target_poly_gain;
 
     const float target_amp_gain = (tgt.lfo_target == LfoTarget::AMP) ? clampFloat(1.0f - 0.5f * (dsp.smooth_lfo_depth - lfo_val), 0.1f, 1.0f) : 1.0f;
     if (fabsf(target_amp_gain - 1.0f) > 1.0e-4f || fabsf(dsp.prev_lfo_amp_gain - 1.0f) > 1.0e-4f)
