@@ -1,7 +1,5 @@
 #include "mimetable.h"
 
-#include "pgmspace.h"
-
 namespace pixeler
 {
   namespace mime

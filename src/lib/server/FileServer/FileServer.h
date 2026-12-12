@@ -9,6 +9,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <freertos/FreeRTOS.h>
 
 #include <atomic>
 #include <vector>
@@ -93,25 +94,102 @@ namespace pixeler
     /**
      * @brief Встановлює прапор, який визначає чи буде існуючий файл замінений на новий,
      * або ж новий файл буде перейменовано та збережено поряд.
+     * Завантаження спочатку записується в тимчасовий файл; старий файл видаляється
+     * лише після завершення приймання. У разі помилки перейменування повний тимчасовий
+     * файл зберігається, а його шлях записується в лог.
      *
      * @param state Якщо true - файл буде переписано новим вхідним файлом. Якщо false - новий файл буде перейменовано та збережено поряд.
      */
     void setReplaceFile(bool state);
 
   private:
+    /**
+     * @brief Запускає задачу файлового сервера.
+     *
+     * @param params Вказівник на FileServer.
+     */
     static void fileServerTask(void* params);
+    /**
+     * @brief Стежить за з'єднанням під час передавання файлу.
+     *
+     * @param params Вказівник на FileServer.
+     */
     static void clientWatcherTask(void* params);
 
+    /**
+     * @brief Налаштовує маршрути та обслуговує запити до зупинки сервера.
+     */
     void startWebServer();
 
+    /**
+     * @brief Надсилає сторінку завантаження файлів на сервер.
+     */
     void handleReceive();
+    /**
+     * @brief Надсилає список каталогу або запитаний файл.
+     */
     void handleSend();
+    /**
+     * @brief Надсилає єдиний файл, заданий під час запуску сервера.
+     */
     void handleSendFile();
+    /**
+     * @brief Обробляє стан завантаження файлу на сервер.
+     */
     void handleFile();
+    /**
+     * @brief Починає запис завантаження у тимчасовий файл.
+     *
+     * @param filename Ім'я файлу, передане клієнтом.
+     * @return true Якщо тимчасовий файл відкрито; false у разі помилки.
+     */
+    bool startUpload(const String& filename);
+    /**
+     * @brief Готує цільовий і тимчасовий шляхи завантаження.
+     *
+     * @param filename Ім'я файлу, передане клієнтом.
+     * @return true Якщо шляхи сформовано; false у разі помилки.
+     */
+    bool prepareUploadPaths(const String& filename);
+    /**
+     * @brief Надсилає клієнту повідомлення про помилку завантаження.
+     *
+     * @param code Код HTTP-відповіді.
+     * @param content_type Тип вмісту.
+     * @param message Текст відповіді.
+     */
+    void sendUploadError(int code, const char* content_type, const char* message);
+    /**
+     * @brief Закриває та видаляє незавершений тимчасовий файл завантаження.
+     */
+    void discardUpload();
+    /**
+     * @brief Замінює цільовий файл завершеним тимчасовим завантаженням.
+     *
+     * @return true Якщо файл переміщено; false якщо завершення не вдалося.
+     */
+    bool finishUpload();
+    /**
+     * @brief Надсилає сторінку для незнайденого ресурсу.
+     */
     void handle404();
 
+    /**
+     * @brief Передає відкритий файл клієнту та закриває його після завершення.
+     *
+     * @param file Відкритий файл, володіння яким передається методу.
+     * @param filename Назва файлу для відповіді.
+     * @param file_size Кількість байтів файлу.
+     */
     void streamFileToClient(FILE* file, const String& filename, size_t file_size);
-    String buildFullPath(const String& rel_path) const;
+    /**
+     * @brief Формує шлях у каталозі сервера з перевіреного відносного шляху.
+     *
+     * @param rel_path Відносний шлях.
+     * @param[out] full_path Повний шлях до файлу або каталогу.
+     * @return true Якщо шлях сформовано; false якщо пам'яті недостатньо.
+     */
+    bool buildFullPath(const String& rel_path, String& full_path) const;
 
   private:
     std::vector<FileInfo> _dir_entries;
@@ -120,11 +198,14 @@ namespace pixeler
     String _cached_dir;
     String _ssid;
     String _pwd;
+    String _upload_target_path;
+    String _upload_temp_path;
 
     FILE* _in_file{nullptr};
     FileStream* _out_file_stream{nullptr};
     HttpServer* _server{nullptr};
     SemaphoreHandle_t _stream_mutex{nullptr};
+    portMUX_TYPE _settings_lock = portMUX_INITIALIZER_UNLOCKED;
 
     unsigned long _last_delay_ts{0u};
 
@@ -135,5 +216,8 @@ namespace pixeler
     std::atomic<bool> _is_watcher_working{false};
     bool _need_replace_file{false};
     bool _is_dir_cached{false};
+    bool _started_ap{false};
+    bool _upload_replace{false};
+    bool _upload_response_sent{false};
   };
 }  // namespace pixeler

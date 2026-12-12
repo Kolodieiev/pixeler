@@ -16,6 +16,15 @@ static constexpr uint32_t WATCHER_POLL_DELAY_MS{50u};
 static constexpr unsigned long UPLOAD_YIELD_INTERVAL_MS{1000ul};
 static constexpr size_t HTML_ITEM_RESERVE{180u};
 static constexpr size_t HTML_BASE_RESERVE{5000u};
+static constexpr char SERVER_TASK_NAME[] = "fileServerTask";
+static constexpr char WATCHER_TASK_NAME[] = "clientWatcherTask";
+static constexpr char UPLOAD_TEMP_FORMAT[] = "PXL%05lX.TMP";
+static constexpr uint32_t MAX_UPLOAD_TEMP_INDEX = 0xffffu;
+static constexpr char FILE_READ_MODE[] = "rb";
+static constexpr char FILE_WRITE_MODE[] = "wb";
+static constexpr char PATH_ALLOCATION_ERROR[] = "Path allocation error";
+static constexpr char TEMPORARY_FILE_ERROR[] = "Temporary file error";
+static constexpr char UPLOAD_FINALIZATION_ERROR[] = "Upload finalization error";
 static constexpr char HEX_DIGITS[] = "0123456789ABCDEF";
 
 namespace
@@ -27,7 +36,9 @@ namespace
     if (len == 0u)
       return true;
 
-    out_rel_path.reserve(len);
+    if (!out_rel_path.reserve(len))
+      return false;
+
     size_t seg_start{0u};
 
     for (size_t i{0u}; i <= len; ++i)
@@ -51,10 +62,11 @@ namespace
               (seg_len == 2u && raw_path[seg_start] == '.' && raw_path[seg_start + 1u] == '.'))
             return false;
 
-          if (!out_rel_path.isEmpty())
-            out_rel_path += '/';
+          if (!out_rel_path.isEmpty() && !out_rel_path.concat('/'))
+            return false;
 
-          out_rel_path += raw_path.substring(seg_start, i);
+          if (!out_rel_path.concat(raw_path.c_str() + seg_start, seg_len))
+            return false;
         }
 
         seg_start = i + 1u;
@@ -72,7 +84,8 @@ namespace
 
     out_name = (cut_pos >= 0) ? raw_name.substring(static_cast<unsigned int>(cut_pos + 1)) : raw_name;
 
-    if (out_name.isEmpty() || out_name.equals(".") || out_name.equals(".."))
+    const size_t expected_length = cut_pos >= 0 ? raw_name.length() - static_cast<size_t>(cut_pos + 1) : raw_name.length();
+    if (out_name.length() != expected_length || out_name.isEmpty() || out_name.equals(".") || out_name.equals(".."))
       return false;
 
     for (size_t i{0u}; i < out_name.length(); ++i)
@@ -205,7 +218,7 @@ namespace
     return "📄";
   }
 
-  void appendFormattedSize(String& out, const size_t bytes)
+  void appendFormattedSize(String& out, size_t bytes)
   {
     char buf[24];
 
@@ -228,14 +241,16 @@ namespace
     else
     {
       const uint32_t gb = static_cast<uint32_t>(bytes / (1024u * 1024u * 1024u));
-      const uint32_t frac = static_cast<uint32_t>(((bytes % (1024u * 1024u * 1024u)) * 100u) / (1024u * 1024u * 1024u));
+      const uint32_t remainder = static_cast<uint32_t>(bytes % (1024u * 1024u * 1024u));
+      // Масштабуємо поетапно, щоб зберегти точність без переповнення uint32_t.
+      const uint32_t frac = (((remainder >> 10u) * 100u) + (((remainder & 1023u) * 100u) >> 10u)) >> 20u;
       snprintf(buf, sizeof(buf), "%u.%02u GB", gb, frac);
     }
 
     out += buf;
   }
 
-  void appendPageLink(String& out, const String& base_url, const size_t page, const char* label)
+  void appendPageLink(String& out, const String& base_url, size_t page, const char* label)
   {
     out += "<a href=\"";
     out += base_url;
@@ -245,7 +260,7 @@ namespace
     out += "</a>";
   }
 
-  void appendPagination(String& out, const String& encoded_dir, const size_t current_page, const size_t total_pages)
+  void appendPagination(String& out, const String& encoded_dir, size_t current_page, size_t total_pages)
   {
     if (total_pages <= 1u)
       return;
@@ -342,7 +357,7 @@ namespace pixeler
     }
   }
 
-  bool FileServer::begin(const char* server_path, const ServerMode mode)
+  bool FileServer::begin(const char* server_path, ServerMode mode)
   {
     if (_is_working.load() || !server_path)
       return false;
@@ -358,6 +373,9 @@ namespace pixeler
       return false;
 
     _server_path = server_path;
+    if (_server_path != server_path)
+      return false;
+
     _server_mode = mode;
 
     if (_server_mode != SERVER_MODE_SEND_FILE)
@@ -381,6 +399,7 @@ namespace pixeler
     _is_dir_cached = false;
 
     _server_ip = "http://";
+    _started_ap = false;
 
     if (!_wifi.isConnected())
     {
@@ -395,6 +414,8 @@ namespace pixeler
 
       if (!_wifi.createAP(_ssid, _pwd, 1))
         return false;
+
+      _started_ap = true;
     }
 
     _server_ip += _wifi.getIP();
@@ -410,7 +431,7 @@ namespace pixeler
     _is_working.store(true);
 
     const BaseType_t result = xTaskCreatePinnedToCore(
-        fileServerTask, "fileServerTask", SERVER_TASK_STACK, this, SERVER_TASK_PRIO, nullptr, 0);
+        fileServerTask, SERVER_TASK_NAME, SERVER_TASK_STACK, this, SERVER_TASK_PRIO, nullptr, 0);
 
     if (result == pdPASS)
     {
@@ -423,9 +444,10 @@ namespace pixeler
     _is_working.store(false);
     _must_work.store(false);
 
-    if (_wifi.isApEnabled())
+    if (_started_ap && _wifi.isApEnabled())
       _wifi.disable();
 
+    _started_ap = false;
     return false;
   }
 
@@ -451,15 +473,17 @@ namespace pixeler
     while (_is_watcher_working.load())
       delay(1);
 
-    _fs.closeFile(_in_file);
+    discardUpload();
 
     _dir_entries.clear();
     _dir_entries.shrink_to_fit();
     _cached_dir.clear();
     _is_dir_cached = false;
 
-    if (_wifi.isApEnabled())
+    if (_started_ap && _wifi.isApEnabled())
       _wifi.disable();
+
+    _started_ap = false;
   }
 
   bool FileServer::isWorking() const
@@ -490,25 +514,29 @@ namespace pixeler
     return _server_mode;
   }
 
-  void FileServer::setReplaceFile(const bool state)
+  void FileServer::setReplaceFile(bool state)
   {
+    portENTER_CRITICAL(&_settings_lock);
     _need_replace_file = state;
+    portEXIT_CRITICAL(&_settings_lock);
   }
 
-  String FileServer::buildFullPath(const String& rel_path) const
+  bool FileServer::buildFullPath(const String& rel_path, String& full_path) const
   {
-    if (rel_path.isEmpty())
-      return _server_path;
+    const size_t base_length = _server_path.length();
+    const size_t relative_length = rel_path.length();
+    const size_t separator_length = !rel_path.isEmpty() && !_server_path.equals("/") ? 1u : 0u;
+    if (base_length > SIZE_MAX - separator_length || relative_length > SIZE_MAX - base_length - separator_length)
+      return false;
 
-    String full;
-    full.reserve(_server_path.length() + rel_path.length() + 1u);
-    full = _server_path;
+    full_path.clear();
+    if (!full_path.reserve(base_length + separator_length + relative_length) || !full_path.concat(_server_path))
+      return false;
 
-    if (!_server_path.equals("/"))
-      full += '/';
+    if (separator_length && !full_path.concat('/'))
+      return false;
 
-    full += rel_path;
-    return full;
+    return rel_path.isEmpty() || full_path.concat(rel_path);
   }
 
   void FileServer::startWebServer()
@@ -548,7 +576,7 @@ namespace pixeler
     delete _server;
     _server = nullptr;
 
-    _fs.closeFile(_in_file);
+    discardUpload();
 
     _is_working.store(false);
 
@@ -584,14 +612,19 @@ namespace pixeler
         return;
       }
 
-      const String full_path = buildFullPath(rel_file);
+      String full_path;
+      if (!buildFullPath(rel_file, full_path))
+      {
+        _server->send(500, "text/plain", PATH_ALLOCATION_ERROR);
+        return;
+      }
       if (!_fs.fileExistSilently(full_path.c_str()))
       {
         handle404();
         return;
       }
 
-      FILE* file = _fs.openFile(full_path.c_str(), "rb");
+      FILE* file = _fs.openFile(full_path.c_str(), FILE_READ_MODE);
       if (!file)
       {
         handle404();
@@ -616,7 +649,12 @@ namespace pixeler
       }
     }
 
-    const String full_dir = buildFullPath(rel_dir);
+    String full_dir;
+    if (!buildFullPath(rel_dir, full_dir))
+    {
+      _server->send(500, "text/plain", PATH_ALLOCATION_ERROR);
+      return;
+    }
     if (!_fs.dirExistSilently(full_dir.c_str()))
     {
       handle404();
@@ -772,10 +810,17 @@ namespace pixeler
         item_rel.clear();
         if (!rel_dir.isEmpty())
         {
-          item_rel += rel_dir;
-          item_rel += '/';
+          if (!item_rel.concat(rel_dir) || !item_rel.concat('/'))
+          {
+            _server->send(500, "text/plain", PATH_ALLOCATION_ERROR);
+            return;
+          }
         }
-        item_rel += name;
+        if (!item_rel.concat(name))
+        {
+          _server->send(500, "text/plain", PATH_ALLOCATION_ERROR);
+          return;
+        }
 
         html += "<tr><td class=\"ic\">";
         html += getFileIcon(info);
@@ -794,7 +839,11 @@ namespace pixeler
         }
         else
         {
-          item_full = buildFullPath(item_rel);
+          if (!buildFullPath(item_rel, item_full))
+          {
+            _server->send(500, "text/plain", PATH_ALLOCATION_ERROR);
+            return;
+          }
           appendFormattedSize(html, _fs.getFileSize(item_full.c_str()));
         }
 
@@ -814,7 +863,7 @@ namespace pixeler
 
   void FileServer::handleSendFile()
   {
-    FILE* file = _fs.openFile(_server_path.c_str(), "rb");
+    FILE* file = _fs.openFile(_server_path.c_str(), FILE_READ_MODE);
 
     if (!file)
     {
@@ -830,9 +879,16 @@ namespace pixeler
     }
   }
 
-  void FileServer::streamFileToClient(FILE* file, const String& filename, const size_t file_size)
+  void FileServer::streamFileToClient(FILE* file, const String& filename, size_t file_size)
   {
     FileStream* stream = new FileStream(file, filename.c_str(), file_size);
+    if (!*stream)
+    {
+      delete stream;
+      _fs.closeFile(file);
+      _server->send(500, "text/plain", "File stream error");
+      return;
+    }
 
     if (xSemaphoreTake(_stream_mutex, portMAX_DELAY) == pdTRUE)
     {
@@ -844,7 +900,7 @@ namespace pixeler
     _is_watcher_working.store(true);
 
     const BaseType_t watcher_res = xTaskCreatePinnedToCore(
-        clientWatcherTask, "clientWatcherTask", WATCHER_TASK_STACK, this, WATCHER_TASK_PRIO, nullptr, 1);
+        clientWatcherTask, WATCHER_TASK_NAME, WATCHER_TASK_STACK, this, WATCHER_TASK_PRIO, nullptr, 1);
 
     if (watcher_res != pdPASS)
     {
@@ -880,6 +936,149 @@ namespace pixeler
     delete stream;
   }
 
+  void FileServer::discardUpload()
+  {
+    _fs.closeFile(_in_file);
+    if (!_upload_temp_path.isEmpty() && !_fs.rmFile(_upload_temp_path.c_str()))
+      log_e("Не вдалося видалити тимчасовий файл: %s", _upload_temp_path.c_str());
+
+    _upload_temp_path.clear();
+    _upload_target_path.clear();
+  }
+
+  bool FileServer::finishUpload()
+  {
+    _fs.closeFile(_in_file);
+    bool success = true;
+    if (_upload_replace && _fs.fileExistSilently(_upload_target_path.c_str()) &&
+        !_fs.rmFile(_upload_target_path.c_str()))
+    {
+      log_e("Не вдалося замінити файл; завантаження збережено: %s", _upload_temp_path.c_str());
+      success = false;
+    }
+    else if (!_fs.rename(_upload_temp_path.c_str(), _upload_target_path.c_str()))
+    {
+      log_e("Не вдалося перейменувати завантаження; файл збережено: %s", _upload_temp_path.c_str());
+      success = false;
+    }
+
+    _upload_temp_path.clear();
+    _upload_target_path.clear();
+    return success;
+  }
+
+  void FileServer::sendUploadError(int code, const char* content_type, const char* message)
+  {
+    _server->send(code, content_type, message);
+    _upload_response_sent = true;
+  }
+
+  bool FileServer::prepareUploadPaths(const String& requested_name)
+  {
+    String base_name;
+    if (!extractBaseFilename(requested_name, base_name))
+    {
+      log_e("Некоректне ім'я файлу для завантаження");
+      sendUploadError(400, "text/html", "");
+      return false;
+    }
+
+    String filename;
+    if (!buildFullPath(base_name, filename))
+    {
+      sendUploadError(500, "text/plain", PATH_ALLOCATION_ERROR);
+      return false;
+    }
+
+    log_i("Запит на створення файлу %s", filename.c_str());
+
+    portENTER_CRITICAL(&_settings_lock);
+    _upload_replace = _need_replace_file;
+    portEXIT_CRITICAL(&_settings_lock);
+
+    const size_t original_length = filename.length();
+    if (!_upload_replace)
+      filename = _fs.makeUniqueFilename(filename);
+
+    if (filename.length() < original_length)
+    {
+      sendUploadError(500, "text/plain", PATH_ALLOCATION_ERROR);
+      return false;
+    }
+
+    String comparison_target = filename;
+    if (comparison_target != filename)
+    {
+      sendUploadError(500, "text/plain", PATH_ALLOCATION_ERROR);
+      return false;
+    }
+    while (comparison_target.endsWith(".") || comparison_target.endsWith(" "))
+      comparison_target.remove(comparison_target.length() - 1u);
+
+    String temporary;
+    bool found_temporary = false;
+    for (uint32_t index = 0; index <= MAX_UPLOAD_TEMP_INDEX; ++index)
+    {
+      char temporary_name[13];
+      const int length = snprintf(temporary_name, sizeof(temporary_name), UPLOAD_TEMP_FORMAT, static_cast<unsigned long>(index));
+      if (length < 0 || static_cast<size_t>(length) >= sizeof(temporary_name))
+      {
+        sendUploadError(500, "text/plain", TEMPORARY_FILE_ERROR);
+        return false;
+      }
+      const String basename = temporary_name;
+      if (basename.length() != static_cast<size_t>(length) || !buildFullPath(basename, temporary))
+      {
+        sendUploadError(500, "text/plain", PATH_ALLOCATION_ERROR);
+        return false;
+      }
+      if (!temporary.equalsIgnoreCase(comparison_target) && !_fs.existsSilently(temporary.c_str()))
+      {
+        found_temporary = true;
+        break;
+      }
+    }
+    if (!found_temporary)
+    {
+      log_e("Не вдалося вибрати тимчасовий файл для завантаження");
+      sendUploadError(500, "text/plain", TEMPORARY_FILE_ERROR);
+      return false;
+    }
+
+    _upload_target_path = filename;
+    _upload_temp_path = temporary;
+    if (_upload_target_path != filename || _upload_temp_path != temporary)
+    {
+      _upload_target_path.clear();
+      _upload_temp_path.clear();
+      sendUploadError(500, "text/plain", PATH_ALLOCATION_ERROR);
+      return false;
+    }
+
+    return true;
+  }
+
+  bool FileServer::startUpload(const String& requested_name)
+  {
+    discardUpload();
+    _upload_response_sent = false;
+    if (!prepareUploadPaths(requested_name))
+      return false;
+
+    _in_file = _fs.openFile(_upload_temp_path.c_str(), FILE_WRITE_MODE);
+    if (!_in_file)
+    {
+      log_e("Не можу відкрити тимчасовий файл %s для запису", _upload_temp_path.c_str());
+      _upload_target_path.clear();
+      _upload_temp_path.clear();
+      sendUploadError(500, "text/html", "");
+      return false;
+    }
+
+    _last_delay_ts = millis();
+    return true;
+  }
+
   void FileServer::handleFile()
   {
     HTTPUpload& uploadfile = _server->upload();
@@ -887,46 +1086,14 @@ namespace pixeler
 
     if (uploadfile.status == UPLOAD_FILE_START)
     {
-      _fs.closeFile(_in_file);
-
-      String base_name;
-      if (!extractBaseFilename(uploadfile.filename, base_name))
-      {
-        log_e("Некоректне ім'я файлу для завантаження");
-        _server->send(400, "text/html", "");
+      if (!startUpload(uploadfile.filename))
         return;
-      }
-
-      String filename = buildFullPath(base_name);
-
-      log_i("Запит на створення файлу %s", filename.c_str());
-
-      if (_need_replace_file)
-      {
-        if (_fs.fileExistSilently(filename.c_str()))
-          _fs.rmFile(filename.c_str());
-      }
-      else
-      {
-        filename = _fs.makeUniqueFilename(filename);
-      }
-
-      _in_file = _fs.openFile(filename.c_str(), "wb");
-
-      if (!_in_file)
-      {
-        log_e("Не можу відкрити файл %s для запису", filename.c_str());
-        _server->send(500, "text/html", "");
-        return;
-      }
-
-      _last_delay_ts = millis();
     }
     else if (uploadfile.status == UPLOAD_FILE_WRITE)
     {
       if (!_must_work.load())
       {
-        _fs.closeFile(_in_file);
+        discardUpload();
         WiFiClient client = _server->client();
         if (client)
           client.stop();
@@ -944,7 +1111,7 @@ namespace pixeler
         log_e("Помилка запису файлу: записано %u з %u байтів",
               static_cast<unsigned int>(written),
               static_cast<unsigned int>(uploadfile.currentSize));
-        _fs.closeFile(_in_file);
+        discardUpload();
         return;
       }
 
@@ -954,31 +1121,32 @@ namespace pixeler
         _last_delay_ts = millis();
       }
     }
-    else if (uploadfile.status == UPLOAD_FILE_END || uploadfile.status == UPLOAD_FILE_ABORTED)
+    else if (uploadfile.status == UPLOAD_FILE_ABORTED)
     {
-      if (_in_file)
-      {
-        _fs.closeFile(_in_file);
-
-        if (uploadfile.status == UPLOAD_FILE_END)
-        {
-          if (_server->hasArg("xhr"))
-            _server->send(200, "text/plain", "OK");
-          else
-            handleReceive();
-
-          log_i("Файл отримано");
-        }
-        else
-        {
-          log_i("Завантаження скасовано");
-        }
-      }
-      else
+      discardUpload();
+      log_i("Завантаження скасовано");
+    }
+    else if (uploadfile.status == UPLOAD_FILE_END)
+    {
+      if (!_in_file)
       {
         log_e("Необроблений файл");
-        _server->send(500, "text/html", "");
+        if (!_upload_response_sent)
+          sendUploadError(500, "text/html", "");
+        return;
       }
+      if (!finishUpload())
+      {
+        sendUploadError(500, "text/plain", UPLOAD_FINALIZATION_ERROR);
+        return;
+      }
+
+      if (_server->hasArg("xhr"))
+        _server->send(200, "text/plain", "OK");
+      else
+        handleReceive();
+
+      log_i("Файл отримано");
     }
   }
 

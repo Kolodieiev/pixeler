@@ -24,23 +24,15 @@
 
 #include <Arduino.h>
 #include <esp32-hal-log.h>
-#include <libb64/cdecode.h>
-#include <libb64/cencode.h>
 
 #include "./FuncReqHandler.h"
 #include "./mimetable.h"
-#include "MD5Builder.h"
 #include "NetworkClient.h"
 #include "NetworkServer.h"
-#include "SHA1Builder.h"
-#include "base64.h"
 #include "esp_random.h"
 
 static const char AUTHORIZATION_HEADER[] = "Authorization";
-static const char qop_auth[] PROGMEM = "qop=auth";
-static const char qop_auth_quoted[] PROGMEM = "qop=\"auth\"";
-static const char WWW_Authenticate[] = "WWW-Authenticate";
-static const char Content_Length[] = "Content-Length";
+static const char CONTENT_LENGTH_HEADER[] = "Content-Length";
 static const char ETAG_HEADER[] = "If-None-Match";
 
 namespace pixeler
@@ -61,6 +53,8 @@ namespace pixeler
 
     _clearRequestHeaders();
     _clearResponseHeaders();
+    delete[] _currentArgs;
+    delete[] _postArgs;
 
     ReqHandler* handler = _firstHandler;
     while (handler)
@@ -88,21 +82,11 @@ namespace pixeler
 
   String HttpServer::_extractParam(String& authReq, const String& param, const char delimit)
   {
-    int _begin = authReq.indexOf(param);
-    if (_begin == -1)
-    {
+    const int begin = authReq.indexOf(param);
+    if (begin == -1)
       return emptyString;
-    }
-    return authReq.substring(_begin + param.length(), authReq.indexOf(delimit, _begin + param.length()));
-  }
 
-  static String md5str(String& in)
-  {
-    MD5Builder md5 = MD5Builder();
-    md5.begin();
-    md5.add(in);
-    md5.calculate();
-    return md5.toString();
+    return authReq.substring(begin + param.length(), authReq.indexOf(delimit, begin + param.length()));
   }
 
   String HttpServer::_getRandomHexString()
@@ -111,7 +95,7 @@ namespace pixeler
     int i;
     for (i = 0; i < 4; i++)
     {
-      sprintf(buffer + (i * 8), "%08lx", esp_random());
+      sprintf(buffer + (i * 8), "%08lx", static_cast<unsigned long>(esp_random()));
     }
     return String(buffer);
   }
@@ -150,34 +134,23 @@ namespace pixeler
 
   bool HttpServer::removeRoute(const String& uri, HTTPMethod method)
   {
-    bool anyHandlerRemoved = false;
+    bool any_handler_removed = false;
     ReqHandler* handler = _firstHandler;
-    ReqHandler* previousHandler = nullptr;
+    ReqHandler* previous_handler = nullptr;
 
     while (handler)
     {
-      if (handler->canHandle(method, uri))
+      if (handler->canHandle(method, uri) && _removeReqHandler(handler))
       {
-        if (_removeReqHandler(handler))
-        {
-          anyHandlerRemoved = true;
-          // Move to the next handler
-          if (previousHandler)
-          {
-            handler = previousHandler->next();
-          }
-          else
-          {
-            handler = _firstHandler;
-          }
-          continue;
-        }
+        any_handler_removed = true;
+        handler = previous_handler ? previous_handler->next() : _firstHandler;
+        continue;
       }
-      previousHandler = handler;
+      previous_handler = handler;
       handler = handler->next();
     }
 
-    return anyHandlerRemoved;
+    return any_handler_removed;
   }
 
   void HttpServer::addHandler(ReqHandler* handler)
@@ -213,6 +186,12 @@ namespace pixeler
     {
       if (current == handler)
       {
+        if (current == _currentHandler)
+        {
+          log_e("Cannot remove an active request handler");
+          return false;
+        }
+
         if (previous == nullptr)
         {
           _firstHandler = current->next();
@@ -303,6 +282,7 @@ namespace pixeler
     {
       _currentClient = NetworkClient();
       _currentStatus = HC_NONE;
+      _currentHandler = nullptr;
       _currentUpload.reset();
       _currentRaw.reset();
     }
@@ -317,6 +297,7 @@ namespace pixeler
   {
     _server.close();
     _currentStatus = HC_NONE;
+    abortChunkResponse();
     if (!_headerKeysCount)
     {
       collectHeaders(0, 0);
@@ -392,7 +373,7 @@ namespace pixeler
       return;
     }
 
-    if (strchr(contentType, '\r') || strchr(contentType, '\n'))
+    if (contentType && (strchr(contentType, '\r') || strchr(contentType, '\n')))
     {
       log_e("Invalid character in content type");
       return;
@@ -405,10 +386,11 @@ namespace pixeler
 
     String header;
     _prepareHeader(header, 200, contentType, 0);
-    _currentClientWrite(header.c_str(), header.length());
-
-    _chunkedResponseActive = true;
-    _chunkedClient = _currentClient;
+    if (_currentClientWrite(header.c_str(), header.length()) != header.length())
+    {
+      log_e("Failed to write chunked response headers");
+      abortChunkResponse();
+    }
   }
 
   void HttpServer::chunkWrite(const char* data, size_t length)
@@ -419,29 +401,49 @@ namespace pixeler
       return;
     }
 
+    if (length == 0)
+      return;
+
+    if (!_chunked)
+    {
+      if (_chunkedClient.write(reinterpret_cast<const uint8_t*>(data), length) != length)
+      {
+        log_e("Failed to write response data");
+        abortChunkResponse();
+      }
+      return;
+    }
+
     char chunkSize[11];
     snprintf(chunkSize, sizeof(chunkSize), "%zx\r\n", length);
 
     if (_chunkedClient.write(chunkSize) != strlen(chunkSize))
     {
       log_e("Failed to write chunk size");
-      _chunkedResponseActive = false;
+      abortChunkResponse();
       return;
     }
 
     if (_chunkedClient.write((const uint8_t*)data, length) != length)
     {
       log_e("Failed to write chunk data");
-      _chunkedResponseActive = false;
+      abortChunkResponse();
       return;
     }
 
     if (_chunkedClient.write("\r\n") != 2)
     {
       log_e("Failed to write chunk terminator");
-      _chunkedResponseActive = false;
+      abortChunkResponse();
       return;
     }
+  }
+
+  void HttpServer::abortChunkResponse()
+  {
+    _chunkedResponseActive = false;
+    _chunked = false;
+    _chunkedClient = NetworkClient();
   }
 
   void HttpServer::chunkResponseEnd()
@@ -452,16 +454,13 @@ namespace pixeler
       return;
     }
 
-    if (_chunkedClient.write("0\r\n\r\n", 5) != 5)
+    if (_chunked && _chunkedClient.write("0\r\n\r\n", 5) != 5)
     {
       log_e("Failed to write terminating chunk");
     }
 
     _chunkedClient.clear();
-    _chunkedResponseActive = false;
-    _chunked = false;
-    _chunkedClient = NetworkClient();
-
+    abortChunkResponse();
     _clearResponseHeaders();
   }
 
@@ -485,11 +484,11 @@ namespace pixeler
     sendHeader(String(F("Content-Type")), String(FPSTR(content_type)), true);
     if (_contentLength == CONTENT_LENGTH_NOT_SET)
     {
-      sendHeader(String(FPSTR(Content_Length)), String(contentLength));
+      sendHeader(String(FPSTR(CONTENT_LENGTH_HEADER)), String(contentLength));
     }
     else if (_contentLength != CONTENT_LENGTH_UNKNOWN)
     {
-      sendHeader(String(FPSTR(Content_Length)), String(_contentLength));
+      sendHeader(String(FPSTR(CONTENT_LENGTH_HEADER)), String(_contentLength));
     }
     else if (_contentLength == CONTENT_LENGTH_UNKNOWN && _currentVersion)
     {  // HTTP/1.1 or above client
@@ -561,21 +560,19 @@ namespace pixeler
     }
 
     String header;
-    char type[64];
-    memccpy_P((void*)type, (PGM_VOID_P)content_type, 0, sizeof(type));
-    _prepareHeader(header, code, (const char*)type, contentLength);
+    _prepareHeader(header, code, content_type, contentLength);
     _currentClientWrite(header.c_str(), header.length());
-    sendContent_P(content);
+    if (content)
+      sendContent_P(content, contentLength);
   }
 
   void HttpServer::send_P(int code, PGM_P content_type, PGM_P content, size_t contentLength)
   {
     String header;
-    char type[64];
-    memccpy_P((void*)type, (PGM_VOID_P)content_type, 0, sizeof(type));
-    _prepareHeader(header, code, (const char*)type, contentLength);
-    sendContent(header);
-    sendContent_P(content, contentLength);
+    _prepareHeader(header, code, content_type, contentLength);
+    _currentClientWrite(header.c_str(), header.length());
+    if (content)
+      sendContent_P(content, contentLength);
   }
 
   void HttpServer::sendContent(const String& content)
@@ -588,13 +585,9 @@ namespace pixeler
     const char* footer = "\r\n";
     if (_chunked)
     {
-      char* chunkSize = (char*)malloc(11);
-      if (chunkSize)
-      {
-        sprintf(chunkSize, "%x%s", contentLength, footer);
-        _currentClientWrite(chunkSize, strlen(chunkSize));
-        free(chunkSize);
-      }
+      char chunkSize[11];
+      snprintf(chunkSize, sizeof(chunkSize), "%zx%s", contentLength, footer);
+      _currentClientWrite(chunkSize, strlen(chunkSize));
     }
     _currentClientWrite(content, contentLength);
     if (_chunked)
@@ -617,13 +610,9 @@ namespace pixeler
     const char* footer = "\r\n";
     if (_chunked)
     {
-      char* chunkSize = (char*)malloc(11);
-      if (chunkSize)
-      {
-        sprintf(chunkSize, "%x%s", size, footer);
-        _currentClientWrite(chunkSize, strlen(chunkSize));
-        free(chunkSize);
-      }
+      char chunkSize[11];
+      snprintf(chunkSize, sizeof(chunkSize), "%zx%s", size, footer);
+      _currentClientWrite(chunkSize, strlen(chunkSize));
     }
     _currentClientWrite_P(content, size);
     if (_chunked)
@@ -677,7 +666,7 @@ namespace pixeler
 
   String HttpServer::arg(int i) const
   {
-    if (i < _currentArgCount)
+    if (i >= 0 && i < _currentArgCount)
     {
       return _currentArgs[i].value;
     }
@@ -686,7 +675,7 @@ namespace pixeler
 
   String HttpServer::argName(int i) const
   {
-    if (i < _currentArgCount)
+    if (i >= 0 && i < _currentArgCount)
     {
       return _currentArgs[i].key;
     }
@@ -748,6 +737,9 @@ namespace pixeler
 
   String HttpServer::header(int i) const
   {
+    if (i < 0)
+      return emptyString;
+
     RequestArgument* current = _currentHeaders;
     while (current && i--)
     {
@@ -758,6 +750,9 @@ namespace pixeler
 
   String HttpServer::headerName(int i) const
   {
+    if (i < 0)
+      return emptyString;
+
     RequestArgument* current = _currentHeaders;
     while (current && i--)
     {
@@ -826,7 +821,11 @@ namespace pixeler
 
   void HttpServer::_finalizeResponse()
   {
-    if (_chunked)
+    if (_chunkedResponseActive)
+    {
+      chunkResponseEnd();
+    }
+    else if (_chunked)
     {
       sendContent("");
     }
@@ -975,6 +974,9 @@ namespace pixeler
 
   const String& HttpServer::responseHeader(int i) const
   {
+    if (i < 0)
+      return emptyString;
+
     RequestArgument* current = _responseHeaders;
     while (current && i--)
     {
@@ -985,6 +987,9 @@ namespace pixeler
 
   const String& HttpServer::responseHeaderName(int i) const
   {
+    if (i < 0)
+      return emptyString;
+
     RequestArgument* current = _responseHeaders;
     while (current && i--)
     {
@@ -995,7 +1000,11 @@ namespace pixeler
 
   bool HttpServer::hasResponseHeader(const String& name) const
   {
-    return header(name).length() > 0;
+    for (RequestArgument* current = _responseHeaders; current; current = current->next)
+      if (current->key.equalsIgnoreCase(name))
+        return true;
+
+    return false;
   }
 
   int HttpServer::clientContentLength() const

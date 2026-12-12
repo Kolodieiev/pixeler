@@ -1,6 +1,6 @@
 #pragma once
 
-#include "./ReqHandler.h"
+#include "./HttpServer.h"
 
 namespace pixeler
 {
@@ -13,7 +13,7 @@ namespace pixeler
       _uri->initPathArgs(pathArgs);
     }
 
-    ~FuncReqHandler()
+    ~FuncReqHandler() override
     {
       delete _uri;
     }
@@ -109,7 +109,7 @@ namespace pixeler
       }
     }
 
-    FuncReqHandler& setFilter(HttpServer::FilterFunction filter)
+    FuncReqHandler& setFilter(HttpServer::FilterFunction filter) override
     {
       _filter = filter;
       return *this;

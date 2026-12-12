@@ -48,8 +48,23 @@ namespace pixeler
     virtual void close();
     void stop();
 
+    /**
+     * @brief Починає потокову відповідь із кодом 200.
+     * Для HTTP/1.1 використовується chunked-кодування, для HTTP/1.0 — закриття з'єднання.
+     *
+     * @param contentType Тип вмісту або nullptr для стандартного типу.
+     */
     void chunkResponseBegin(const char* contentType = "text/plain");
+    /**
+     * @brief Передає частину потокової відповіді.
+     *
+     * @param data Буфер даних.
+     * @param length Кількість байтів у буфері.
+     */
     void chunkWrite(const char* data, size_t length);
+    /**
+     * @brief Завершує потокову відповідь.
+     */
     void chunkResponseEnd();
 
     typedef std::function<void(void)> THandlerFunction;
@@ -57,11 +72,24 @@ namespace pixeler
     ReqHandler& on(const Uri& uri, THandlerFunction fn);
     ReqHandler& on(const Uri& uri, HTTPMethod method, THandlerFunction fn);
     ReqHandler& on(const Uri& uri, HTTPMethod method, THandlerFunction fn, THandlerFunction ufn);  // ufn handles file uploads
+    /**
+     * @brief Видаляє маршрути, що відповідають URI.
+     * Активний обробник не видаляється.
+     *
+     * @param uri URI маршруту.
+     * @return true Якщо хоча б один маршрут видалено; false інакше.
+     */
     bool removeRoute(const char* uri);
     bool removeRoute(const char* uri, HTTPMethod method);
     bool removeRoute(const String& uri);
     bool removeRoute(const String& uri, HTTPMethod method);
     void addHandler(ReqHandler* handler);
+    /**
+     * @brief Видаляє зареєстрований обробник.
+     *
+     * @param handler Обробник для видалення.
+     * @return true Якщо обробник видалено; false якщо його немає або він активний.
+     */
     bool removeHandler(ReqHandler* handler);
     void onNotFound(THandlerFunction fn);     // called when handler is not assigned
     void onFileUpload(THandlerFunction ufn);  // handle file uploads
@@ -151,6 +179,50 @@ namespace pixeler
     static String responseCodeToString(int code);
 
   private:
+    /**
+     * @brief Передає тіло запиту raw-обробнику частинами.
+     *
+     * @param client Клієнт запиту.
+     * @return true Якщо тіло прочитано повністю; false у разі обриву.
+     */
+    bool parseRawBody(NetworkClient& client);
+    /**
+     * @brief Зчитує байт multipart-тіла в межах оголошеної довжини.
+     *
+     * @param client Клієнт запиту.
+     * @param[in,out] remaining Кількість непрочитаних байтів тіла.
+     * @return Байтове значення або -1 при завершенні чи помилці.
+     */
+    int readFormByte(NetworkClient& client, uint32_t& remaining);
+    /**
+     * @brief Зчитує рядок multipart-тіла разом із роздільником CRLF.
+     *
+     * @param client Клієнт запиту.
+     * @param[in,out] remaining Кількість непрочитаних байтів тіла.
+     * @param[out] line Прочитаний рядок без роздільника.
+     * @param allow_final Дозволити фінальну межу без завершального CRLF.
+     * @return true Якщо рядок прочитано; false у разі помилки чи завершення тіла.
+     */
+    bool readFormLine(NetworkClient& client, uint32_t& remaining, String& line, bool allow_final = false);
+    /**
+     * @brief Зчитує файл multipart і повідомляє обробник про його стан.
+     *
+     * @param client Клієнт запиту.
+     * @param boundary Межа частин форми.
+     * @param[in,out] remaining Кількість непрочитаних байтів тіла.
+     * @param name Назва поля.
+     * @param filename Назва файлу.
+     * @param type Тип вмісту.
+     * @param[out] last Чи була ця частина останньою.
+     * @return true Якщо файл прочитано; false у разі обриву чи помилки.
+     */
+    bool readFormFile(NetworkClient& client, const String& boundary, uint32_t& remaining,
+                      const String& name, const String& filename, const String& type, bool& last);
+    /**
+     * @brief Скидає стан потокової відповіді після помилки запису.
+     */
+    void abortChunkResponse();
+
     bool _chunkedResponseActive = false;
     NetworkClient _chunkedClient;  // Store by value, no dangling pointer
 

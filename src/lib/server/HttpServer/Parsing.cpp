@@ -21,6 +21,7 @@
 
 #include <Arduino.h>
 #include <esp32-hal-log.h>
+#include <limits.h>
 
 #include "./HttpServer.h"
 #include "./mimetable.h"
@@ -33,14 +34,104 @@
 
 #define __STR(a) #a
 #define _STR(a) __STR(a)
-static const char* _http_method_str[] = {
+static constexpr const char* HTTP_METHOD_STRINGS[] = {
 #define XX(num, name, string) _STR(name),
     HTTP_METHOD_MAP(XX)
 #undef XX
 };
 
-static const char Content_Type[] PROGMEM = "Content-Type";
-static const char filename[] PROGMEM = "filename";
+static const char CONTENT_TYPE_HEADER[] PROGMEM = "Content-Type";
+static const char FILENAME_PARAMETER[] PROGMEM = "filename";
+static constexpr char BOUNDARY_PARAMETER[] = "boundary";
+
+/**
+ * @brief Зчитує невід'ємну довжину тіла HTTP-запиту.
+ *
+ * @param text Значення заголовка Content-Length.
+ * @param[out] length Довжина тіла.
+ * @return true Якщо значення коректне і вміщується в int; false інакше.
+ */
+static bool parseContentLength(const String& text, int& length)
+{
+  if (text.length() == 0)
+    return false;
+
+  int result = 0;
+  for (size_t i = 0; i < text.length(); ++i)
+  {
+    const char digit = text[i];
+    if (digit < '0' || digit > '9' || result > (INT_MAX - (digit - '0')) / 10)
+      return false;
+
+    result = result * 10 + digit - '0';
+  }
+  length = result;
+  return true;
+}
+
+/**
+ * @brief Знаходить межу multipart серед параметрів Content-Type.
+ *
+ * @param content_type Значення заголовка.
+ * @param[out] boundary Значення параметра boundary без лапок.
+ * @return true Якщо непорожню межу знайдено; false інакше.
+ */
+static bool parseMultipartBoundary(const String& content_type, String& boundary)
+{
+  int separator = content_type.indexOf(';');
+  while (separator >= 0)
+  {
+    const int start = separator + 1;
+    const int equals = content_type.indexOf('=', start);
+    const int next_separator = content_type.indexOf(';', start);
+    if (equals < 0 || (next_separator >= 0 && next_separator < equals))
+    {
+      separator = next_separator;
+      continue;
+    }
+
+    String name = content_type.substring(start, equals);
+    name.trim();
+    int value_start = equals + 1;
+    while (content_type.charAt(value_start) == ' ' || content_type.charAt(value_start) == '\t')
+      ++value_start;
+
+    String value;
+    if (content_type.charAt(value_start) == '"')
+    {
+      int end = value_start + 1;
+      while (static_cast<size_t>(end) < content_type.length() && content_type.charAt(end) != '"')
+      {
+        char character = content_type.charAt(end++);
+        if (character == '\\')
+        {
+          if (static_cast<size_t>(end) >= content_type.length())
+            return false;
+
+          character = content_type.charAt(end++);
+        }
+        if (!value.concat(character))
+          return false;
+      }
+      if (static_cast<size_t>(end) >= content_type.length())
+        return false;
+
+      separator = content_type.indexOf(';', end + 1);
+    }
+    else
+    {
+      separator = content_type.indexOf(';', value_start);
+      value = separator < 0 ? content_type.substring(value_start) : content_type.substring(value_start, separator);
+      value.trim();
+    }
+    if (name.equalsIgnoreCase(BOUNDARY_PARAMETER))
+    {
+      boundary = value;
+      return !boundary.isEmpty();
+    }
+  }
+  return false;
+}
 
 static char* readBytesWithTimeout(NetworkClient& client, size_t maxLength, size_t& dataLength, int timeout_ms)
 {
@@ -58,6 +149,9 @@ static char* readBytesWithTimeout(NetworkClient& client, size_t maxLength, size_
     {
       break;
     }
+    if (newLength > maxLength - dataLength)
+      newLength = maxLength - dataLength;
+
     if (!buf)
     {
       buf = (char*)malloc(newLength + 1);
@@ -76,17 +170,51 @@ static char* readBytesWithTimeout(NetworkClient& client, size_t maxLength, size_
       }
       buf = newBuf;
     }
-    client.readBytes(buf + dataLength, newLength);
-    dataLength += newLength;
+    const size_t received = client.readBytes(buf + dataLength, newLength);
+    dataLength += received;
     buf[dataLength] = '\0';
+    if (received != newLength)
+      break;
   }
   return buf;
 }
 
 namespace pixeler
 {
+  bool HttpServer::parseRawBody(NetworkClient& client)
+  {
+    _currentRaw.reset(new HTTPRaw());
+    _currentRaw->status = RAW_START;
+    _currentRaw->totalSize = 0;
+    _currentRaw->currentSize = 0;
+    _currentHandler->raw(*this, _currentUri, *_currentRaw);
+    _currentRaw->status = RAW_WRITE;
+
+    while (_currentRaw->totalSize < static_cast<size_t>(_clientContentLength))
+    {
+      const size_t read_len = std::min(static_cast<size_t>(_clientContentLength) - _currentRaw->totalSize, static_cast<size_t>(HTTP_RAW_BUFLEN));
+      _currentRaw->currentSize = client.readBytes(_currentRaw->buf, read_len);
+      _currentRaw->totalSize += _currentRaw->currentSize;
+      if (_currentRaw->currentSize == 0)
+      {
+        _currentRaw->status = RAW_ABORTED;
+        _currentHandler->raw(*this, _currentUri, *_currentRaw);
+        return false;
+      }
+      _currentHandler->raw(*this, _currentUri, *_currentRaw);
+    }
+    _currentRaw->status = RAW_END;
+    _currentHandler->raw(*this, _currentUri, *_currentRaw);
+    return true;
+  }
+
   bool HttpServer::_parseRequest(NetworkClient& client)
   {
+    delete[] _postArgs;
+    _postArgs = nullptr;
+    _postArgsLen = 0;
+    _hostHeader = String();
+
     // Read the first line of HTTP request
     String req = client.readStringUntil('\r');
     client.readStringUntil('\n');
@@ -131,10 +259,10 @@ namespace pixeler
     _clientContentLength = 0;  // not known yet, or invalid
 
     HTTPMethod method = HTTP_ANY;
-    size_t num_methods = sizeof(_http_method_str) / sizeof(const char*);
+    size_t num_methods = sizeof(HTTP_METHOD_STRINGS) / sizeof(HTTP_METHOD_STRINGS[0]);
     for (size_t i = 0; i < num_methods; i++)
     {
-      if (methodStr == _http_method_str[i])
+      if (methodStr == HTTP_METHOD_STRINGS[i])
       {
         method = (HTTPMethod)i;
         break;
@@ -160,7 +288,6 @@ namespace pixeler
     }
     _currentHandler = handler;
 
-    String formData;
     // below is needed only when POST type request
     if (method == HTTP_POST || method == HTTP_PUT || method == HTTP_PATCH || method == HTTP_DELETE)
     {
@@ -188,7 +315,7 @@ namespace pixeler
         headerValue.trim();
         _collectHeader(headerName.c_str(), headerValue.c_str());
 
-        if (headerName.equalsIgnoreCase(FPSTR(Content_Type)))
+        if (headerName.equalsIgnoreCase(FPSTR(CONTENT_TYPE_HEADER)))
         {
           using namespace mime;
           if (headerValue.startsWith(FPSTR(mimeTable[txt].mimeType)))
@@ -202,14 +329,16 @@ namespace pixeler
           }
           else if (headerValue.startsWith(F("multipart/")))
           {
-            boundaryStr = headerValue.substring(headerValue.indexOf('=') + 1);
-            boundaryStr.replace("\"", "");
+            if (!parseMultipartBoundary(headerValue, boundaryStr))
+              return false;
+
             isForm = true;
           }
         }
         else if (headerName.equalsIgnoreCase(F("Content-Length")))
         {
-          _clientContentLength = headerValue.toInt();
+          if (!parseContentLength(headerValue, _clientContentLength))
+            return false;
         }
         else if (headerName.equalsIgnoreCase(F("Host")))
         {
@@ -219,30 +348,11 @@ namespace pixeler
 
       if (!isForm && _currentHandler && _currentHandler->canRaw(*this, _currentUri))
       {
+        _parseArguments(searchStr);
         log_v("Parse raw");
-        _currentRaw.reset(new HTTPRaw());
-        _currentRaw->status = RAW_START;
-        _currentRaw->totalSize = 0;
-        _currentRaw->currentSize = 0;
-        log_v("Start Raw");
-        _currentHandler->raw(*this, _currentUri, *_currentRaw);
-        _currentRaw->status = RAW_WRITE;
+        if (!parseRawBody(client))
+          return false;
 
-        while (_currentRaw->totalSize < (size_t)_clientContentLength)
-        {
-          size_t read_len = std::min((size_t)_clientContentLength - _currentRaw->totalSize, (size_t)HTTP_RAW_BUFLEN);
-          _currentRaw->currentSize = client.readBytes(_currentRaw->buf, read_len);
-          _currentRaw->totalSize += _currentRaw->currentSize;
-          if (_currentRaw->currentSize == 0)
-          {
-            _currentRaw->status = RAW_ABORTED;
-            _currentHandler->raw(*this, _currentUri, *_currentRaw);
-            return false;
-          }
-          _currentHandler->raw(*this, _currentUri, *_currentRaw);
-        }
-        _currentRaw->status = RAW_END;
-        _currentHandler->raw(*this, _currentUri, *_currentRaw);
         log_v("Finish Raw");
       }
       else if (!isForm)
@@ -312,7 +422,8 @@ namespace pixeler
           break;
         }
         headerName = req.substring(0, headerDiv);
-        headerValue = req.substring(headerDiv + 2);
+        headerValue = req.substring(headerDiv + 1);
+        headerValue.trim();
         _collectHeader(headerName.c_str(), headerValue.c_str());
 
         if (headerName.equalsIgnoreCase("Host"))
@@ -488,21 +599,181 @@ namespace pixeler
     return res;
   }
 
+  int HttpServer::readFormByte(NetworkClient& client, uint32_t& remaining)
+  {
+    if (!remaining)
+      return -1;
+
+    const int value = _uploadReadByte(client);
+    if (value >= 0)
+      --remaining;
+
+    return value;
+  }
+
+  bool HttpServer::readFormLine(NetworkClient& client, uint32_t& remaining, String& line, bool allow_final)
+  {
+    line = String();
+    int value = 0;
+    while ((value = readFormByte(client, remaining)) >= 0 && value != '\r')
+      if (!line.concat(static_cast<char>(value)))
+        return false;
+
+    if (value < 0)
+      return allow_final && remaining == 0 && line.endsWith("--");
+
+    while ((value = readFormByte(client, remaining)) >= 0 && value != '\n')
+    {
+    }
+    return value == '\n';
+  }
+
+  bool HttpServer::readFormFile(NetworkClient& client, const String& boundary, uint32_t& remaining,
+                                const String& name, const String& filename, const String& type, bool& last)
+  {
+    _currentUpload.reset(new HTTPUpload());
+    _currentUpload->status = UPLOAD_FILE_START;
+    _currentUpload->name = name;
+    _currentUpload->filename = filename;
+    _currentUpload->type = type;
+    _currentUpload->totalSize = 0;
+    _currentUpload->currentSize = 0;
+    log_v("Start File: %s Type: %s", filename.c_str(), type.c_str());
+    if (_currentHandler && _currentHandler->canUpload(*this, _currentUri))
+      _currentHandler->upload(*this, _currentUri, *_currentUpload);
+
+    _currentUpload->status = UPLOAD_FILE_WRITE;
+    const String delimiter = "\r\n--" + boundary;
+    if (delimiter.length() != boundary.length() + 4)
+      return _parseFormUploadAborted();
+
+    const char* delimiter_data = delimiter.c_str();
+    const size_t delimiter_size = delimiter.length();
+    size_t matched = 0;
+    char pending[4];
+    while (true)
+    {
+      const int value = readFormByte(client, remaining);
+      if (value < 0)
+        return _parseFormUploadAborted();
+
+      const char byte = static_cast<char>(value);
+      if (byte == delimiter_data[matched])
+      {
+        if (++matched == delimiter_size)
+        {
+          const int first = readFormByte(client, remaining);
+          const int second = readFormByte(client, remaining);
+          if (first < 0 || second < 0)
+            return _parseFormUploadAborted();
+
+          if (first == '\r' && second == '\n')
+          {
+            last = false;
+            break;
+          }
+
+          pending[0] = static_cast<char>(first);
+          pending[1] = static_cast<char>(second);
+          uint8_t pending_count = 2;
+          if (first == '-' && second == '-')
+          {
+            if (!remaining)
+            {
+              last = true;
+              break;
+            }
+            const int third = readFormByte(client, remaining);
+            if (third < 0)
+              return _parseFormUploadAborted();
+
+            pending[pending_count++] = static_cast<char>(third);
+            if (third == '\r')
+            {
+              const int fourth = readFormByte(client, remaining);
+              if (fourth < 0)
+                return _parseFormUploadAborted();
+
+              pending[pending_count++] = static_cast<char>(fourth);
+              if (fourth == '\n')
+              {
+                last = true;
+                break;
+              }
+            }
+          }
+          for (size_t i = 0; i < matched; ++i)
+            _uploadWriteByte(delimiter_data[i]);
+
+          matched = 0;
+          for (uint8_t i = 0; i < pending_count; ++i)
+          {
+            const char pending_byte = pending[i];
+            if (pending_byte == delimiter_data[matched])
+            {
+              ++matched;
+            }
+            else
+            {
+              for (size_t j = 0; j < matched; ++j)
+                _uploadWriteByte(delimiter_data[j]);
+
+              if (pending_byte == delimiter_data[0])
+                matched = 1;
+              else
+              {
+                _uploadWriteByte(pending_byte);
+                matched = 0;
+              }
+            }
+          }
+        }
+      }
+      else
+      {
+        for (size_t i = 0; i < matched; ++i)
+          _uploadWriteByte(delimiter_data[i]);
+
+        if (byte == delimiter_data[0])
+          matched = 1;
+        else
+        {
+          _uploadWriteByte(byte);
+          matched = 0;
+        }
+      }
+    }
+    if (_currentHandler && _currentHandler->canUpload(*this, _currentUri))
+      _currentHandler->upload(*this, _currentUri, *_currentUpload);
+
+    _currentUpload->totalSize += _currentUpload->currentSize;
+    _currentUpload->status = UPLOAD_FILE_END;
+    if (_currentHandler && _currentHandler->canUpload(*this, _currentUri))
+      _currentHandler->upload(*this, _currentUri, *_currentUpload);
+
+    log_v("End File: %s Type: %s Size: %d", filename.c_str(), type.c_str(), (int)_currentUpload->totalSize);
+    return true;
+  }
+
   bool HttpServer::_parseForm(NetworkClient& client, const String& boundary, uint32_t len)
   {
-    (void)len;
     log_v("Parse Form: Boundary: %s Length: %u", boundary.c_str(), len);
+    const String delimiter = "--" + boundary;
+    const String final_delimiter = delimiter + "--";
+    if (delimiter.length() != boundary.length() + 2 || final_delimiter.length() != delimiter.length() + 2)
+      return false;
+
     String line;
     int retry = 0;
     do
     {
-      line = client.readStringUntil('\r');
+      if (!readFormLine(client, len, line))
+        return false;
       ++retry;
     } while (line.length() == 0 && retry < 3);
 
-    client.readStringUntil('\n');
     // start reading the form
-    if (line == ("--" + boundary))
+    if (line == delimiter)
     {
       if (_postArgs)
       {
@@ -518,8 +789,9 @@ namespace pixeler
         String argFilename;
         bool argIsFile = false;
 
-        line = client.readStringUntil('\r');
-        client.readStringUntil('\n');
+        if (!readFormLine(client, len, line))
+          return false;
+
         if (line.length() > (size_t)19 && line.substring(0, 19).equalsIgnoreCase(F("Content-Disposition")))
         {
           int nameStart = line.indexOf('=');
@@ -538,42 +810,42 @@ namespace pixeler
               argIsFile = true;
               log_v("PostArg FileName: %s", argFilename.c_str());
               // use GET to set the filename if uploading using blob
-              if (argFilename == F("blob") && hasArg(FPSTR(filename)))
+              if (argFilename == F("blob") && hasArg(FPSTR(FILENAME_PARAMETER)))
               {
-                argFilename = arg(FPSTR(filename));
+                argFilename = arg(FPSTR(FILENAME_PARAMETER));
               }
             }
             log_v("PostArg Name: %s", argName.c_str());
             using namespace mime;
             argType = FPSTR(mimeTable[txt].mimeType);
-            line = client.readStringUntil('\r');
-            client.readStringUntil('\n');
+            if (!readFormLine(client, len, line))
+              return false;
             while (line.length() > 0)
             {
-              if (line.length() > (size_t)12 && line.substring(0, 12).equalsIgnoreCase(FPSTR(Content_Type)))
+              if (line.length() > (size_t)12 && line.substring(0, 12).equalsIgnoreCase(FPSTR(CONTENT_TYPE_HEADER)))
               {
                 argType = line.substring(line.indexOf(':') + 2);
               }
               // skip over any other headers
-              line = client.readStringUntil('\r');
-              client.readStringUntil('\n');
+              if (!readFormLine(client, len, line))
+                return false;
             }
             log_v("PostArg Type: %s", argType.c_str());
             if (!argIsFile)
             {
               while (1)
               {
-                line = client.readStringUntil('\r');
-                client.readStringUntil('\n');
-                if (line.startsWith("--" + boundary))
+                if (!readFormLine(client, len, line, true))
+                  return false;
+
+                if (line == delimiter || line == final_delimiter)
                 {
                   break;
                 }
-                if (argValue.length() > (size_t)0)
-                {
-                  argValue += "\n";
-                }
-                argValue += line;
+                if (argValue.length() > 0 && !argValue.concat('\n'))
+                  return false;
+                if (!argValue.concat(line))
+                  return false;
               }
               log_v("PostArg Value: %s", argValue.c_str());
 
@@ -581,7 +853,7 @@ namespace pixeler
               arg.key = argName;
               arg.value = argValue;
 
-              if (line == ("--" + boundary + "--"))
+              if (line == final_delimiter)
               {
                 log_v("Done Parsing POST");
                 break;
@@ -594,83 +866,12 @@ namespace pixeler
             }
             else
             {
-              _currentUpload.reset(new HTTPUpload());
-              _currentUpload->status = UPLOAD_FILE_START;
-              _currentUpload->name = argName;
-              _currentUpload->filename = argFilename;
-              _currentUpload->type = argType;
-              _currentUpload->totalSize = 0;
-              _currentUpload->currentSize = 0;
-              log_v("Start File: %s Type: %s", _currentUpload->filename.c_str(), _currentUpload->type.c_str());
-              if (_currentHandler && _currentHandler->canUpload(*this, _currentUri))
-              {
-                _currentHandler->upload(*this, _currentUri, *_currentUpload);
-              }
-              _currentUpload->status = UPLOAD_FILE_WRITE;
+              bool last = false;
+              if (!readFormFile(client, boundary, len, argName, argFilename, argType, last))
+                return false;
 
-              int fastBoundaryLen = 4 /* \r\n-- */ + boundary.length() + 1 /* \0 */;
-              char fastBoundary[fastBoundaryLen];
-              snprintf(fastBoundary, fastBoundaryLen, "\r\n--%s", boundary.c_str());
-              int boundaryPtr = 0;
-              while (true)
+              if (last)
               {
-                int ret = _uploadReadByte(client);
-                if (ret < 0)
-                {
-                  // Unexpected, we should have had data available per above
-                  return _parseFormUploadAborted();
-                }
-                char in = (char)ret;
-                if (in == fastBoundary[boundaryPtr])
-                {
-                  // The input matched the current expected character, advance and possibly exit this file
-                  boundaryPtr++;
-                  if (boundaryPtr == fastBoundaryLen - 1)
-                  {
-                    // We read the whole boundary line, we're done here!
-                    break;
-                  }
-                }
-                else
-                {
-                  // The char doesn't match what we want, so dump whatever matches we had, the read in char, and reset ptr to start
-                  for (int i = 0; i < boundaryPtr; i++)
-                  {
-                    _uploadWriteByte(fastBoundary[i]);
-                  }
-                  if (in == fastBoundary[0])
-                  {
-                    // This could be the start of the real end, mark it so and don't emit/skip it
-                    boundaryPtr = 1;
-                  }
-                  else
-                  {
-                    // Not the 1st char of our pattern, so emit and ignore
-                    _uploadWriteByte(in);
-                    boundaryPtr = 0;
-                  }
-                }
-              }
-              // Found the boundary string, finish processing this file upload
-              if (_currentHandler && _currentHandler->canUpload(*this, _currentUri))
-              {
-                _currentHandler->upload(*this, _currentUri, *_currentUpload);
-              }
-              _currentUpload->totalSize += _currentUpload->currentSize;
-              _currentUpload->status = UPLOAD_FILE_END;
-              if (_currentHandler && _currentHandler->canUpload(*this, _currentUri))
-              {
-                _currentHandler->upload(*this, _currentUri, *_currentUpload);
-              }
-              log_v("End File: %s Type: %s Size: %d", _currentUpload->filename.c_str(), _currentUpload->type.c_str(), (int)_currentUpload->totalSize);
-              if (!client.connected())
-              {
-                return _parseFormUploadAborted();
-              }
-              line = client.readStringUntil('\r');
-              client.readStringUntil('\n');
-              if (line == "--")
-              {  // extra two dashes mean we reached the end of all form fields
                 log_v("Done Parsing POST");
                 break;
               }
