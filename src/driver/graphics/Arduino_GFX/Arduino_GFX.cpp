@@ -7,8 +7,6 @@
  */
 #include "Arduino_GFX.h"
 
-#include <pgmspace.h>
-
 #include "Arduino_DataBus.h"
 #include "float.h"
 #include "font/glcdfont.h"

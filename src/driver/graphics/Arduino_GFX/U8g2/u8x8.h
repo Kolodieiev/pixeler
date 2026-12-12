@@ -112,10 +112,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(__GNUC__) && defined(__AVR__)
-#include <avr/pgmspace.h>
-#endif
-
 /*==========================================*/
 /* C++ compatible */
 
