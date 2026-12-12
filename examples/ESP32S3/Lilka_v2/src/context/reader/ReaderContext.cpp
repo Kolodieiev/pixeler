@@ -45,6 +45,14 @@ void ReaderContext::showContextMenuTmpl()
   _context_menu->setHeight(44);
   _context_menu->setPos(UI_WIDTH - _context_menu->getWidth(), UI_HEIGHT - _context_menu->getHeight() - DISPLAY_CUTOUT);
 
+  if (!_book_name.isEmpty() && !_dirname.isEmpty() &&
+      _fs.fileExistSilently(getBookPath(_dirname.c_str(), _book_name.c_str()).c_str()))
+  {
+    MenuItem* item = WidgetCreator::getMenuItem(ID_CONT_ITEM);
+    item->setLabel(WidgetCreator::getItemLabel(STR_CONTINUE, font_9x15));
+    _context_menu->addItem(item);
+  }
+
   const uint16_t selected = _books_list_menu->getCurrItemID();
   if (selected && selected <= _books.size() && !_books[selected - 1].isDir())
   {
@@ -55,6 +63,8 @@ void ReaderContext::showContextMenuTmpl()
     del_item->setLabel(upd_lbl);
   }
 
+  _context_menu->setHeight(_context_menu->getItemHeight() * _context_menu->getSize() + 4);
+  _context_menu->setPos(UI_WIDTH - _context_menu->getWidth(), UI_HEIGHT - _context_menu->getHeight() - DISPLAY_CUTOUT);
   _mode = MODE_CONTEXT_MENU;
   layout->enable();
 }
@@ -68,73 +78,12 @@ void ReaderContext::hideContextMenu()
 
 void ReaderContext::showBookDirsTmpl()
 {
-  _mode = MODE_BOOK_DIR_SEL;
-
-  IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
-  setLayout(layout);
-
-  _book_dirs_menu = new FixedMenu(ID_F_MENU);
-  layout->addWidget(_book_dirs_menu);
-  _book_dirs_menu->setBackColor(COLOR_MENU_ITEM);
-  _book_dirs_menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH);
-  _book_dirs_menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
-  _book_dirs_menu->setItemHeight((_book_dirs_menu->getHeight()) / BOOK_DIR_ITEMS_NUM);
-  _book_dirs_menu->setPos(0, DISPLAY_CUTOUT);
-
-  _scrollbar = new ScrollBar(ID_SCROLL);
-  _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
-  layout->addWidget(_scrollbar);
-  _scrollbar->setWidth(SCROLLBAR_WIDTH);
-  _scrollbar->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
-  _scrollbar->setPos(UI_WIDTH - SCROLLBAR_WIDTH, DISPLAY_CUTOUT);
-
-  if (!_book_name.isEmpty() && !_dirname.isEmpty() &&
-      _fs.fileExistSilently(getBookPath(_dirname.c_str(), _book_name.c_str()).c_str()))
-  {
-    MenuItem* cont_item = WidgetCreator::getMenuItem(ID_CONT_ITEM);
-    _book_dirs_menu->addItem(cont_item);
-
-    Label* cont_lbl = WidgetCreator::getItemLabel(STR_CONTINUE, font_10x20);
-    cont_item->setLabel(cont_lbl);
-  }
+  showBooksListTmpl();
 }
 
 void ReaderContext::fillBookDirs()
 {
-  std::vector<MenuItem*> items;
-  makeBookDirsItems(items);
-
-  uint16_t size = items.size();
-
-  for (size_t i = 0; i < size; ++i)
-    _book_dirs_menu->addItem(items[i]);
-
-  _scrollbar->setValue(0);
-  _scrollbar->setMax(_book_dirs_menu->getSize());
-}
-
-void ReaderContext::makeBookDirsItems(std::vector<MenuItem*>& items)
-{
-  items.clear();
-
-  uint16_t books_num = _dirs.size();
-  items.reserve(books_num);
-
-  for (uint16_t i = 0, counter = ID_CONT_ITEM; i < books_num; ++i)
-  {
-    ++counter;
-    MenuItem* item = WidgetCreator::getMenuItem(counter);
-    items.push_back(item);
-
-    Label* lbl = new Label(1);
-    lbl->setTextColor(THEME_TEXT);
-    item->setLabel(lbl);
-    lbl->setAutoscrollInFocus(true);
-    lbl->setFont(font_9x15);
-    if (_dirs[i].isDir())
-      item->setImage(WidgetCreator::getFolderIcon());
-    lbl->setText(_dirs[i].getName());
-  }
+  fillBooks();
 }
 
 void ReaderContext::showBooksListTmpl()
@@ -377,8 +326,7 @@ void ReaderContext::back()
   {
     if (_explorer.getPath() == ROOT_PATH)
     {
-      showBookDirsTmpl();
-      fillBookDirs();
+      openContext(new MenuContext());
     }
     else if (_explorer.openParent() != FileExplorer::OK)
     {
@@ -718,6 +666,18 @@ void ReaderContext::ok()
       {
         showToast(STR_FAIL);
       }
+    }
+    else if (id == ID_CONT_ITEM)
+    {
+      if (!_fs.fileExistSilently(getBookPath(_dirname.c_str(), _book_name.c_str()).c_str()) ||
+          _explorer.open(_dirname) != FileExplorer::OK)
+      {
+        showToast("Книгу не знайдено");
+        return;
+      }
+      showBooksListTmpl();
+      fillBooks();
+      openBook(true);
     }
   }
   else if (_mode == MODE_BOOK_READ)

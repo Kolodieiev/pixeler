@@ -67,7 +67,6 @@ private:
   //
   void showBookDirsTmpl();
   void fillBookDirs();
-  void makeBookDirsItems(std::vector<MenuItem*>& items);
   //
   void showBooksListTmpl();
   void fillBooks(uint16_t pos = 0);

@@ -67,7 +67,8 @@ private:
     ID_NEOPIXEL_ENABLED,
     ID_NEOPIXEL_LENGTH,
     ID_NEOPIXEL_BAND_FIRST,
-    ID_NEOPIXEL_BAND_LAST = ID_NEOPIXEL_BAND_FIRST + 5
+    ID_NEOPIXEL_BAND_LAST = ID_NEOPIXEL_BAND_FIRST + 5,
+    ID_NEOPIXEL_BRIGHTNESS
   };
 
   enum MenuItemID : uint8_t
@@ -133,7 +134,6 @@ private:
   //
   void showPlaylistsTmpl();
   void fillPlaylists();
-  void makeMenuPlaylistsItems(std::vector<MenuItem*>& items);
   //
   void showTracksTmpl();
   void fillTracks(uint16_t track_pos);
@@ -227,7 +227,7 @@ private:
   FixedMenu* _settings_menu;
   SpinItem* _eq_items[3]{};
   SpinItem* _visualizer_items[6]{};
-  SpinItem* _neo_items[7]{};
+  SpinItem* _neo_items[8]{};
   ToggleItem* _visualizer_toggle{nullptr};
   ToggleItem* _neo_toggle{nullptr};
   //
@@ -248,6 +248,7 @@ private:
   int8_t _eq_gains[3]{};
   uint16_t _neo_length{16};
   int8_t _neo_bands[6]{-1, -1, -1, -1, -1, -1};
+  uint8_t _neo_brightness{255};
   uint8_t _visualizer_sensitivity{3};
   uint8_t _visualizer_release{180};
   uint8_t _visualizer_sharpness{190};

@@ -63,7 +63,8 @@ private:
     ID_VISUALIZER_SHARPNESS,
     ID_VISUALIZER_HIGH,
     ID_VISUALIZER_LOW,
-    ID_VISUALIZER_MID
+    ID_VISUALIZER_MID,
+    ID_VISUALIZER_LED_BRIGHTNESS
   };
 
   enum MenuItemID : uint8_t
@@ -123,7 +124,6 @@ private:
   //
   void showPlaylistsTmpl();
   void fillPlaylists();
-  void makeMenuPlaylistsItems(std::vector<MenuItem*>& items);
   //
   void showTracksTmpl();
   void fillTracks(uint16_t track_pos);
@@ -217,7 +217,7 @@ private:
   FixedMenu* _playlists_list;
   FixedMenu* _settings_menu;
   SpinItem* _eq_items[3]{};
-  SpinItem* _visualizer_items[6]{};
+  SpinItem* _visualizer_items[7]{};
   ToggleItem* _visualizer_screen_toggle{nullptr};
   ToggleItem* _visualizer_led_toggle{nullptr};
   //
@@ -243,6 +243,7 @@ private:
   uint8_t _visualizer_high{3};
   uint8_t _visualizer_low{1};
   uint8_t _visualizer_mid{1};
+  uint8_t _visualizer_led_brightness{255};
 
   bool _visualizer_screen_enabled{true};
   bool _seek_long{false};
