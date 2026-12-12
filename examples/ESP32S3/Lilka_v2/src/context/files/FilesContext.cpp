@@ -10,8 +10,8 @@
 #include "./res/ico_audio.h"
 #include "./res/ico_img.h"
 #include "./res/ico_txt.h"
-#include "context/menu/MenuContext.h"
 #include "context/editor/EditorContext.h"
+#include "context/menu/MenuContext.h"
 #include "context/mp3/Mp3Context.h"
 #include "context/reader/ReaderContext.h"
 #include "widget/menu/item/MenuItem.h"
@@ -172,6 +172,7 @@ void FilesContext::showServerTmpl()
   _msg_lbl = WidgetCreator::getStatusMsgLable(ID_MSG_LBL, header_str.c_str());
   layout->addWidget(_msg_lbl);
   _msg_lbl->setHeight(_msg_lbl->getCharHgt() + 4);
+  _msg_lbl->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   _msg_lbl->setPos(DISPLAY_CUTOUT, DISPLAY_PADDING);
 
   if (_qr_img_buff)
