@@ -70,18 +70,12 @@ namespace pixeler
       String temp_str;
 
       if (hour < 10)
-      {
-        temp_str = "0";
-        temp_str += hour;
-      }
-      else
-      {
-        temp_str = hour;
-      }
-      temp_str += ":";
+        temp_str += '0';
+      temp_str += hour;
+      temp_str += ':';
 
       if (minute < 10)
-        temp_str += "0";
+        temp_str += '0';
       temp_str += minute;
 
       return temp_str;
@@ -97,20 +91,14 @@ namespace pixeler
       String temp_str;
 
       if (day_of_month < 10)
-      {
-        temp_str = "0";
-        temp_str += day_of_month;
-      }
-      else
-      {
-        temp_str = day_of_month;
-      }
-      temp_str += ".";
+        temp_str += '0';
+      temp_str += day_of_month;
+      temp_str += '.';
 
       if (month < 10)
-        temp_str += "0";
+        temp_str += '0';
       temp_str += month;
-      temp_str += ".";
+      temp_str += '.';
 
       temp_str += year;
 

@@ -3,8 +3,8 @@
 #include "DS3231Util.h"
 #include "bus/I2C_BusGuard.h"
 
-static constexpr uint8_t CNTRL_BIT_EOSC = 7;
-static constexpr uint8_t STS_BIT_OSF = 7;
+static constexpr uint8_t CTRL_EOSC = 0x80u;
+static constexpr uint8_t STATUS_OSF = 0x80u;
 static constexpr uint8_t REG_TEMPERATURE = 0x11;
 static constexpr uint8_t ALARM_FLAGS = 0x03;
 
@@ -21,7 +21,7 @@ namespace pixeler
     if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg)))
       return false;
 
-    valid = (status_reg & _BV(STS_BIT_OSF)) == 0u;
+    valid = (status_reg & STATUS_OSF) == 0u;
     return true;
   }
 
@@ -31,7 +31,7 @@ namespace pixeler
     if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg)))
       return false;
 
-    enabled = (ctrl_reg & _BV(CNTRL_BIT_EOSC)) == 0u;
+    enabled = (ctrl_reg & CTRL_EOSC) == 0u;
     return true;
   }
 
@@ -56,9 +56,10 @@ namespace pixeler
       return false;
 
     if (enabled)
-      ctrl_reg &= ~_BV(CNTRL_BIT_EOSC);
+      ctrl_reg &= ~CTRL_EOSC;
     else
-      ctrl_reg |= _BV(CNTRL_BIT_EOSC);
+      ctrl_reg |= CTRL_EOSC;
+
     return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg));
   }
 
@@ -75,13 +76,13 @@ namespace pixeler
     if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg)))
       return false;
 
-    status_reg = (status_reg & ~_BV(STS_BIT_OSF)) | ALARM_FLAGS;
+    status_reg = (status_reg & ~STATUS_OSF) | ALARM_FLAGS;
     return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg));
   }
 
   bool DS3231::isConnected() const
   {
-    return _i2c.hasConnect(DS3231_ADDR);
+    return IRtc::isConnected();
   }
 
   bool DS3231::getDateTime(RtcDateTime& date_time) const

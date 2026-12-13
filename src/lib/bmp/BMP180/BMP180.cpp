@@ -10,6 +10,10 @@ static constexpr uint8_t BMP180_CHIP_ID = 0x55;
 static constexpr uint8_t BMP180_CALIBRATION_REGISTER = 0xAA;
 static constexpr uint8_t BMP180_CONTROL_REGISTER = 0xF4;
 static constexpr uint8_t BMP180_DATA_REGISTER = 0xF6;
+static constexpr uint8_t BMP180_STATUS_BUSY = 0x20u;
+static constexpr uint8_t BMP180_TEMPERATURE_COMMAND = 0x2Eu;
+static constexpr uint8_t BMP180_PRESSURE_COMMAND = 0x34u;
+static constexpr uint8_t BMP180_TEMPERATURE_DELAY_MS = 5u;
 static constexpr uint8_t BMP180_PRESSURE_DELAYS[] = {5, 8, 14, 26};
 
 namespace pixeler
@@ -35,6 +39,7 @@ namespace pixeler
       if (words[i] == 0u || words[i] == 0xFFFFu)
         return false;
     }
+
     _ac1 = static_cast<int16_t>(words[0]);
     _ac2 = static_cast<int16_t>(words[1]);
     _ac3 = static_cast<int16_t>(words[2]);
@@ -63,30 +68,27 @@ namespace pixeler
     if (!_is_inited)
       return false;
 
-    uint8_t command;
-    if (!_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &command) || (command & 0x20u))
+    if (!isReady())
       return false;
 
-    command = 0x2Eu;
+    uint8_t command = BMP180_TEMPERATURE_COMMAND;
     if (!_i2c.writeRegister8(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &command, sizeof(command)))
       return false;
 
-    delay(5);
+    delay(BMP180_TEMPERATURE_DELAY_MS);
 
     uint8_t data[3];
-    if (!_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &command) || (command & 0x20u) ||
-        !_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_DATA_REGISTER, data, 2u))
+    if (!isReady() || !_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_DATA_REGISTER, data, 2u))
       return false;
 
     const int32_t raw_temperature = (static_cast<uint32_t>(data[0]) << 8) | data[1];
 
-    command = static_cast<uint8_t>(0x34u | (static_cast<uint8_t>(_oversampling) << 6));
+    command = static_cast<uint8_t>(BMP180_PRESSURE_COMMAND | (static_cast<uint8_t>(_oversampling) << 6));
     if (!_i2c.writeRegister8(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &command, sizeof(command)))
       return false;
 
     delay(BMP180_PRESSURE_DELAYS[_oversampling]);
-    if (!_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &command) || (command & 0x20u) ||
-        !_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_DATA_REGISTER, data, sizeof(data)))
+    if (!isReady() || !_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_DATA_REGISTER, data, sizeof(data)))
       return false;
 
     const uint32_t raw_pressure = ((static_cast<uint32_t>(data[0]) << 16) |
@@ -128,5 +130,12 @@ namespace pixeler
     sample.temperature_c = static_cast<float>((b5 + 8) >> 4) * 0.1f;
     sample.pressure_pa = static_cast<float>(pressure);
     return true;
+  }
+
+  bool BMP180::isReady() const
+  {
+    uint8_t control;
+    return _i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &control) &&
+        (control & BMP180_STATUS_BUSY) == 0u;
   }
 }  // namespace pixeler

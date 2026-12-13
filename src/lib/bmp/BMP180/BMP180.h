@@ -38,6 +38,13 @@ namespace pixeler
     bool read(BmpSample& sample) const override;
 
   private:
+    /**
+     * @brief Перевіряє, чи завершено поточне вимірювання.
+     *
+     * @return true Якщо датчик готовий. false - якщо він зайнятий або читання стану не вдалося.
+     */
+    bool isReady() const;
+
     int16_t _ac1{0};
     int16_t _ac2{0};
     int16_t _ac3{0};

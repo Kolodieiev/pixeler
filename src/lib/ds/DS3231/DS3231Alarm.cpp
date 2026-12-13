@@ -12,6 +12,10 @@ static constexpr uint8_t STATUS_A1F = 0x01;
 static constexpr uint8_t STATUS_A2F = 0x02;
 static constexpr uint8_t STATUS_OSF = 0x80;
 static constexpr uint8_t ALARM_MATCH_ANY_DAY = 0x80;
+static constexpr uint8_t ALARM_VALUE_MASK = 0x7Fu;
+static constexpr uint8_t HOUR_12_MODE = 0x40u;
+static constexpr uint8_t HOUR_12_DIGITS = 0x1Fu;
+static constexpr uint8_t HOUR_24_DIGITS = 0x3Fu;
 
 namespace pixeler
 {
@@ -60,6 +64,7 @@ namespace pixeler
       data |= CTRL_BBSQW;
     else
       data &= ~CTRL_BBSQW;
+
     return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &data, sizeof(data));
   }
 
@@ -83,15 +88,15 @@ namespace pixeler
     if (!_i2c.readRegister8(DS3231_ADDR, REG_ALARMTWO, buffer, REG_ALARMTWO_SIZE))
       return false;
 
-    const uint8_t minute_bcd = buffer[0] & 0x7Fu;
-    const uint8_t hour_bcd = buffer[1] & 0x7Fu;
-    const uint8_t hour_digits = hour_bcd & ((hour_bcd & 0x40u) ? 0x1Fu : 0x3Fu);
+    const uint8_t minute_bcd = buffer[0] & ALARM_VALUE_MASK;
+    const uint8_t hour_bcd = buffer[1] & ALARM_VALUE_MASK;
+    const uint8_t hour_digits = hour_bcd & ((hour_bcd & HOUR_12_MODE) ? HOUR_12_DIGITS : HOUR_24_DIGITS);
     if ((minute_bcd & 0x0Fu) > 9u || (minute_bcd >> 4) > 5u ||
         (hour_digits & 0x0Fu) > 9u || (hour_digits >> 4) > 2u)
       return false;
 
     const uint8_t decoded_hour = bcdToUint8(hour_digits);
-    if ((hour_bcd & 0x40u) && (decoded_hour < 1u || decoded_hour > 12u))
+    if ((hour_bcd & HOUR_12_MODE) && (decoded_hour < 1u || decoded_hour > 12u))
       return false;
 
     const uint8_t minute = bcdToUint8(minute_bcd);

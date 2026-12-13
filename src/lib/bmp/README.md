@@ -1,5 +1,7 @@
 # Датчики BMP180 і BMP280
 
+Докладна документація: [BMP180](BMP180/README.md), [BMP280](BMP280/README.md), [IBmp і BmpSample](IBmp.md).
+
 Бібліотека зчитує температуру й атмосферний тиск датчиків BMP180 та BMP280 через `pixeler::_i2c`. Обидва класи реалізують `pixeler::IBmp` і повертають результат у `pixeler::BmpSample`:
 
 - `temperature_c` — температура в °C;

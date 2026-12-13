@@ -8,6 +8,12 @@ static constexpr uint8_t DS1307_HALT = 0x80;
 static constexpr uint8_t DS1307_CONTROL_REG = 0x07;
 static constexpr uint8_t DS1307_RAM_REG = 0x08;
 static constexpr uint8_t DS1307_RAM_SIZE = 56;
+static constexpr uint8_t DS1307_OUTPUT_LOW = 0x00u;
+static constexpr uint8_t DS1307_OUTPUT_HIGH = 0x80u;
+static constexpr uint8_t DS1307_OUTPUT_1_HZ = 0x10u;
+static constexpr uint8_t DS1307_OUTPUT_4096_HZ = 0x11u;
+static constexpr uint8_t DS1307_OUTPUT_8192_HZ = 0x12u;
+static constexpr uint8_t DS1307_OUTPUT_32768_HZ = 0x13u;
 
 namespace pixeler
 {
@@ -59,22 +65,22 @@ namespace pixeler
     switch (output)
     {
       case OUTPUT_LOW:
-        control = 0x00u;
+        control = DS1307_OUTPUT_LOW;
         break;
       case OUTPUT_HIGH:
-        control = 0x80u;
+        control = DS1307_OUTPUT_HIGH;
         break;
       case OUTPUT_1_HZ:
-        control = 0x10u;
+        control = DS1307_OUTPUT_1_HZ;
         break;
       case OUTPUT_4096_HZ:
-        control = 0x11u;
+        control = DS1307_OUTPUT_4096_HZ;
         break;
       case OUTPUT_8192_HZ:
-        control = 0x12u;
+        control = DS1307_OUTPUT_8192_HZ;
         break;
       case OUTPUT_32768_HZ:
-        control = 0x13u;
+        control = DS1307_OUTPUT_32768_HZ;
         break;
       default:
         return false;
