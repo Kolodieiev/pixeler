@@ -2,17 +2,16 @@
 
 namespace chess
 {
-  ICastlable::ICastlable()
-  {
-  }
-
-  ICastlable::~ICastlable()
-  {
-  }
+  ICastlable::~ICastlable() = default;
 
   void ICastlable::markMoved()
   {
     _is_moved = true;
+  }
+
+  void ICastlable::setMoved(bool moved)
+  {
+    _is_moved = moved;
   }
 
   bool ICastlable::isMoved() const

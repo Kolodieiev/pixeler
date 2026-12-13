@@ -4,74 +4,56 @@
 
 namespace chess
 {
+  static constexpr int32_t BOARD_SIDE{8};
+  static constexpr uint16_t WHITE_START_ROW{6};
+  static constexpr uint16_t BLACK_START_ROW{1};
+  static constexpr uint16_t WHITE_PASSANT_ROW{3};
+  static constexpr uint16_t BLACK_PASSANT_ROW{4};
+  static constexpr int32_t CAPTURE_OFFSETS[]{-1, 1};
+
   std::vector<Position> PawnMove::calcMoves(uint8_t x_pos, uint8_t y_pos, const Board& board) const
   {
     std::vector<Position> moves;
-
-    // Конвертуємо глобальні координати фігури в шахову сітку
     const Position pos = board.convertToGridPos(x_pos, y_pos);
-    x_pos = pos.x;
-    y_pos = pos.y;
-
-    // Визначаємо поточну фігуру, щоб отримати колір
-    const IPiece* current_piece = board.getPieceAt(x_pos, y_pos);
-    if (!current_piece)
+    const IPiece* piece = board.getPieceAt(pos.x, pos.y);
+    if (!piece)
       return moves;
 
-    const bool is_white = current_piece->isWhite();
+    const bool is_white = piece->isWhite();
+    const int32_t direction = is_white ? -1 : 1;
+    const int32_t next_row = pos.y + direction;
+    if (next_row < 0 || next_row >= BOARD_SIDE)
+      return moves;
 
-    // Напрямок руху: білі зазвичай йдуть вгору (зменшення індексу row), чорні — вниз
-    const int direction = is_white ? -1 : 1;
-    const int start_row = is_white ? 6 : 1;
-
-    // 1. Хід вперед на одну клітинку
-    const int next_y = y_pos + direction;
-    if (next_y >= 0 && next_y < 8)
+    const uint16_t row = static_cast<uint16_t>(next_row);
+    if (!board.getPieceAt(pos.x, row))
     {
-      if (board.getPieceAt(x_pos, next_y) == nullptr)
-      {
-        moves.push_back({static_cast<uint16_t>(x_pos), static_cast<uint16_t>(next_y)});
-
-        // 2. Хід вперед на дві клітинки (тільки якщо перша була порожня)
-        int double_next_y = y_pos + (2 * direction);
-        if (y_pos == start_row && board.getPieceAt(x_pos, double_next_y) == nullptr)
-          moves.push_back({static_cast<uint16_t>(x_pos), static_cast<uint16_t>(double_next_y)});
-      }
+      moves.push_back({pos.x, row});
+      const uint16_t start_row = is_white ? WHITE_START_ROW : BLACK_START_ROW;
+      if (pos.y == start_row && !board.getPieceAt(pos.x, next_row + direction))
+        moves.push_back({pos.x, static_cast<uint16_t>(next_row + direction)});
     }
 
-    // 3. Взяття ворожих фігур по діагоналі
-    const int diag_offsets[] = {-1, 1};  // вліво і вправо
-    for (int dx : diag_offsets)
+    for (const int32_t dx : CAPTURE_OFFSETS)
     {
-      const int target_x = x_pos + dx;
-      const int target_y = y_pos + direction;
+      const int32_t x = pos.x + dx;
+      if (x < 0 || x >= BOARD_SIDE)
+        continue;
 
-      if (target_x >= 0 && target_x < 8 && target_y >= 0 && target_y < 8)
-      {
-        const IPiece* target_piece = board.getPieceAt(target_x, target_y);
-        if (target_piece != nullptr && target_piece->isWhite() != is_white)
-          moves.push_back({static_cast<uint16_t>(target_x), static_cast<uint16_t>(target_y)});
-      }
+      const IPiece* target = board.getPieceAt(x, row);
+      if (target && target->isWhite() != is_white)
+        moves.push_back({static_cast<uint16_t>(x), row});
     }
 
-    // 4. Взяття на проході (En Passant)
-    // Перевіряємо тільки якщо пішак на потрібній горизонталі (3 для білих, 4 для чорних у 0-7 індексах)
-    const int en_passant_row = is_white ? 3 : 4;
-    if (y_pos == en_passant_row)
-    {
-      const Board::LastMove& last = board.getLastMove();
+    const uint16_t passant_row = is_white ? WHITE_PASSANT_ROW : BLACK_PASSANT_ROW;
+    if (pos.y != passant_row)
+      return moves;
 
-      // Якщо останній хід був зроблений ворожим пішаком на 2 клітинки
-      if (last.piece_type == TYPE_PAWN && abs(last.from_y - last.to_y) == 2)
-      {
-        // І цей пішак стоїть ліворуч або праворуч від нашого
-        if (last.to_y == y_pos && abs(last.to_x - x_pos) == 1)
-        {
-          // Додаємо хід по діагоналі "за спину" ворогу
-          moves.push_back({static_cast<uint16_t>(last.to_x), static_cast<uint16_t>(y_pos + direction)});
-        }
-      }
-    }
+    const Board::LastMove& last = board.getLastMove();
+    const uint16_t enemy_start = is_white ? BLACK_START_ROW : WHITE_START_ROW;
+    if (last.piece_type == TYPE_PAWN && last.from_y == enemy_start && last.to_y == pos.y &&
+        last.from_x == last.to_x && abs(last.to_x - pos.x) == 1)
+      moves.push_back({last.to_x, row});
 
     return moves;
   }

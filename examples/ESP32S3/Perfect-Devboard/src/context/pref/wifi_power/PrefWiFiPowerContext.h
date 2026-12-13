@@ -9,14 +9,14 @@ class PrefWiFiPowerContext : public IContext
 {
 public:
   PrefWiFiPowerContext();
-  virtual ~PrefWiFiPowerContext() {}
+  virtual ~PrefWiFiPowerContext() override {}
 
 protected:
   virtual bool loop() override;
   virtual void update() override;
 
 private:
-  enum Widget_ID : uint8_t
+  enum WidgetId : uint8_t
   {
     ID_HEADER = 1,
     ID_MENU,
@@ -36,10 +36,12 @@ private:
     ITEM_ID_MAX
   };
 
-  Mode _mode = MODE_NORMAL;
+  FixedMenu* _menu{nullptr};
+  Mode _mode{MODE_NORMAL};
 
-  FixedMenu* _menu;
-
+  /** @brief Показує повідомлення про відсутню карту пам'яті. */
   void showSDErrTmpl();
+
+  /** @brief Показує рівні потужності Wi-Fi. */
   void showMainTmpl();
 };

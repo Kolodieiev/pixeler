@@ -4,11 +4,8 @@
 
 namespace chess
 {
-  CameraObj::CameraObj(uint32_t id, IGameScene2D& game_scene, SfxPlayer& audio) : IGameObject2D(id, TYPE_PLAYER, game_scene, audio)
-  {
-  }
-
-  CameraObj::~CameraObj()
+  CameraObj::CameraObj(uint32_t id, IGameScene2D& game_scene, SfxPlayer& audio)
+      : IGameObject2D(id, TYPE_PLAYER, game_scene, audio)
   {
   }
 
@@ -16,11 +13,11 @@ namespace chess
   {
   }
 
-  void CameraObj::serialize(DataStream& ds) const
+  void CameraObj::serialize(DataStream&) const
   {
   }
 
-  void CameraObj::deserialize(DataStream& ds)
+  void CameraObj::deserialize(DataStream&)
   {
   }
 

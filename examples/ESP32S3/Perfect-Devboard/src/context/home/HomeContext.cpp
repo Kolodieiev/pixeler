@@ -8,11 +8,14 @@
 #include "util/string_util.h"
 #include "util/volt_util.h"
 
-#define UPD_DISPLAY_INTERVAL_MS 5000UL
-
-#define PIN_VOLT 4
-#define R_DIV_K 0.7268f
-#define SAMPLES_NUM 128
+static constexpr unsigned long UPD_DISPLAY_INTERVAL_MS{5000UL};
+static constexpr uint8_t PIN_VOLT{4};
+static constexpr float R_DIV_K{0.7268f};
+static constexpr uint8_t SAMPLES_NUM{128};
+static constexpr char WALLPAPER_JPG_EXTENSION[]{".jpg"};
+static constexpr char WALLPAPER_JPEG_EXTENSION[]{".jpeg"};
+static constexpr char WALLPAPER_JPG_UPPER_EXTENSION[]{".JPG"};
+static constexpr char WALLPAPER_JPEG_UPPER_EXTENSION[]{".JPEG"};
 
 HomeContext::HomeContext()
 {
@@ -21,11 +24,14 @@ HomeContext::HomeContext()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
-  String walpp_path = SettingsManager::get(STR_WALLPP_FILENAME);
+  const String walpp_path = SettingsManager::get(STR_WALLPP_FILENAME);
 
   if (!walpp_path.isEmpty())
   {
-    if (endsWith(walpp_path.c_str(), ".jpg") || endsWith(walpp_path.c_str(), ".jpeg"))
+    if (endsWith(walpp_path.c_str(), WALLPAPER_JPG_EXTENSION) ||
+        endsWith(walpp_path.c_str(), WALLPAPER_JPEG_EXTENSION) ||
+        endsWith(walpp_path.c_str(), WALLPAPER_JPG_UPPER_EXTENSION) ||
+        endsWith(walpp_path.c_str(), WALLPAPER_JPEG_UPPER_EXTENSION))
     {
       JpegLoader loader;
       _wall_res = loader.load(walpp_path.c_str());
@@ -95,8 +101,8 @@ void HomeContext::update()
 
 void HomeContext::updateBattVoltage()
 {
-  float bat_voltage = readPinVoltage(PIN_VOLT, SAMPLES_NUM, R_DIV_K);
-  String volt_str = String(bat_voltage);
+  const float bat_voltage = readPinVoltage(PIN_VOLT, SAMPLES_NUM, R_DIV_K);
+  const String volt_str = String(bat_voltage);
   _batt_volt_lbl->setText(volt_str);
 
   getLayout()->drawForced();

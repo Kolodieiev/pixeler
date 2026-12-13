@@ -7,6 +7,21 @@
 
 namespace chess
 {
+  static constexpr uint16_t BOARD_SIDE{8};
+  static constexpr uint16_t LAST_INDEX{BOARD_SIDE - 1};
+  static constexpr uint16_t INVALID_COORDINATE{999};
+  static constexpr uint16_t SHORT_ROOK_COLUMN{2};
+  static constexpr uint16_t LONG_ROOK_COLUMN{4};
+  static constexpr int16_t HALF_TURN{180};
+  static constexpr int32_t CHESS_MATE_SCORE{100000};
+  static constexpr int32_t PAWN_VALUE{100};
+  static constexpr int32_t KNIGHT_VALUE{320};
+  static constexpr int32_t BISHOP_VALUE{330};
+  static constexpr int32_t ROOK_VALUE{500};
+  static constexpr int32_t QUEEN_VALUE{900};
+  static constexpr TypeID BACK_RANK[BOARD_SIDE]{
+      TYPE_ROOK, TYPE_KNIGHT, TYPE_BISHOP, TYPE_KING, TYPE_QUEEN, TYPE_BISHOP, TYPE_KNIGHT, TYPE_ROOK};
+
   Board::Board(uint16_t x_glob_offset,
                uint16_t y_glob_offset,
                uint16_t x_loc_offset,
@@ -21,13 +36,10 @@ namespace chess
         _Y_LOC_OFFSET{y_loc_offset},
         _SQUARE_SIZE{square_size},
         _PIECE_SIZE{piece_size},
-        IS_SINGLEPLAYER{is_singleplayer},
-        IS_WHITE{is_white}
+        _IS_SINGLEPLAYER{is_singleplayer},
+        _IS_WHITE{is_white}
   {
-  }
-
-  Board::~Board()
-  {
+    _pieces.reserve(4 * BOARD_SIDE);
   }
 
   void Board::addPiece(IPiece* piece)
@@ -40,290 +52,204 @@ namespace chess
     _is_white_turn = true;
     _is_checkmate = false;
     _is_stalemate = false;
+    _last_move = {};
 
-    for (int r = 0; r < 8; ++r)
-    {
-      for (int c = 0; c < 8; ++c)
-      {
-        _board[r][c] = nullptr;
-      }
-    }
+    for (auto& row : _board)
+      for (auto& square : row)
+        square = nullptr;
 
-    // Вектор для відстеження використаних об'єктів з вектора _pieces
     std::vector<bool> used(_pieces.size(), false);
-
-    const TypeID backline[] = {
-        TYPE_ROOK, TYPE_KNIGHT, TYPE_BISHOP, TYPE_KING, TYPE_QUEEN, TYPE_BISHOP, TYPE_KNIGHT, TYPE_ROOK};
-
-    for (uint32_t col = 0; col < 8; ++col)
+    const auto place = [&](TypeID type, bool white, uint16_t row, uint16_t col)
     {
-      // Чорні
-      IPiece* black_major = findFreePiece(backline[col], false, used);
-      if (black_major)
-      {
-        _board[0][col] = black_major;
-        updateObjPhysPos(black_major, 0, col);
-      }
-      // Пішаки
-      IPiece* black_pawn = findFreePiece(TYPE_PAWN, false, used);
-      if (black_pawn)
-      {
-        _board[1][col] = black_pawn;
-        updateObjPhysPos(black_pawn, 1, col);
-      }
+      IPiece* piece = findFreePiece(type, white, used);
+      if (!piece)
+        return;
 
-      // Білі
-      IPiece* white_major = findFreePiece(backline[col], true, used);
-      if (white_major)
-      {
-        _board[7][col] = white_major;
-        updateObjPhysPos(white_major, 7, col);
-      }
-      // Пішаки
-      IPiece* white_pawn = findFreePiece(TYPE_PAWN, true, used);
-      if (white_pawn)
-      {
-        _board[6][col] = white_pawn;
-        updateObjPhysPos(white_pawn, 6, col);
-      }
+      _board[row][col] = piece;
+      positionPiece(piece, row, col);
+    };
+
+    for (uint16_t col = 0; col < BOARD_SIDE; ++col)
+    {
+      place(BACK_RANK[col], false, 0, col);
+      place(TYPE_PAWN, false, 1, col);
+      place(BACK_RANK[col], true, LAST_INDEX, col);
+      place(TYPE_PAWN, true, LAST_INDEX - 1, col);
     }
 
-    if (!IS_SINGLEPLAYER && !IS_WHITE)
-    {
-      for (const auto& p : _pieces)
-        p->setSpriteAngle(180);
-    }
+    if (!_IS_SINGLEPLAYER && !_IS_WHITE)
+      for (IPiece* piece : _pieces)
+        piece->setSpriteAngle(HALF_TURN);
   }
 
   std::vector<Position> Board::getPossibleMoves(uint16_t x, uint16_t y) const
   {
-    Position pos = convertToGridPos(x, y);
+    const Position pos = convertToGridPos(x, y);
     IPiece* piece = _board[pos.y][pos.x];
 
     if (piece == nullptr || piece->isWhite() != _is_white_turn)
       return {};
 
-    std::vector<Position> logical_moves = piece->getPossibleMoves(*this);
-    std::vector<Position> legal_moves;
+    std::vector<Position> moves = piece->getPossibleMoves(*this);
+    if (moves.empty())
+      return moves;
 
-    Position king_pos = getKingPos(_is_white_turn);
-    bool is_king = (piece->getTypeID() == TYPE_KING);
+    const bool is_king = piece->getTypeID() == TYPE_KING;
+    const Position king_pos = is_king ? pos : getKingPos(_is_white_turn);
+    const bool is_pawn = piece->getTypeID() == TYPE_PAWN && !static_cast<const PawnObj*>(piece)->isQueen();
 
-    for (const auto& move : logical_moves)
+    size_t legal_count = 0;
+    for (const Position move : moves)
     {
       IPiece* original_to = _board[move.y][move.x];
+      if (original_to && original_to->getTypeID() == TYPE_KING)
+        continue;
 
-      auto rollback = [&]()
+      const bool is_castling = is_king && abs(move.x - pos.x) == 2;
+      if (is_castling)
       {
-        _board[pos.y][pos.x] = piece;
-        _board[move.y][move.x] = original_to;
-      };
-
-      // Симулюємо хід у масиві
-      _board[move.y][move.x] = piece;
-      _board[pos.y][pos.x] = nullptr;
-
-      // Визначаємо, яку точку перевіряти на атаку
-      // Якщо ходимо королем - перевіряємо його нову позицію
-      // Якщо іншою фігурою - використовуємо заздалегідь знайдену king_pos
-      Position check_pos = is_king ? move : king_pos;
-
-      // Перевірка рокіровки
-      if (is_king && abs(static_cast<int>(move.x) - static_cast<int>(pos.x)) > 1)
-      {
-        // Первірка чи ходив король
-        KingObj* king_castlable = reinterpret_cast<KingObj*>(piece);
-        if (king_castlable->isMoved())
-        {
-          rollback();
+        const uint16_t rook_col = move.x < pos.x ? 0 : LAST_INDEX;
+        const RookObj* rook = static_cast<const RookObj*>(_board[pos.y][rook_col]);
+        if (static_cast<const KingObj*>(piece)->isMoved() || rook->isMoved() ||
+            isSquareAttacked(pos.x, pos.y, _is_white_turn))
           continue;
-        }
-
-        // Первірка чи ходила тура
-        bool is_short_castle = (move.x < pos.x);  // Визначаємо коротка чи довга
-        uint16_t rook_from_x = is_short_castle ? 0 : 7;
-        IPiece* rook = _board[move.y][rook_from_x];
-
-        RookObj* rook_castlable = reinterpret_cast<RookObj*>(rook);
-        if (rook_castlable->isMoved())
-        {
-          rollback();
-          continue;
-        }
-
-        // Перевіряємо кожну клітинку по шляху короля (не включаючи початкову)
-        int direction = (move.x > pos.x) ? 1 : -1;
-        bool path_attacked = false;
-
-        for (int check_x = static_cast<int>(pos.x + direction); check_x != static_cast<int>(move.x + direction); check_x += direction)
-        {
-          if (isSquareAttacked(static_cast<uint16_t>(check_x), pos.y, piece->isWhite()))
-          {
-            path_attacked = true;
-            break;
-          }
-        }
-
-        if (path_attacked)
-        {
-          rollback();
-          continue;
-        }
       }
 
-      // Перевірка на шах
-      if (!isSquareAttacked(check_pos.x, check_pos.y, piece->isWhite()))
-        legal_moves.push_back(move);
+      const bool is_en_passant = is_pawn && move.x != pos.x && !original_to;
+      IPiece* captured_pawn = is_en_passant ? _board[pos.y][move.x] : nullptr;
 
-      // Відкат стану дошки
+      // Під час рокіровки перевіряємо проміжну клітинку до встановлення короля на кінцеву.
+      _board[pos.y][pos.x] = nullptr;
+      const bool crosses_check = is_castling && isSquareAttacked((pos.x + move.x) / 2, pos.y, _is_white_turn);
+      _board[move.y][move.x] = piece;
+      if (is_en_passant)
+        _board[pos.y][move.x] = nullptr;
+
+      const Position check_pos = is_king ? move : king_pos;
+      const bool legal = !crosses_check && !isSquareAttacked(check_pos.x, check_pos.y, _is_white_turn);
+
       _board[pos.y][pos.x] = piece;
       _board[move.y][move.x] = original_to;
+      if (is_en_passant)
+        _board[pos.y][move.x] = captured_pawn;
+
+      if (legal)
+        moves[legal_count++] = convertToScreenPos(move.x, move.y);
     }
 
-    // Конвертація для дисплея
-    std::vector<Position> screen_moves;
-    for (const auto& m : legal_moves)
-      screen_moves.push_back(convertToScreenPos(m.x, m.y));
-
-    return screen_moves;
+    moves.resize(legal_count);
+    return moves;
   }
 
   Position Board::getKingPos(bool white_king) const
   {
-    uint16_t king_x = 999;
-    uint16_t king_y = 999;
-
-    for (int y = 0; y < 8; ++y)
+    for (uint16_t y = 0; y < BOARD_SIDE; ++y)
     {
-      for (int x = 0; x < 8; ++x)
+      for (uint16_t x = 0; x < BOARD_SIDE; ++x)
       {
-        const IPiece* p = _board[y][x];
-        if (p && p->getTypeID() == TYPE_KING && p->isWhite() == white_king)
-        {
-          king_x = x;
-          king_y = y;
-          break;
-        }
+        const IPiece* piece = _board[y][x];
+        if (piece && piece->getTypeID() == TYPE_KING && piece->isWhite() == white_king)
+          return {x, y};
       }
     }
 
-    return {king_x, king_y};
+    return {INVALID_COORDINATE, INVALID_COORDINATE};
   }
 
   bool Board::isSquareAttacked(uint16_t square_x, uint16_t square_y, bool is_white_piece) const
   {
-    // Перевіряємо, чи може будь-яка ворожа фігура вдарити по цій клітинці
-    for (int y = 0; y < 8; ++y)
+    for (int32_t y = 0; y < BOARD_SIDE; ++y)
     {
-      for (int x = 0; x < 8; ++x)
+      for (int32_t x = 0; x < BOARD_SIDE; ++x)
       {
         const IPiece* enemy = _board[y][x];
-        if (enemy && enemy->isWhite() != is_white_piece)
+        if (!enemy || enemy->isWhite() == is_white_piece)
+          continue;
+
+        if (enemy->getTypeID() == TYPE_PAWN && !static_cast<const PawnObj*>(enemy)->isQueen())
         {
-          std::vector<Position> moves = enemy->getPossibleMoves(*this);
-          for (const auto& m : moves)
-          {
-            if (m.x == square_x && m.y == square_y)
-              return true;
-          }
+          const int32_t direction = enemy->isWhite() ? -1 : 1;
+          if (square_y == y + direction && abs(square_x - x) == 1)
+            return true;
+
+          continue;
         }
+
+        if (enemy->getTypeID() == TYPE_KING)
+        {
+          if (abs(square_x - x) <= 1 && abs(square_y - y) <= 1)
+            return true;
+
+          continue;
+        }
+
+        for (const Position& move : enemy->getPossibleMoves(*this))
+          if (move.x == square_x && move.y == square_y)
+            return true;
       }
     }
 
     return false;
   }
 
-  void Board::findAvailableMove()
+  void Board::updateGameStatus()
   {
-    const Position king_pos = getKingPos(_is_white_turn);
-    bool under_attack = isSquareAttacked(king_pos.x, king_pos.y, _is_white_turn);
-
-    // Перевіряємо всі фігури поточного гравця на наявність ходів
-    for (int y = 0; y < 8; ++y)
+    _is_checkmate = false;
+    _is_stalemate = false;
+    for (uint16_t y = 0; y < BOARD_SIDE; ++y)
     {
-      for (int x = 0; x < 8; ++x)
+      for (uint16_t x = 0; x < BOARD_SIDE; ++x)
       {
-        const IPiece* p = _board[y][x];
-        if (p && p->isWhite() == _is_white_turn)
-        {
-          Position screen_pos = convertToScreenPos(x, y);
-          // Метод getPossibleMoves повертає legal_moves
-          std::vector<Position> moves = getPossibleMoves(screen_pos.x, screen_pos.y);
+        const IPiece* piece = _board[y][x];
+        if (!piece || piece->isWhite() != _is_white_turn)
+          continue;
 
-          if (!moves.empty())
-            return;  // Знайшли хоча б один можливий хід
+        const Position pos = convertToScreenPos(x, y);
+        if (!getPossibleMoves(pos.x, pos.y).empty())
+        {
+          checkInsufficientMaterial();
+          return;
         }
       }
     }
 
-    if (under_attack)  // Ходів немає + шах
-      _is_checkmate = true;
-    else  // Ходів немає + шаху немає
-      _is_stalemate = true;
+    const Position king = getKingPos(_is_white_turn);
+    _is_checkmate = isSquareAttacked(king.x, king.y, _is_white_turn);
+    _is_stalemate = !_is_checkmate;
   }
 
   void Board::checkInsufficientMaterial()
   {
-    int pieces_count = 0;
-    int white_bishops = 0;
-    int black_bishops = 0;
-    int white_bishop_color = -1;
-    int black_bishop_color = -1;
-    bool has_major_piece = false;
+    // TODO: Повторення позиції та 50 ходів без взяття чи руху пішака зараз
+    // не дають змоги заявити нічию. Потрібні історія позицій, лічильник півходів
+    // і узгоджена дія гравця в локальній та мережевій сценах.
+    if (_pieces.size() > 4)
+      return;
 
-    for (int y = 0; y < 8; ++y)
+    int32_t bishop_color = -1;
+    for (uint16_t y = 0; y < BOARD_SIDE; ++y)
     {
-      for (int x = 0; x < 8; ++x)
+      for (uint16_t x = 0; x < BOARD_SIDE; ++x)
       {
-        const IPiece* p = _board[y][x];
-        if (!p)
+        const IPiece* piece = _board[y][x];
+        if (!piece || piece->getTypeID() == TYPE_KING)
           continue;
 
-        pieces_count++;
-        if (p->getTypeID() == TYPE_KING)
+        if (piece->getTypeID() == TYPE_KNIGHT && _pieces.size() == 3)
           continue;
 
-        if (p->getTypeID() == TYPE_BISHOP)
-        {
-          if (p->isWhite())
-          {
-            white_bishops++;
-            white_bishop_color = (x + y) % 2;
-          }
-          else
-          {
-            black_bishops++;
-            black_bishop_color = (x + y) % 2;
-          }
-        }
-        else
-        {
-          // Якщо є хоч один кінь, пішак, тура або ферзь
-          has_major_piece = true;
-        }
+        if (piece->getTypeID() != TYPE_BISHOP)
+          return;
+
+        const int32_t color = (x + y) % 2;
+        if (bishop_color != -1 && bishop_color != color)
+          return;
+
+        bishop_color = color;
       }
     }
 
-    if (has_major_piece)
-      return;
-
-    // Тільки два королі
-    if (pieces_count == 2)
-    {
-      _is_stalemate = true;
-      return;
-    }
-
-    // король + слон проти короля (у будь-кого)
-    if (pieces_count == 3 && (white_bishops == 1 || black_bishops == 1))
-    {
-      _is_stalemate = true;
-      return;
-    }
-
-    // король + слон проти короля + слон (на одному кольорі)
-    if (pieces_count == 4 && white_bishops == 1 && black_bishops == 1 && white_bishop_color == black_bishop_color)
-      _is_stalemate = true;
+    _is_stalemate = true;
   }
 
   void Board::destroyPiece(uint16_t y_pos, uint16_t x_pos)
@@ -364,7 +290,7 @@ namespace chess
     return _is_stalemate;
   }
 
-  void Board::updateObjPhysPos(IPiece* piece, uint32_t row, uint32_t col)
+  void Board::positionPiece(IPiece* piece, uint32_t row, uint32_t col) const
   {
     const uint16_t x = _X_LOC_OFFSET + (col * _SQUARE_SIZE) + (_SQUARE_SIZE - _PIECE_SIZE) / 2;
     const uint16_t y = _Y_LOC_OFFSET + (row * _SQUARE_SIZE) + (_SQUARE_SIZE - _PIECE_SIZE) / 2;
@@ -396,11 +322,11 @@ namespace chess
     uint16_t grid_x = (screen_x - _X_GLOB_OFFSET) / _SQUARE_SIZE;
     uint16_t grid_y = (screen_y - _Y_GLOB_OFFSET) / _SQUARE_SIZE;
 
-    if (grid_x > 7)
-      grid_x = 7;
+    if (grid_x > LAST_INDEX)
+      grid_x = LAST_INDEX;
 
-    if (grid_y > 7)
-      grid_y = 7;
+    if (grid_y > LAST_INDEX)
+      grid_y = LAST_INDEX;
 
     return {grid_x, grid_y};
   }
@@ -410,122 +336,209 @@ namespace chess
     return _last_move;
   }
 
-  void Board::movePiece(uint16_t x_from, uint16_t y_from, uint16_t x_to, uint16_t y_to)
+  int32_t Board::__evaluateMove(Position from, Position to, uint8_t depth)
   {
-    const Position pos_from = convertToGridPos(x_from, y_from);
-    const Position pos_to = convertToGridPos(x_to, y_to);
-    x_from = pos_from.x;
-    y_from = pos_from.y;
-    x_to = pos_to.x;
-    y_to = pos_to.y;
+    return evaluateMove(from, to, depth, -CHESS_MATE_SCORE, CHESS_MATE_SCORE);
+  }
 
-    const IPiece* piece = getPieceAt(pos_from.x, pos_from.y);
-    if (piece == nullptr || piece->isWhite() != _is_white_turn)
-      return;
+  int32_t Board::evaluateMove(Position from, Position to, uint8_t depth, int32_t alpha, int32_t beta)
+  {
+    from = convertToGridPos(from.x, from.y);
+    to = convertToGridPos(to.x, to.y);
+    IPiece* piece = _board[from.y][from.x];
+    IPiece* captured = _board[to.y][to.x];
+    const LastMove last_move = _last_move;
+    const uint16_t type = piece->getTypeID();
+    const bool pawn = type == TYPE_PAWN && !static_cast<const PawnObj*>(piece)->isQueen();
+    const bool en_passant = pawn && from.x != to.x && !captured;
+    const bool castle = type == TYPE_KING && abs(from.x - to.x) == 2;
+    const bool promotion = pawn && (to.y == 0 || to.y == LAST_INDEX);
 
-    bool _has_castling{false};
-    if (piece->getTypeID() == TYPE_PAWN && x_from != x_to && _board[y_to][x_to] == nullptr)  // Взяття на льоту
+    ICastlable* castlable = nullptr;
+    if (type == TYPE_KING)
+      castlable = static_cast<KingObj*>(piece);
+    else if (type == TYPE_ROOK)
+      castlable = static_cast<RookObj*>(piece);
+
+    const bool was_moved = castlable && castlable->isMoved();
+    if (castlable)
+      castlable->markMoved();
+
+    IPiece* captured_pawn = en_passant ? _board[from.y][to.x] : nullptr;
+    if (en_passant)
+      _board[from.y][to.x] = nullptr;
+
+    RookObj* rook = nullptr;
+    bool rook_was_moved = false;
+    const uint16_t rook_from = to.x < from.x ? 0 : LAST_INDEX;
+    const uint16_t rook_to = to.x < from.x ? SHORT_ROOK_COLUMN : LONG_ROOK_COLUMN;
+    if (castle)
     {
-      destroyPiece(y_from, x_to);
-    }
-    else if (piece->getTypeID() == TYPE_KING && abs(static_cast<int>(x_to) - static_cast<int>(x_from)) > 1)  // Рокіровка
-    {
-      _has_castling = true;
-
-      const bool is_short_castle = (x_to < x_from);  // Визначаємо коротка чи довга
-      const uint16_t rook_from_x = is_short_castle ? 0 : 7;
-      const uint16_t rook_to_x = is_short_castle ? 2 : 5;
-
-      // Переставляємо короля. На дисплеї оновиться в кінці методу
-      _board[y_to][x_to] = _board[y_from][x_from];
-      _board[y_from][x_from] = nullptr;
-
-      // Помітити короля, що ходив
-      KingObj* king_castlable = reinterpret_cast<KingObj*>(_board[y_to][x_to]);
-      king_castlable->markMoved();
-
-      // Переставляємо туру
-      IPiece* rook = _board[y_to][rook_from_x];
-      _board[y_to][rook_to_x] = rook;
-      _board[y_to][rook_from_x] = nullptr;
-
-      // Помітити туру, що ходила
-      RookObj* rook_castlable = reinterpret_cast<RookObj*>(rook);
-      rook_castlable->markMoved();
-
-      // Оновлюємо позицію тури на дисплеї
-      updateObjPhysPos(rook, y_to, rook_to_x);
-    }
-    else if (_board[y_to][x_to])  // Звичайне взяття
-    {
-      destroyPiece(y_to, x_to);
+      rook = static_cast<RookObj*>(_board[from.y][rook_from]);
+      rook_was_moved = rook->isMoved();
+      rook->markMoved();
+      _board[from.y][rook_from] = nullptr;
+      _board[from.y][rook_to] = rook;
+      positionPiece(rook, from.y, rook_to);
     }
 
-    if (!_has_castling)
-    {
-      _board[y_to][x_to] = _board[y_from][x_from];
-      _board[y_from][x_from] = nullptr;
+    _board[from.y][from.x] = nullptr;
+    _board[to.y][to.x] = piece;
+    positionPiece(piece, to.y, to.x);
+    if (promotion)
+      static_cast<PawnObj*>(piece)->turnIntoQueen();
 
-      if (piece->getTypeID() == TYPE_ROOK)
-      {
-        RookObj* rook_castlable = reinterpret_cast<RookObj*>(_board[y_to][x_to]);
-        rook_castlable->markMoved();
-      }
-      else if (piece->getTypeID() == TYPE_KING)
-      {
-        KingObj* king_castlable = reinterpret_cast<KingObj*>(_board[y_to][x_to]);
-        king_castlable->markMoved();
-      }
-    }
-
-    // Перетворення
-    if (piece->getTypeID() == TYPE_PAWN && (y_to == 0 || y_to == 7))
-      static_cast<PawnObj*>(_board[y_to][x_to])->turnIntoQueen();
-
-    _last_move.from_x = x_from;
-    _last_move.from_y = y_from;
-    _last_move.to_x = x_to;
-    _last_move.to_y = y_to;
-    _last_move.piece_type = piece->getTypeID();
-
-    updateObjPhysPos(_board[y_to][x_to], y_to, x_to);
-
+    const uint16_t moved_type = type == TYPE_PAWN && !pawn ? TYPE_QUEEN : type;
+    _last_move = {from.x, from.y, to.x, to.y, moved_type};
     _is_white_turn = !_is_white_turn;
 
-    findAvailableMove();
-    if (!_is_checkmate)
-      checkInsufficientMaterial();
+    const int32_t score = evaluatePosition(depth, alpha, beta);
 
-    if (IS_SINGLEPLAYER)
+    _is_white_turn = !_is_white_turn;
+    _last_move = last_move;
+
+    if (promotion)
+      static_cast<PawnObj*>(piece)->restorePawn();
+
+    _board[from.y][from.x] = piece;
+    _board[to.y][to.x] = captured;
+    positionPiece(piece, from.y, from.x);
+    if (en_passant)
+      _board[from.y][to.x] = captured_pawn;
+
+    if (castle)
     {
-      int16_t rot_angle = 180;
-
-      if (_is_white_turn)
-        rot_angle = 0;
-
-      for (const auto& p : _pieces)
-        p->setSpriteAngle(rot_angle);
+      _board[from.y][rook_from] = rook;
+      _board[from.y][rook_to] = nullptr;
+      positionPiece(rook, from.y, rook_from);
+      rook->setMoved(rook_was_moved);
     }
 
-    // dumpBoard();
+    if (castlable)
+      castlable->setMoved(was_moved);
+
+    return score;
   }
 
-  void Board::dumpBoard()
+  int32_t Board::evaluatePosition(uint8_t depth, int32_t alpha, int32_t beta)
   {
-    // for (int row = 6; row < 8; row++)
-    // {
-    //   std::cout << "row " << row << ": ";
-    //   for (int col = 0; col < 8; col++)
-    //   {
-    //     IPiece* p = _board[row][col];
-    //     if (p == nullptr)
-    //       std::cout << "[ ] ";
-    //     else
-    //       std::cout << "[" << p->getTypeID() << "] ";
-    //   }
-    //   std::cout << "\n";
-    // }
-    // std::cout << "\n";
+    int32_t material = 0;
+    bool has_move = false;
+    int32_t best = _is_white_turn ? CHESS_MATE_SCORE : -CHESS_MATE_SCORE;
+    for (uint8_t y = 0; y < BOARD_SIDE; ++y)
+    {
+      for (uint8_t x = 0; x < BOARD_SIDE; ++x)
+      {
+        const IPiece* piece = _board[y][x];
+        if (!piece)
+          continue;
+
+        int32_t value = 0;
+        switch (piece->getTypeID())
+        {
+          case TYPE_PAWN: value = static_cast<const PawnObj*>(piece)->isQueen() ? QUEEN_VALUE : PAWN_VALUE; break;
+          case TYPE_KNIGHT: value = KNIGHT_VALUE; break;
+          case TYPE_BISHOP: value = BISHOP_VALUE; break;
+          case TYPE_ROOK: value = ROOK_VALUE; break;
+          case TYPE_QUEEN: value = QUEEN_VALUE; break;
+        }
+
+        const bool white = piece->isWhite();
+        material += white ? -value : value;
+        if (white != _is_white_turn || (depth == 0 && has_move))
+          continue;
+
+        const Position from = convertToScreenPos(x, y);
+        for (const Position& to : getPossibleMoves(from.x, from.y))
+        {
+          has_move = true;
+          if (depth == 0)
+            break;
+
+          const int32_t score = evaluateMove(from, to, depth - 1, alpha, beta);
+          if (_is_white_turn)
+          {
+            if (score < best)
+              best = score;
+            if (best < beta)
+              beta = best;
+          }
+          else
+          {
+            if (score > best)
+              best = score;
+            if (best > alpha)
+              alpha = best;
+          }
+
+          if (alpha >= beta)
+            return best;
+        }
+      }
+    }
+
+    if (!has_move)
+    {
+      const Position king = getKingPos(_is_white_turn);
+      if (isSquareAttacked(king.x, king.y, _is_white_turn))
+        return _is_white_turn ? CHESS_MATE_SCORE : -CHESS_MATE_SCORE;
+
+      return 0;
+    }
+
+    return depth ? best : material;
   }
 
+  void Board::movePiece(uint16_t x_from, uint16_t y_from, uint16_t x_to, uint16_t y_to)
+  {
+    const Position from = convertToGridPos(x_from, y_from);
+    const Position to = convertToGridPos(x_to, y_to);
+    IPiece* piece = _board[from.y][from.x];
+    if (!piece || piece->isWhite() != _is_white_turn)
+      return;
+
+    const uint16_t type = piece->getTypeID();
+    const bool pawn = type == TYPE_PAWN && !static_cast<const PawnObj*>(piece)->isQueen();
+    if (_board[to.y][to.x])
+      destroyPiece(to.y, to.x);
+    else if (pawn && from.x != to.x)
+      destroyPiece(from.y, to.x);
+
+    if (type == TYPE_KING && abs(from.x - to.x) == 2)
+    {
+      const uint16_t rook_from = to.x < from.x ? 0 : LAST_INDEX;
+      const uint16_t rook_to = to.x < from.x ? SHORT_ROOK_COLUMN : LONG_ROOK_COLUMN;
+      RookObj* rook = static_cast<RookObj*>(_board[from.y][rook_from]);
+      _board[from.y][rook_from] = nullptr;
+      _board[from.y][rook_to] = rook;
+      rook->markMoved();
+      positionPiece(rook, from.y, rook_to);
+    }
+
+    _board[from.y][from.x] = nullptr;
+    _board[to.y][to.x] = piece;
+    if (type == TYPE_ROOK)
+      static_cast<RookObj*>(piece)->markMoved();
+    else if (type == TYPE_KING)
+      static_cast<KingObj*>(piece)->markMoved();
+
+    // TODO: На останній горизонталі пішак автоматично стає ферзем. Для вибору
+    // іншої фігури потрібні діалог, підтримка в PawnObj та передача вибору
+    // мережевим гравцям, інакше їхні позиції розійдуться.
+    if (pawn && (to.y == 0 || to.y == LAST_INDEX))
+      static_cast<PawnObj*>(piece)->turnIntoQueen();
+
+    const uint16_t moved_type = type == TYPE_PAWN && !pawn ? TYPE_QUEEN : type;
+    _last_move = {from.x, from.y, to.x, to.y, moved_type};
+    positionPiece(piece, to.y, to.x);
+    _is_white_turn = !_is_white_turn;
+    updateGameStatus();
+
+    if (_IS_SINGLEPLAYER)
+    {
+      const int16_t angle = _is_white_turn ? 0 : HALF_TURN;
+      for (IPiece* remaining : _pieces)
+        remaining->setSpriteAngle(angle);
+    }
+  }
 }  // namespace chess

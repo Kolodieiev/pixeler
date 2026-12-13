@@ -1,33 +1,42 @@
 #include "GameListContext.h"
 
 #include "../WidgetCreator.h"
-#include "./icons/chess_ico.h"
-#include "./icons/sokoban_ico.h"
 #include "context/games/chess/ChessContext.h"
 #include "context/games/sokoban/SokobanContext.h"
 #include "context/menu/MenuContext.h"
+#include "icons/chess_ico.h"
+#include "icons/sokoban_ico.h"
 #include "widget/layout/EmptyLayout.h"
 #include "widget/menu/item/MenuItem.h"
 
-static const char STR_SOKOBAN_ITEM[] = "Комірник";
-static const char STR_CHESS_ITEM[] = "Шахи";
+static constexpr uint16_t ID_MENU{1};
+static constexpr uint16_t ID_SCROLLBAR{2};
+static constexpr uint16_t ID_ITEM_SOKOBAN{1};
+static constexpr uint16_t ID_ITEM_CHESS{2};
+static constexpr uint16_t ID_ICON{1};
+static constexpr uint16_t ICON_SIZE{32};
+static constexpr uint8_t ICON_RADIUS{5};
+static constexpr uint8_t MENU_MARGIN{2};
+static constexpr uint8_t MENU_PADDING{2};
+static constexpr uint8_t VISIBLE_ROWS{4};
+static constexpr char STR_SOKOBAN_ITEM[] = "Комірник";
+static constexpr char STR_CHESS_ITEM[] = "Шахи";
+static constexpr char STR_UNKNOWN_CONTEXT[] = "Невідомий ідентифікатор контексту";
 
 GameListContext::GameListContext()
 {
   setCpuFrequency(FREQ_MIN);
 
-  //------ Налаштування зовнішнього вигляду віджетів
-  //
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
-  //
+
   _menu = new FixedMenu(ID_MENU);
   layout->addWidget(_menu);
   _menu->setBackColor(COLOR_MENU_ITEM);
-  _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - 2);
-  _menu->setHeight(UI_HEIGHT - 2);
-  _menu->setItemHeight((_menu->getHeight() - 2) / 4);
-  //
+  _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - MENU_MARGIN);
+  _menu->setHeight(UI_HEIGHT - MENU_MARGIN);
+  _menu->setItemHeight((_menu->getHeight() - MENU_PADDING) / VISIBLE_ROWS);
+
   _scrollbar = new ScrollBar(ID_SCROLLBAR);
   _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);
   layout->addWidget(_scrollbar);
@@ -35,45 +44,26 @@ GameListContext::GameListContext()
   _scrollbar->setHeight(UI_HEIGHT);
   _scrollbar->setPos(UI_WIDTH - SCROLLBAR_WIDTH, 0);
 
-  //
-
-  MenuItem* sokoban_item = WidgetCreator::getMenuItem(ID_ITEM_SOKOBAN);
-  _menu->addItem(sokoban_item);
-
-  Image* soko_img = new Image(1);
-  sokoban_item->setImage(soko_img);
-  soko_img->setWidth(32);
-  soko_img->setHeight(32);
-  soko_img->setCornerRadius(5);
-  soko_img->setTransparent(true);
-  soko_img->setSrc(ICO_SOKOBAN);
-
-  Label* soko_lbl = WidgetCreator::getItemLabel(STR_SOKOBAN_ITEM, font_10x20);
-  sokoban_item->setLabel(soko_lbl);
-  soko_lbl->setAutoscrollInFocus(true);
-
-  //
-
-  MenuItem* chess_item = WidgetCreator::getMenuItem(ID_ITEM_CHESS);
-  _menu->addItem(chess_item);
-
-  Image* chess_img = new Image(1);
-  chess_item->setImage(chess_img);
-  chess_img->setWidth(32);
-  chess_img->setHeight(32);
-  chess_img->setCornerRadius(5);
-  chess_img->setTransparent(true);
-  chess_img->setSrc(ICO_CHESS);
-
-  Label* chess_lbl = WidgetCreator::getItemLabel(STR_CHESS_ITEM, font_10x20);
-  chess_item->setLabel(chess_lbl);
-  chess_lbl->setAutoscrollInFocus(true);
+  addGame(ID_ITEM_SOKOBAN, STR_SOKOBAN_ITEM, ICO_SOKOBAN);
+  addGame(ID_ITEM_CHESS, STR_CHESS_ITEM, ICO_CHESS);
 
   _scrollbar->setMax(_menu->getSize());
 }
 
-GameListContext::~GameListContext()
+void GameListContext::addGame(uint16_t id, const char* name, const uint16_t* icon)
 {
+  MenuItem* item = WidgetCreator::getMenuItem(id);
+  _menu->addItem(item);
+
+  Image* image = new Image(ID_ICON);
+  item->setImage(image);
+  image->setWidth(ICON_SIZE);
+  image->setHeight(ICON_SIZE);
+  image->setCornerRadius(ICON_RADIUS);
+  image->setTransparent(true);
+  image->setSrc(icon);
+
+  item->setLabel(WidgetCreator::getItemLabel(name, font_10x20));
 }
 
 bool GameListContext::loop()
@@ -85,11 +75,13 @@ void GameListContext::update()
 {
   if (_input.isHolded(BtnID::BTN_UP))
   {
-    up();
+    _menu->focusUp();
+    _scrollbar->scrollUp();
   }
   else if (_input.isHolded(BtnID::BTN_DOWN))
   {
-    down();
+    _menu->focusDown();
+    _scrollbar->scrollDown();
   }
   else if (_input.isReleased(BtnID::BTN_BACK))
   {
@@ -97,34 +89,19 @@ void GameListContext::update()
   }
   else if (_input.isReleased(BtnID::BTN_OK))
   {
-    uint16_t id = _menu->getCurrItemID();
-    IContext* context{nullptr};
-    switch (id)
+    switch (_menu->getCurrItemID())
     {
       case ID_ITEM_SOKOBAN:
-        context = new sokoban::SokobanContext();
+        openContext(new sokoban::SokobanContext());
         break;
+
       case ID_ITEM_CHESS:
-        context = new chess::ChessContext();
+        openContext(new chess::ChessContext());
         break;
+
       default:
-        log_e("Невідомий ідентифікатор контексту");
+        log_e("%s", STR_UNKNOWN_CONTEXT);
         break;
     }
-
-    if (context)
-      openContext(context);
   }
-}
-
-void GameListContext::up()
-{
-  _menu->focusUp();
-  _scrollbar->scrollUp();
-}
-
-void GameListContext::down()
-{
-  _menu->focusDown();
-  _scrollbar->scrollDown();
 }

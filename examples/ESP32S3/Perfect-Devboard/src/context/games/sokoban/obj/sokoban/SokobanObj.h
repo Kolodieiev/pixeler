@@ -11,7 +11,7 @@ namespace sokoban
   {
   public:
     SokobanObj(uint32_t id, IGameScene2D& game_scene, SfxPlayer& audio);
-    virtual ~SokobanObj() {}
+    virtual ~SokobanObj() override {}
 
     virtual void __update() override;
     virtual void serialize(DataStream& ds) const override;

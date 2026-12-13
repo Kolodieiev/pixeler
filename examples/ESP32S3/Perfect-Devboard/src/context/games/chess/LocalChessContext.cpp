@@ -1,27 +1,23 @@
 #include "LocalChessContext.h"
 
-#include "ClientChessContext.h"
 #include "ChessContext.h"
-#include "ServerChessContext.h"
-#include "scene/AIChessScene.h"
 #include "scene/SingleChessScene.h"
 
 namespace chess
 {
-  LocalChessContext::LocalChessContext(uint8_t player_num)
+  static constexpr uint8_t SINGLE_PLAYER_COUNT{1};
+
+  LocalChessContext::LocalChessContext(uint8_t player_count, AIChessScene::Difficulty difficulty)
   {
-    if (player_num == 1)  // Проти ПК // TODO
-    {
-      _scene = new SingleChessScene(_stored_objs);
-    }
+    if (player_count == SINGLE_PLAYER_COUNT)
+      _scene = new AIChessScene(_stored_objs, difficulty);
     else
-    {
       _scene = new SingleChessScene(_stored_objs);
-    }
   }
 
   LocalChessContext::~LocalChessContext()
   {
+    delete _scene;
   }
 
   bool LocalChessContext::loop()
@@ -34,11 +30,11 @@ namespace chess
     if (!_scene->isReleased())
     {
       _scene->update();
+      return;
     }
-    else
-    {
-      delete _scene;
-      openContext(new ChessContext());
-    }
+
+    delete _scene;
+    _scene = nullptr;
+    openContext(new ChessContext());
   }
 }  // namespace chess

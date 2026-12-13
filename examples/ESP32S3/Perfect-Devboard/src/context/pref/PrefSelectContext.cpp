@@ -11,9 +11,11 @@
 #include "manager/WiFiManager.h"
 #include "wifi_power/PrefWiFiPowerContext.h"
 
-static const char STR_WIFI_AUTOCONNECT[] = "Автопідключення до WiFi";
-static const char STR_LED_GREET[] = "Привітання LED";
-static const char STR_FILE_SERVER[] = "Файловий сервер";
+static constexpr char STR_WIFI_AUTOCONNECT[] = "Автопідключення до WiFi";
+static constexpr char STR_LED_GREET[] = "Привітання LED";
+static constexpr char STR_FILE_SERVER[] = "Файловий сервер";
+static constexpr char PREF_VALUE_ONE[] = "1";
+static constexpr char PREF_VALUE_ZERO[] = "0";
 
 void PrefSelectContext::showSDErrTmpl()
 {
@@ -50,10 +52,7 @@ void PrefSelectContext::showMainTmpl()
   _menu->setItemHeight((_menu->getHeight() - 2) / 5);
 
   //
-  MenuItem* bright_item = WidgetCreator::getMenuItem(ITEM_ID_BRIGHT);
-  _menu->addItem(bright_item);
-  Label* bright_lbl = WidgetCreator::getItemLabel(STR_BRIGHT, font_10x20);
-  bright_item->setLabel(bright_lbl);
+  addMenuItem(ITEM_ID_BRIGHT, STR_BRIGHT);
   //
   ToggleItem* wifi_autoconn_item = new ToggleItem(ITEM_ID_WIFI_AUTOCONN);
   wifi_autoconn_item->setBackColor(COLOR_MENU_ITEM);
@@ -72,35 +71,23 @@ void PrefSelectContext::showMainTmpl()
   wifi_toggle->setHeight(20);
   wifi_toggle->setCornerRadius(7);
 
-  String wifi_autoconn = SettingsManager::get(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR);
-  if (wifi_autoconn.equals("1"))
-    wifi_autoconn_item->getToggle()->setOn(true);
-  else
-    wifi_autoconn_item->getToggle()->setOn(false);
+  const String wifi_autoconn = SettingsManager::get(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR);
+  wifi_autoconn_item->getToggle()->setOn(wifi_autoconn.equals(PREF_VALUE_ONE));
 
   ToggleItem* led_greet_item = wifi_autoconn_item->clone(ITEM_ID_LED_GREET);
   _menu->addItem(led_greet_item);
   led_greet_item->getLabel()->setText(STR_LED_GREET);
 
-  String led_greet_str = SettingsManager::get(STR_PREF_LED_GREET);
-  if (led_greet_str.equals("1"))
-    led_greet_item->getToggle()->setOn(true);
-  else
-    led_greet_item->getToggle()->setOn(false);
+  const String led_greet_str = SettingsManager::get(STR_PREF_LED_GREET);
+  led_greet_item->getToggle()->setOn(led_greet_str.equals(PREF_VALUE_ONE));
 
   //
 
-  MenuItem* file_server_item = WidgetCreator::getMenuItem(ITEM_ID_FILE_SERVER);
-  _menu->addItem(file_server_item);
-  Label* file_server_lbl = WidgetCreator::getItemLabel(STR_FILE_SERVER, font_10x20);
-  file_server_item->setLabel(file_server_lbl);
+  addMenuItem(ITEM_ID_FILE_SERVER, STR_FILE_SERVER);
 
   //
 
-  MenuItem* wifi_power_item = WidgetCreator::getMenuItem(ITEM_ID_WIFI_POWER);
-  _menu->addItem(wifi_power_item);
-  Label* wifi_power_lbl = WidgetCreator::getItemLabel(STR_WIFI_POWER, font_10x20);
-  wifi_power_item->setLabel(wifi_power_lbl);
+  addMenuItem(ITEM_ID_WIFI_POWER, STR_WIFI_POWER);
 
   //
 
@@ -113,25 +100,25 @@ void PrefSelectContext::showMainTmpl()
   _scrollbar->setMax(_menu->getSize());
 }
 
+void PrefSelectContext::addMenuItem(uint16_t id, const char* text)
+{
+  MenuItem* item = WidgetCreator::getMenuItem(id);
+  _menu->addItem(item);
+  item->setLabel(WidgetCreator::getItemLabel(text, font_10x20));
+}
+
+void PrefSelectContext::toggleSetting(const char* key, const String& subdir)
+{
+  ToggleItem* toggle = _menu->getCurrItem()->castTo<ToggleItem>();
+  const bool enabled = !toggle->isOn();
+  if (SettingsManager::set(key, enabled ? PREF_VALUE_ONE : PREF_VALUE_ZERO, subdir))
+    toggle->setOn(enabled);
+  else
+    showToast(STR_FAIL);
+}
+
 bool PrefSelectContext::loop()
 {
-  if (_mode == MODE_SUBCONTEXT)
-  {
-    if (!_sub_context->isReleased())
-    {
-      _sub_context->tick();
-      return false;
-    }
-    else
-    {
-      delete _sub_context;
-      _sub_context = nullptr;
-      _mode = MODE_NORMAL;
-      showMainTmpl();
-      return true;
-    }
-  }
-
   return true;
 }
 
@@ -167,52 +154,26 @@ void PrefSelectContext::update()
 
 void PrefSelectContext::ok()
 {
-  uint16_t id = _menu->getCurrItemID();
+  const uint16_t id = _menu->getCurrItemID();
 
   if (id == ITEM_ID_WIFI_AUTOCONN)
   {
-    ToggleItem* toggle = _menu->getCurrItem()->castTo<ToggleItem>();
-    if (toggle->isOn())
-    {
-      if (SettingsManager::set(STR_PREF_WIFI_AUTOCONNECT, "0", STR_WIFI_SUBDIR))
-        toggle->setOn(false);
-    }
-    else
-    {
-      if (SettingsManager::set(STR_PREF_WIFI_AUTOCONNECT, "1", STR_WIFI_SUBDIR))
-        toggle->setOn(true);
-    }
+    toggleSetting(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR);
   }
   else if (id == ITEM_ID_LED_GREET)
   {
-    ToggleItem* toggle = _menu->getCurrItem()->castTo<ToggleItem>();
-    if (toggle->isOn())
-    {
-      if (SettingsManager::set(STR_PREF_LED_GREET, "0"))
-        toggle->setOn(false);
-    }
-    else
-    {
-      if (SettingsManager::set(STR_PREF_LED_GREET, "1"))
-        toggle->setOn(true);
-    }
+    toggleSetting(STR_PREF_LED_GREET, emptyString);
   }
   else if (id == ITEM_ID_BRIGHT)
   {
-    _mode = MODE_SUBCONTEXT;
-    getLayout()->delWidgets();
-    _sub_context = new PrefBrightContext();
+    openContext(new PrefBrightContext());
   }
   else if (id == ITEM_ID_FILE_SERVER)
   {
-    _mode = MODE_SUBCONTEXT;
-    getLayout()->delWidgets();
-    _sub_context = new PrefFileServerContext();
+    openContext(new PrefFileServerContext());
   }
   else if (id == ITEM_ID_WIFI_POWER)
   {
-    _mode = MODE_SUBCONTEXT;
-    getLayout()->delWidgets();
-    _sub_context = new PrefWiFiPowerContext();
+    openContext(new PrefWiFiPowerContext());
   }
 }

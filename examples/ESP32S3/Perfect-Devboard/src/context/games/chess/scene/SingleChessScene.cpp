@@ -2,11 +2,11 @@
 
 namespace chess
 {
-  SingleChessScene::SingleChessScene(DataStream& stored_objs) : IChessScene(stored_objs, true, true)
-  {
-  }
+  static constexpr bool ROTATE_EACH_TURN{true};
+  static constexpr bool WHITE_SIDE{true};
 
-  SingleChessScene::~SingleChessScene()
+  SingleChessScene::SingleChessScene(DataStream& stored_objs)
+      : IChessScene(stored_objs, ROTATE_EACH_TURN, WHITE_SIDE)
   {
   }
 
@@ -58,8 +58,7 @@ namespace chess
     IChessScene::update();
   }
 
-  void SingleChessScene::onTriggered(uint16_t id)
+  void SingleChessScene::onTriggered(uint16_t)
   {
   }
-
 }  // namespace chess

@@ -2,8 +2,8 @@
 //
 #include "game/DataStream.h"
 //
-#include "game/2D/IGameScene2D.h"
 #include "context/IContext.h"
+#include "game/2D/IGameScene2D.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/scrollbar/ScrollBar.h"
 
@@ -15,14 +15,14 @@ namespace sokoban
   {
   public:
     SokobanContext();
-    virtual ~SokobanContext();
+    virtual ~SokobanContext() override;
 
   protected:
     virtual bool loop() override;
     virtual void update() override;
 
   private:
-    enum Widget_ID : uint8_t
+    enum WidgetId : uint8_t
     {
       ID_LVL_LIST = 1,
       ID_SCROLL

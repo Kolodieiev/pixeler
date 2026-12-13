@@ -1,19 +1,19 @@
 #pragma once
 
-#include "game/2D/IGameObject2D.h"
 #include "game/ui/IGameUI.h"
-
-using namespace pixeler;
 
 namespace chess
 {
-  class SceneUI : public IGameUI
+  class SceneUI : public pixeler::IGameUI
   {
   public:
-    SceneUI() {}
-    virtual ~SceneUI() {}
-    virtual void onDraw() override;
+    /** @brief Створює шар інтерфейсу шахової сцени. */
+    SceneUI() = default;
 
-  private:
+    /** @brief Звільняє шар інтерфейсу. */
+    ~SceneUI() override = default;
+
+    /** @brief Залишає кадр без змін, оскільки підпис малює сама сцена. */
+    void onDraw() override;
   };
 }  // namespace chess

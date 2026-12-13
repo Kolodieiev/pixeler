@@ -2,13 +2,10 @@
 
 namespace chess
 {
-  IChessGameContext::IChessGameContext()
+  static constexpr size_t SCENE_DATA_SIZE{10};
+
+  IChessGameContext::IChessGameContext() : _stored_objs{SCENE_DATA_SIZE}
   {
     setCpuFrequency(FREQ_MAX);
-  }
-
-  IChessGameContext::~IChessGameContext()
-  {
-
   }
 }  // namespace chess

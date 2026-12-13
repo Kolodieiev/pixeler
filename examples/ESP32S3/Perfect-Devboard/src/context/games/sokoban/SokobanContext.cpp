@@ -5,10 +5,9 @@
 #include "context/games/GameListContext.h"
 #include "scene/SokobanScene.h"
 
-#define MENU_ITEMS_NUM 10u
-#define LEVEL_NUM 70u
-
-const char STR_LVL[] = "Рівень ";
+static constexpr uint8_t MENU_ITEMS_NUM{10};
+static constexpr uint8_t LEVEL_NUM{70};
+static constexpr char STR_LVL[]{"Рівень "};
 
 namespace sokoban
 {
@@ -23,6 +22,7 @@ namespace sokoban
 
   SokobanContext::~SokobanContext()
   {
+    delete _scene;
   }
 
   bool SokobanContext::loop()
@@ -37,10 +37,12 @@ namespace sokoban
       if (!_scene->isFinished())
       {
         if (!_scene->isReleased())
+        {
           _scene->update();
+        }
         else
         {
-          uint8_t next_lvl = _scene->getNextSceneID();
+          const uint8_t next_lvl = _scene->getNextSceneID();
           delete _scene;
           _scene = new SokobanScene(_stored_objs, false, next_lvl);
           _is_game_started = true;
@@ -49,6 +51,7 @@ namespace sokoban
       else
       {
         delete _scene;
+        _scene = nullptr;
         _is_game_started = false;
         showLvlMenu();
       }
