@@ -64,7 +64,8 @@ private:
     ID_VISUALIZER_HIGH,
     ID_VISUALIZER_LOW,
     ID_VISUALIZER_MID,
-    ID_VISUALIZER_LED_BRIGHTNESS
+    ID_VISUALIZER_LED_BRIGHTNESS,
+    ID_VISUALIZER_LED_BAND
   };
 
   enum MenuItemID : uint8_t
@@ -117,10 +118,11 @@ private:
   /**
    * @brief Вмикає або вимикає виведення спектра на вбудовані світлодіоди.
    *
-   * @param enabled Чи потрібно увімкнути світлодіоди.
-   * @return true Якщо стан застосовано; false якщо світлодіоди не вдалося ініціалізувати.
-   */
-  bool setVisualizerLedEnabled(bool enabled);
+     * @param enabled Чи потрібно увімкнути світлодіоди.
+     * @param band Номер смуги спектра від 0 до 15.
+     * @return true Якщо стан застосовано; false якщо світлодіоди не вдалося ініціалізувати.
+     */
+  bool setVisualizerLedEnabled(bool enabled, uint8_t band);
   //
   void showPlaylistsTmpl();
   void fillPlaylists();
@@ -217,7 +219,7 @@ private:
   FixedMenu* _playlists_list;
   FixedMenu* _settings_menu;
   SpinItem* _eq_items[3]{};
-  SpinItem* _visualizer_items[7]{};
+  SpinItem* _visualizer_items[8]{};
   ToggleItem* _visualizer_screen_toggle{nullptr};
   ToggleItem* _visualizer_led_toggle{nullptr};
   //
@@ -244,6 +246,7 @@ private:
   uint8_t _visualizer_low{1};
   uint8_t _visualizer_mid{1};
   uint8_t _visualizer_led_brightness{255};
+  uint8_t _visualizer_led_band{0};
 
   bool _visualizer_screen_enabled{true};
   bool _seek_long{false};

@@ -103,12 +103,12 @@ void Mp3Context::loadPlayerSettings()
   _audio.setEqualizerEnabled(SettingsManager::get(STR_EQ_ENABLED_PREF).equals("1"));
 
   int screen = 1, sensitivity = 3, release = 180, sharpness = 190;
-  int high_gain = 3, low_gain = 1, mid_gain = 1, led = 0, led_brightness = 255;
+  int high_gain = 3, low_gain = 1, mid_gain = 1, led = 0, led_brightness = 255, led_band = 1;
   const String settings = SettingsManager::get(STR_VISUALIZER_PREF);
-  if (sscanf(settings.c_str(), "%d,%d,%d,%d,%d,%d,%d,%d,%d", &screen, &sensitivity, &release,
-             &sharpness, &high_gain, &low_gain, &mid_gain, &led, &led_brightness) < 4 ||
+  if (sscanf(settings.c_str(), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &screen, &sensitivity, &release,
+              &sharpness, &high_gain, &low_gain, &mid_gain, &led, &led_brightness, &led_band) < 4 ||
       screen < 0 || screen > 1 || led < 0 || led > 1 ||
-      led_brightness < 0 || led_brightness > 255 ||
+      led_brightness < 0 || led_brightness > 255 || led_band < 1 || led_band > 16 ||
       sensitivity < 1 || sensitivity > 10 || release < 5 || release > 255 ||
       sharpness < 5 || sharpness > 255 || high_gain < 1 || high_gain > 10 ||
       low_gain < 1 || low_gain > 10 || mid_gain < 1 || mid_gain > 10)
@@ -121,6 +121,7 @@ void Mp3Context::loadPlayerSettings()
     low_gain = mid_gain = 1;
     led = 0;
     led_brightness = 255;
+    led_band = 1;
   }
   _visualizer_screen_enabled = screen;
   _visualizer_sensitivity = sensitivity;
@@ -132,7 +133,7 @@ void Mp3Context::loadPlayerSettings()
   _visualizer_led_brightness = led_brightness;
   _visualizer.setSensitivity(sensitivity);
   _visualizer.setResponse(255, release, sharpness);
-  if (!setVisualizerLedEnabled(led))
+  if (!setVisualizerLedEnabled(led, led_band - 1))
     showToast("Помилка світлодіодів");
   _visualizer.setNeoPixelBrightness(_visualizer_led_brightness);
   updateCpuFrequency(_is_radio_mode && !_track_name.isEmpty());
@@ -191,32 +192,45 @@ void Mp3Context::showSettingsTmpl()
   setLayout(layout);
 }
 
-bool Mp3Context::setVisualizerLedEnabled(bool enabled)
+bool Mp3Context::setVisualizerLedEnabled(bool enabled, uint8_t band)
 {
-  if (enabled == _visualizer_led_enabled)
+  if (enabled == _visualizer_led_enabled && (!enabled || band == _visualizer_led_band))
+  {
+    _visualizer_led_band = band;
     return true;
+  }
 
   if (enabled)
   {
     pinMode(LED_EN_PIN, OUTPUT);
     digitalWrite(LED_EN_PIN, HIGH);
-    if (!_visualizer.setNeoPixelBand(0, LED_DATA_PIN, LED_COUNT, THEME_LED_SPECTRUM))
+    if (!_visualizer.setNeoPixelOutput(0, band, LED_DATA_PIN, LED_COUNT, THEME_LED_SPECTRUM))
     {
+      if (_visualizer_led_enabled &&
+          _visualizer.setNeoPixelOutput(0, _visualizer_led_band, LED_DATA_PIN, LED_COUNT, THEME_LED_SPECTRUM))
+      {
+        _visualizer.setNeoPixelBrightness(_visualizer_led_brightness);
+        return false;
+      }
+
       digitalWrite(LED_EN_PIN, LOW);
       pinMode(LED_EN_PIN, INPUT);
       pinMode(LED_DATA_PIN, INPUT);
+      _visualizer_led_enabled = false;
+      _visualizer_led_active = false;
       return false;
     }
   }
   else
   {
-    _visualizer.clearNeoPixelBand(0);
+    _visualizer.clearNeoPixelOutput(0);
     digitalWrite(LED_EN_PIN, LOW);
     pinMode(LED_EN_PIN, INPUT);
     pinMode(LED_DATA_PIN, INPUT);
     _visualizer_led_active = false;
   }
   _visualizer_led_enabled = enabled;
+  _visualizer_led_band = band;
   return true;
 }
 
@@ -259,10 +273,11 @@ void Mp3Context::showVisualizerSettings()
     }
   }
 
-  const char* spin_labels[] = {"Чутливість", "Спадання", "Різкість", "Високі", "Низькі", "Середні", "Яскравість LED"};
+  const char* spin_labels[] = {"Чутливість", "Спадання", "Різкість", "Високі", "Низькі", "Середні", "Яскравість LED", "Стовпчик LED"};
   const uint8_t spin_values[] = {_visualizer_sensitivity, _visualizer_release, _visualizer_sharpness,
-                                 _visualizer_high, _visualizer_low, _visualizer_mid, _visualizer_led_brightness};
-  for (uint8_t i = 0; i < 7; ++i)
+                                  _visualizer_high, _visualizer_low, _visualizer_mid, _visualizer_led_brightness,
+                                  static_cast<uint8_t>(_visualizer_led_band + 1u)};
+  for (uint8_t i = 0; i < 8; ++i)
   {
     SpinItem* item = new SpinItem(ID_VISUALIZER_SENSITIVITY + i);
     item->setBackColor(COLOR_MENU_ITEM);
@@ -278,9 +293,9 @@ void Mp3Context::showVisualizerSettings()
     item->getSpin()->setBackColor(COLOR_MENU_ITEM);
     item->getSpin()->setTextColor(THEME_TEXT);
     const bool gain_setting = i == 0 || (i >= 3 && i < 6);
-    item->getSpin()->setStep(gain_setting || i == 6 ? 1.0f : 5.0f);
-    item->setMin(i == 6 ? 0.0f : gain_setting ? 1.0f : 5.0f);
-    item->setMax(gain_setting ? 10.0f : 255.0f);
+    item->getSpin()->setStep(gain_setting || i >= 6 ? 1.0f : 5.0f);
+    item->setMin(i == 6 ? 0.0f : (gain_setting || i == 7) ? 1.0f : 5.0f);
+    item->setMax(i == 7 ? 16.0f : gain_setting ? 10.0f : 255.0f);
     item->setValue(spin_values[i]);
   }
   _visualizer_editing = false;
@@ -301,18 +316,20 @@ void Mp3Context::saveVisualizerSettings()
   const int low = _visualizer_items[4]->getValue();
   const int mid = _visualizer_items[5]->getValue();
   const int led_brightness = _visualizer_items[6]->getValue();
+  const int led_band = _visualizer_items[7]->getValue() - 1;
   const bool previous_led = _visualizer_led_enabled;
-  if (!setVisualizerLedEnabled(led))
+  const uint8_t previous_band = _visualizer_led_band;
+  if (!setVisualizerLedEnabled(led, led_band))
   {
     showToast("Помилка світлодіодів");
     return;
   }
 
   char value[40];
-  snprintf(value, sizeof(value), "%d,%d,%d,%d,%d,%d,%d,%d,%d", screen, sensitivity, release, sharpness, high, low, mid, led, led_brightness);
+  snprintf(value, sizeof(value), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", screen, sensitivity, release, sharpness, high, low, mid, led, led_brightness, led_band + 1);
   if (!SettingsManager::set(STR_VISUALIZER_PREF, value))
   {
-    if (!setVisualizerLedEnabled(previous_led))
+    if (!setVisualizerLedEnabled(previous_led, previous_band))
       log_e("Не вдалося відновити стан світлодіодів");
     _visualizer.setNeoPixelBrightness(_visualizer_led_brightness);
     showToast(STR_FAIL);
@@ -478,7 +495,7 @@ Mp3Context::~Mp3Context()
     _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
   }
 
-  setVisualizerLedEnabled(false);
+  setVisualizerLedEnabled(false, _visualizer_led_band);
 }
 
 //-------------------------------------------------------------------------------------------
