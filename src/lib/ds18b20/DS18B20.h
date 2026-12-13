@@ -50,12 +50,64 @@ namespace pixeler
     bool read(const Address& address, float& temperature_c);
 
   private:
+    /**
+     * @brief Скидає шину та перевіряє імпульс присутності.
+     *
+     * @return true Якщо лінія низька під час перевірки. false - інакше.
+     */
     bool reset();
+
+    /**
+     * @brief Передає байт молодшим бітом першим.
+     *
+     * @param value Байт для передачі.
+     */
     void writeByte(uint8_t value);
+
+    /**
+     * @brief Зчитує байт молодшим бітом першим.
+     *
+     * @return Прочитаний байт.
+     */
     uint8_t readByte();
+
+    /**
+     * @brief Передає один біт на шину.
+     *
+     * @param value Значення біта.
+     */
     void writeBit(bool value);
+
+    /**
+     * @brief Зчитує один біт із шини.
+     *
+     * @return true Якщо прочитано одиницю. false - якщо нуль.
+     */
     bool readBit();
+
+    /**
+     * @brief Вибирає пристрій за його ROM-адресою.
+     *
+     * @param address Адреса пристрою.
+     */
     void select(const Address& address);
+
+    /**
+     * @brief Скидає шину, вибирає пристрій і надсилає команду.
+     *
+     * @param address Адреса пристрою.
+     * @param command Команда пристрою.
+     * @return true Якщо отримано імпульс присутності. false - інакше.
+     */
+    bool sendCommand(const Address& address, uint8_t command);
+
+    /**
+     * @brief Обчислює CRC-8 для даних 1-Wire.
+     *
+     * @param data Дані для перевірки.
+     * @param length Кількість байтів.
+     * @return Обчислене значення CRC.
+     */
     uint8_t crc8(const uint8_t* data, uint8_t length) const;
 
     portMUX_TYPE _timing_lock = portMUX_INITIALIZER_UNLOCKED;
