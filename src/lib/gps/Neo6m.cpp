@@ -12,6 +12,8 @@ static constexpr char SENTENCE_RMC[] = "RMC";
 static constexpr char SENTENCE_GGA[] = "GGA";
 static constexpr char RMC_STATUS_ACTIVE[] = "A";
 static constexpr char RMC_MODE_NO_FIX[] = "N";
+static constexpr char UART_IN_USE_ERROR[] = "UART GPS вже використовується";
+static constexpr char UART_BUFFER_ERROR[] = "Не вдалося налаштувати RX-буфер GPS";
 
 /**
  * @brief Зчитує кількість супутників із поля NMEA.
@@ -33,6 +35,7 @@ static bool parseSatelliteCount(const char* text, uint8_t& result)
 
     count = count * 10u + static_cast<uint32_t>(*digit - '0');
   }
+
   result = static_cast<uint8_t>(count);
   return true;
 }
@@ -53,19 +56,23 @@ namespace pixeler
   {
     if (_started)
       return true;
+
     if (*_serial)
     {
-      log_e("UART GPS вже використовується");
+      log_e("%s", UART_IN_USE_ERROR);
       return false;
     }
+
     if (_serial->setRxBufferSize(UART_RX_BUFFER_SIZE) < UART_RX_BUFFER_SIZE)
     {
-      log_e("Не вдалося налаштувати RX-буфер GPS");
+      log_e("%s", UART_BUFFER_ERROR);
       return false;
     }
+
     _serial->begin(_BAUD_RATE, SERIAL_8N1, _PIN_RX, _PIN_TX);
     if (!*_serial)
       return false;
+
     _fix = {};
     _length = 0;
     _receiving = false;
@@ -77,6 +84,7 @@ namespace pixeler
   {
     if (!_started)
       return;
+
     _serial->end();
     _started = false;
     _fix.valid = false;
@@ -86,11 +94,13 @@ namespace pixeler
   {
     if (!_started)
       return;
+
     for (uint16_t i = 0; i < MAX_BYTES_PER_POLL && _serial->available() > 0; ++i)
     {
       const int byte = _serial->read();
       if (byte < 0)
         break;
+
       const char c = static_cast<char>(byte);
       if (c == '$')
       {
@@ -135,8 +145,10 @@ namespace pixeler
     const size_t length = strlen(text);
     if (length < degree_digits + 2u || hemisphere[0] == '\0' || hemisphere[1] != '\0')
       return false;
+
     if (latitude ? hemisphere[0] != 'N' && hemisphere[0] != 'S' : hemisphere[0] != 'E' && hemisphere[0] != 'W')
       return false;
+
     uint32_t degrees = 0;
     for (uint8_t i = 0; i < degree_digits; ++i)
     {
@@ -144,14 +156,17 @@ namespace pixeler
         return false;
       degrees = degrees * 10u + static_cast<uint32_t>(text[i] - '0');
     }
+
     const char* minutes_text = text + degree_digits;
     if (minutes_text[0] < '0' || minutes_text[0] > '9' || minutes_text[1] < '0' || minutes_text[1] > '9')
       return false;
+
     float minutes = static_cast<float>((minutes_text[0] - '0') * 10 + minutes_text[1] - '0');
     if (minutes_text[2])
     {
       if (minutes_text[2] != '.' || !minutes_text[3])
         return false;
+
       float factor = 0.1f;
       for (const char* digit = minutes_text + 3; *digit; ++digit)
       {
@@ -161,9 +176,11 @@ namespace pixeler
         factor *= 0.1f;
       }
     }
+
     const uint32_t limit = latitude ? 90u : 180u;
     if (minutes >= 60.0f || degrees > limit || (degrees == limit && minutes > 0.0f))
       return false;
+
     result = static_cast<float>(degrees) + minutes / 60.0f;
     if (hemisphere[0] == 'S' || hemisphere[0] == 'W')
       result = -result;
@@ -174,9 +191,11 @@ namespace pixeler
   {
     if (strlen(date) != 6 || strlen(time) < 6)
       return false;
+
     for (uint8_t i = 0; i < 6; ++i)
       if (date[i] < '0' || date[i] > '9' || time[i] < '0' || time[i] > '9')
         return false;
+
     if (time[6])
     {
       if (time[6] != '.' || !time[7])
@@ -185,6 +204,7 @@ namespace pixeler
         if (*digit < '0' || *digit > '9')
           return false;
     }
+
     const uint8_t day = (date[0] - '0') * 10 + date[1] - '0';
     const uint8_t month = (date[2] - '0') * 10 + date[3] - '0';
     const uint16_t year = 2000u + (date[4] - '0') * 10u + date[5] - '0';
@@ -193,10 +213,12 @@ namespace pixeler
     const uint8_t second = (time[4] - '0') * 10 + time[5] - '0';
     if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59)
       return false;
+
     const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     const uint8_t max_day = DAYS_IN_MONTH[month - 1] + (month == 2 && leap ? 1 : 0);
     if (day < 1 || day > max_day)
       return false;
+
     result.year = year;
     result.month = month;
     result.day = day;
@@ -213,6 +235,7 @@ namespace pixeler
     char* star = strchr(_sentence, '*');
     if (!star || star[1] == '\0' || star[2] == '\0' || star[3] != '\0')
       return false;
+
     uint8_t checksum = 0;
     for (const char* p = _sentence; p < star; ++p)
       checksum ^= static_cast<uint8_t>(*p);
@@ -229,6 +252,7 @@ namespace pixeler
         value = static_cast<uint8_t>(digit - 'a' + 10);
       else
         return false;
+
       expected = static_cast<uint8_t>((expected << 4) | value);
     }
     if (checksum != expected)
@@ -261,6 +285,7 @@ namespace pixeler
   {
     if (strlen(fields[0]) != NMEA_SENTENCE_ID_LENGTH)
       return;
+
     _fix.activity_updated_at = millis();
     _fix.activity_valid = true;
     if (strcmp(fields[0] + 2, SENTENCE_GSV) == 0)
@@ -268,6 +293,7 @@ namespace pixeler
       parseVisibleSatellites(fields, field_count);
       return;
     }
+
     const bool rmc = strcmp(fields[0] + 2, SENTENCE_RMC) == 0;
     const bool gga = strcmp(fields[0] + 2, SENTENCE_GGA) == 0;
     parsePosition(fields, field_count, rmc, gga);
@@ -288,15 +314,20 @@ namespace pixeler
   {
     if (gga)
       _fix.satellites_used_valid = false;
+
     if ((!rmc && !gga) || field_count < 7)
       return;
-    const bool valid = rmc ? strcmp(fields[2], RMC_STATUS_ACTIVE) == 0 && (field_count <= 12 || strcmp(fields[12], RMC_MODE_NO_FIX) != 0)
-                           : fields[6][0] >= '1' && fields[6][0] <= '8' && fields[6][1] == '\0';
+
+    const bool valid = rmc
+        ? strcmp(fields[2], RMC_STATUS_ACTIVE) == 0 &&
+              (field_count <= 12 || strcmp(fields[12], RMC_MODE_NO_FIX) != 0)
+        : fields[6][0] >= '1' && fields[6][0] <= '8' && fields[6][1] == '\0';
     if (!valid)
     {
       invalidatePosition(rmc);
       return;
     }
+
     const uint8_t lat_index = rmc ? 3 : 2;
     const uint8_t lon_index = rmc ? 5 : 4;
     float latitude = 0.0f, longitude = 0.0f;
@@ -306,6 +337,7 @@ namespace pixeler
       invalidatePosition(rmc);
       return;
     }
+
     _fix.latitude = latitude;
     _fix.longitude = longitude;
     _fix.updated_at = millis();

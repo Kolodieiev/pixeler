@@ -5,6 +5,8 @@ static constexpr UBaseType_t GPS_TASK_PRIORITY = 10;
 static constexpr BaseType_t GPS_TASK_CORE = 0;
 static constexpr unsigned long GPS_TASK_DELAY = 10UL;
 static constexpr char GPS_TASK_NAME[] = "gps";
+static constexpr char GPS_QUEUE_ERROR[] = "Не вдалося передати стан GPS";
+static constexpr char GPS_STOP_ERROR[] = "Не вдалося завершити задачу GPS";
 
 namespace pixeler
 {
@@ -29,9 +31,11 @@ namespace pixeler
   {
     if (_task)
       return true;
+
     _queue = xQueueCreate(1, sizeof(GpsFix));
     if (!_queue)
       return false;
+
     _stopped = xSemaphoreCreateBinary();
     if (!_stopped)
     {
@@ -39,11 +43,13 @@ namespace pixeler
       _queue = nullptr;
       return false;
     }
+
     if (!_gps->begin())
     {
       releaseSyncObjects();
       return false;
     }
+
     if (xTaskCreatePinnedToCore(taskEntry, GPS_TASK_NAME, GPS_TASK_STACK_SIZE, this, GPS_TASK_PRIORITY, &_task, GPS_TASK_CORE) != pdPASS)
     {
       _gps->end();
@@ -51,6 +57,7 @@ namespace pixeler
       _task = nullptr;
       return false;
     }
+
     return true;
   }
 
@@ -58,6 +65,7 @@ namespace pixeler
   {
     if (!_task)
       return;
+
     xTaskNotifyGive(_task);
     while (xSemaphoreTake(_stopped, portMAX_DELAY) != pdTRUE)
       delay(1);
@@ -79,11 +87,13 @@ namespace pixeler
       self->_gps->poll();
       const GpsFix fix = self->_gps->getFix();
       if (xQueueOverwrite(self->_queue, &fix) != pdPASS)
-        log_e("Не вдалося передати стан GPS");
+        log_e("%s", GPS_QUEUE_ERROR);
+
       delay(GPS_TASK_DELAY);
     }
     if (xSemaphoreGive(self->_stopped) != pdTRUE)
-      log_e("Не вдалося завершити задачу GPS");
+      log_e("%s", GPS_STOP_ERROR);
+
     vTaskDelete(nullptr);
   }
 }  // namespace pixeler
