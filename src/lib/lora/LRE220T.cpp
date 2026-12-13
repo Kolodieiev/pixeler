@@ -35,11 +35,6 @@ namespace pixeler
     _lbt_enabled = enabled;
   }
 
-  uint8_t LRE220T::selectSubPacketCode() const
-  {
-    return SUB_PACK_200B;
-  }
-
   void LRE220T::configShadowReg()
   {
     _shadow_regs[0] = 0u;
@@ -51,7 +46,7 @@ namespace pixeler
                                            (static_cast<uint8_t>(_air_data_rate) & 0x07u));
 
     // REG1 (0x03): [7:6] sub-packet, [5] RSSI ambient (0), [4:2] reserved (0), [1:0] power
-    _shadow_regs[3] = static_cast<uint8_t>((selectSubPacketCode() << 6) |
+    _shadow_regs[3] = static_cast<uint8_t>((SUB_PACK_200B << 6) |
                                            (static_cast<uint8_t>(_transmit_power) & 0x03u));
 
     // REG2 (0x04): channel (0..83 -> 410.125..493.125 МГц)

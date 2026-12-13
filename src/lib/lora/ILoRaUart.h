@@ -190,8 +190,14 @@ namespace pixeler
       RX_CRC
     };
 
-    bool enterConfigMode();
-    bool enterNormalMode();
+    /**
+     * @brief Перемикає апаратний режим модуля та переналаштовує UART.
+     *
+     * @param mode Режим, у який потрібно перевести модуль.
+     * @return true - Якщо перемикання виконано успішно.
+     * @return false - Якщо модуль не готовий або UART не запущено.
+     */
+    bool enterMode(Mode mode);
     void pollRx();
     void resetRxState();
     static uint8_t calcCrc8(uint8_t init_byte, const uint8_t* data, uint8_t len);

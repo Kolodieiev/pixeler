@@ -74,6 +74,8 @@ static constexpr uint8_t RX_GAIN_BOOSTED{0x96u};
 static constexpr uint8_t OCP_140MA{0x38u};
 static constexpr uint8_t SYNC_WORD_RESET_MSB{0x14u};
 static constexpr uint8_t SYNC_WORD_RESET_LSB{0x24u};
+static constexpr uint8_t PREAMBLE_SHORT_SF_SYMBOLS{12u};
+static constexpr uint8_t PREAMBLE_SYMBOLS{8u};
 
 static constexpr uint16_t IRQ_TX_DONE{0x0001u};
 static constexpr uint16_t IRQ_RX_DONE{0x0002u};
@@ -146,6 +148,30 @@ namespace pixeler
     digitalWrite(_pins.pin_rst, HIGH);
     delay(5);
 
+    if (!initRadio())
+      return false;
+
+    if (_pins.pin_dio1 >= 0)
+    {
+      __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
+      attachInterruptArg(static_cast<uint8_t>(_pins.pin_dio1), onDio1Isr, this, RISING);
+    }
+
+    _mode = MODE_SLEEP;
+    _is_inited = true;
+
+    if (!applySettings())
+    {
+      end();
+      return false;
+    }
+
+    log_i("E22-400M30S (SX1268) успішно ініціалізовано");
+    return true;
+  }
+
+  bool LRE22M::initRadio()
+  {
     if (!waitWhileBusy())
     {
       log_e("E22-400M30S не вийшов зі стану BUSY після скидання");
@@ -217,26 +243,7 @@ namespace pixeler
     writeCommand(OP_SET_DIO_IRQ_PARAMS, irq_params, sizeof(irq_params));
     clearIrqStatus(IRQ_ALL);
 
-    if (!_io_ok)
-      return false;
-
-    if (_pins.pin_dio1 >= 0)
-    {
-      __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
-      attachInterruptArg(static_cast<uint8_t>(_pins.pin_dio1), onDio1Isr, this, RISING);
-    }
-
-    _mode = MODE_SLEEP;
-    _is_inited = true;
-
-    if (!applySettings())
-    {
-      end();
-      return false;
-    }
-
-    log_i("E22-400M30S (SX1268) успішно ініціалізовано");
-    return true;
+    return _io_ok;
   }
 
   void LRE22M::end()
@@ -885,7 +892,7 @@ namespace pixeler
 
   void LRE22M::applyPacketParams(uint8_t payload_len)
   {
-    const uint16_t preamble_len = (_sf <= SF_6) ? 12u : 8u;
+    const uint16_t preamble_len = (_sf <= SF_6) ? PREAMBLE_SHORT_SF_SYMBOLS : PREAMBLE_SYMBOLS;
 
     const uint8_t params[6]{
         static_cast<uint8_t>(preamble_len >> 8),
@@ -1029,7 +1036,7 @@ namespace pixeler
 
     const uint32_t sf_val = static_cast<uint32_t>(_sf);
     const uint32_t sym_us = (1u << sf_val) * bw_us_mult;
-    const uint32_t preamble_syms = ((_sf <= SF_6) ? 12u : 8u) + 5u;
+    const uint32_t preamble_syms = ((_sf <= SF_6) ? PREAMBLE_SHORT_SF_SYMBOLS : PREAMBLE_SYMBOLS) + 5u;
     const uint32_t bits_per_block = 4u * (sf_val - (needsLdro() ? 2u : 0u));
     const uint32_t payload_bits = 8u * static_cast<uint32_t>(payload_len) + 44u;
     const uint32_t blocks = (payload_bits + bits_per_block - 1u) / bits_per_block;

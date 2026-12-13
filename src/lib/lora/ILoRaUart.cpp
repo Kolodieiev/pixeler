@@ -59,7 +59,7 @@ namespace pixeler
     if (_pins.pin_aux >= 0)
       pinMode(_pins.pin_aux, INPUT);
 
-    if (!enterConfigMode())
+    if (!enterMode(MODE_SLEEP))
     {
       if (_uart_started)
       {
@@ -91,7 +91,7 @@ namespace pixeler
     if (!_is_inited)
       return;
 
-    if (!enterConfigMode())
+    if (!enterMode(MODE_SLEEP))
       log_e("Не вдалося перевести UART LoRa в режим сну");
     if (_uart_started)
     {
@@ -115,7 +115,7 @@ namespace pixeler
 
     const Mode prev_mode = _mode;
 
-    if (!enterConfigMode())
+    if (!enterMode(MODE_SLEEP))
       return false;
     flushRx();
     configShadowReg();
@@ -125,7 +125,7 @@ namespace pixeler
     if (!ok)
       log_e("Помилка запису налаштувань у LoRa");
 
-    if (prev_mode == MODE_NORMAL && ok && !enterNormalMode())
+    if (prev_mode == MODE_NORMAL && ok && !enterMode(MODE_NORMAL))
       return false;
 
     return ok;
@@ -143,12 +143,12 @@ namespace pixeler
         log_e("Налаштування UART LoRa не застосовано");
         return;
       }
-      if (!enterNormalMode())
+      if (!enterMode(MODE_NORMAL))
         log_e("Не вдалося перейти в нормальний режим UART LoRa");
     }
     else
     {
-      if (!enterConfigMode())
+      if (!enterMode(MODE_SLEEP))
         log_e("Не вдалося перейти в режим сну UART LoRa");
     }
   }
@@ -313,9 +313,9 @@ namespace pixeler
     return _use_framing ? static_cast<uint8_t>(payload_len + FRAME_OVERHEAD) : payload_len;
   }
 
-  bool ILoRaUart::enterConfigMode()
+  bool ILoRaUart::enterMode(Mode mode)
   {
-    if (_uart_started && _mode == MODE_NORMAL)
+    if (mode == MODE_SLEEP && _uart_started && _mode == MODE_NORMAL)
     {
       _serial->flush();
       delay(2);
@@ -323,8 +323,9 @@ namespace pixeler
     if (!waitWhileBusy())
       return false;
 
-    digitalWrite(_pins.pin_m0, HIGH);
-    digitalWrite(_pins.pin_m1, HIGH);
+    const uint8_t pin_level = mode == MODE_SLEEP ? HIGH : LOW;
+    digitalWrite(_pins.pin_m0, pin_level);
+    digitalWrite(_pins.pin_m1, pin_level);
     delay((_pins.pin_aux < 0) ? MODE_SWITCH_SETTLE_NO_AUX_MS : MODE_SWITCH_SETTLE_AUX_MS);
     if (!waitWhileBusy())
     {
@@ -346,7 +347,8 @@ namespace pixeler
       _settings_valid = false;
       return false;
     }
-    _serial->begin(CONFIG_BAUD_RATE, SERIAL_8N1, _pins.pin_rx, _pins.pin_tx);
+    _serial->begin(mode == MODE_SLEEP ? CONFIG_BAUD_RATE : NORMAL_BAUD_RATE,
+                   SERIAL_8N1, _pins.pin_rx, _pins.pin_tx);
     _uart_started = static_cast<bool>(*_serial);
     if (!_uart_started)
     {
@@ -354,49 +356,12 @@ namespace pixeler
       _settings_valid = false;
       return false;
     }
-    resetRxState();
-    _mode = MODE_SLEEP;
-    return true;
-  }
+    if (mode == MODE_SLEEP)
+      resetRxState();
+    else
+      flushRx();
 
-  bool ILoRaUart::enterNormalMode()
-  {
-    if (!waitWhileBusy())
-      return false;
-
-    digitalWrite(_pins.pin_m0, LOW);
-    digitalWrite(_pins.pin_m1, LOW);
-    delay((_pins.pin_aux < 0) ? MODE_SWITCH_SETTLE_NO_AUX_MS : MODE_SWITCH_SETTLE_AUX_MS);
-    if (!waitWhileBusy())
-    {
-      if (_uart_started)
-        _serial->end();
-      _uart_started = false;
-      _is_inited = false;
-      _settings_valid = false;
-      return false;
-    }
-
-    if (_uart_started)
-      _serial->end();
-
-    _uart_started = false;
-    if (_serial->setRxBufferSize(UART_RX_FIFO_SIZE) < UART_RX_FIFO_SIZE)
-    {
-      _is_inited = false;
-      _settings_valid = false;
-      return false;
-    }
-    _serial->begin(NORMAL_BAUD_RATE, SERIAL_8N1, _pins.pin_rx, _pins.pin_tx);
-    _uart_started = static_cast<bool>(*_serial);
-    if (!_uart_started)
-    {
-      _is_inited = false;
-      _settings_valid = false;
-      return false;
-    }
-    flushRx();
-    _mode = MODE_NORMAL;
+    _mode = mode;
     return true;
   }
 

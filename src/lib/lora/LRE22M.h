@@ -228,6 +228,13 @@ namespace pixeler
   private:
     static void IRAM_ATTR onDio1Isr(void* arg);
 
+    /**
+     * @brief Ініціалізує та калібрує радіочип після апаратного скидання.
+     *
+     * @return true - Якщо радіочип успішно налаштовано.
+     * @return false - Якщо чип не відповідає або сталася помилка обміну.
+     */
+    bool initRadio();
     bool waitWhileBusy() const;
     void wakeUp();
     void enterSleep(uint8_t sleep_cfg);

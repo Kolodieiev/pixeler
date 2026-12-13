@@ -42,8 +42,6 @@ namespace pixeler
     bool readRegisters() final override;
 
   private:
-    uint8_t selectSubPacketCode() const;
-
     uint16_t _crypt_key{0};
     uint8_t _shadow_regs[8]{};
     bool _lbt_enabled{false};
