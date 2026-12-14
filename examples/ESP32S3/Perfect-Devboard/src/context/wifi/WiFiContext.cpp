@@ -85,11 +85,6 @@ void WiFiContext::selectNetwork()
 
 void WiFiContext::leaveWiFi()
 {
-  // TODO: WiFiManager копіює callback і аргумент перед викликом поза своїм блокуванням.
-  // Якщо подія вже отримала цей вказівник, скасування реєстрації не чекає її завершення:
-  // після знищення контексту callback може звернутися до звільненої пам'яті.
-  // Потрібен узгоджений механізм очікування активних callback у WiFiManager;
-  // локально не виправлено, бо це змінює контракт синхронізації між класами.
   _wifi.onScanComplete(nullptr, nullptr);
   _wifi.onConnectComplete(nullptr, nullptr);
   openContext(new MenuContext());
@@ -503,11 +498,6 @@ void WiFiContext::scanCompleteHandler(void* arg)
 
 void WiFiContext::connectToSSID(const String& ssid)
 {
-  // TODO: SSID з ефіру використовується WiFiManager як ім'я файла без перевірки компонентів шляху.
-  // Мережа з "/" або "../" у назві може залежно від файлової системи спрямувати читання,
-  // запис чи видалення за межі каталогу Wi-Fi і пошкодити інші дані.
-  // Потрібна безпечна схема кодування SSID та міграція збережених записів у WiFiManager;
-  // локальна заборона змінить підтримувані назви й не захистить інших його користувачів.
   if (_wifi.isBusy())
   {
     showToast(STR_WIFI_BUSY, TOAST_LENGTH_SHORT);
@@ -546,9 +536,7 @@ void WiFiContext::handleConnectionResult(const String& ssid, wl_status_t status,
     return;
   }
 
-  // TODO: WiFiManager не відрізняє відкриту мережу від відсутнього запису та не записує порожній пароль.
-  // Потрібен узгоджений формат збереження; інакше після перезапуску мережа не буде відомою.
-  if (password && (password->isEmpty() || !_wifi.saveSSID(ssid, *password)))
+  if (password && !_wifi.saveSSID(ssid, *password))
     showToast(STR_SAVE_PASSWORD_ERR, TOAST_LENGTH_LONG);
   else
   {

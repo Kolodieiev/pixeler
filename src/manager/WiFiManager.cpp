@@ -5,8 +5,12 @@
 #include <algorithm>
 
 #include "SettingsManager.h"
+#include "util/MutexGuard.h"
 
 static constexpr char STR_PREF_WIFI_POWER[] = "wifipower";
+static constexpr char NETWORKS_SUBDIR[] = "wifi_networks";
+static constexpr char HEX_DIGITS[] = "0123456789ABCDEF";
+static constexpr uint8_t MAX_SSID_BYTES{32};
 
 static constexpr char STR_ERR_WIFI_BUSY[] = "WiFi-модуль зайнятий";
 static constexpr char STR_ERR_EMPTY_SSID[] = "SSID не може бути порожній";
@@ -172,10 +176,53 @@ namespace pixeler
     return true;
   }
 
-  bool WiFiManager::tryConnectToKnown(const String& ssid, const uint8_t wifi_chan, const bool autoreconnect)
+  /**
+   * @brief Кодує байти SSID у HEX, щоб ім'я файла не залежало від роздільників шляху та регістру на FAT.
+   *
+   * @param ssid Ім'я мережі розміром від 1 до 32 байтів.
+   * @return Ім'я файла або порожній рядок у разі помилки.
+   */
+  static String ssidFileName(const String& ssid)
   {
-    const String pwd = getSSIDKey(ssid);
-    if (pwd.isEmpty())
+    String name;
+    if (ssid.isEmpty() || ssid.length() > MAX_SSID_BYTES || !name.reserve(ssid.length() * 2))
+      return emptyString;
+
+    for (size_t i = 0; i < ssid.length(); ++i)
+    {
+      const uint8_t byte = static_cast<uint8_t>(ssid[i]);
+      name += HEX_DIGITS[byte >> 4];
+      name += HEX_DIGITS[byte & 0x0F];
+    }
+
+    return name;
+  }
+
+  /**
+   * @brief Читає запис мережі: «0» для відкритої або «1» і пароль для захищеної.
+   *
+   * @param ssid Ім'я мережі.
+   * @param[out] pwd Пароль або порожній рядок для відкритої мережі.
+   * @return true для збереженої мережі, false за відсутності запису або помилки читання чи формату.
+   */
+  static bool loadSSID(const String& ssid, String& pwd)
+  {
+    const String name = ssidFileName(ssid);
+    if (name.isEmpty())
+      return false;
+
+    pwd = SettingsManager::get(name, NETWORKS_SUBDIR);
+    if (pwd != "0" && (pwd.length() < 2 || pwd[0] != '1'))
+      return false;
+
+    pwd.remove(0, 1);
+    return true;
+  }
+
+  bool WiFiManager::tryConnectToKnown(const String& ssid, uint8_t wifi_chan, bool autoreconnect)
+  {
+    String pwd;
+    if (!loadSSID(ssid, pwd))
       return false;
 
     return tryConnectTo(ssid, pwd, wifi_chan, autoreconnect);
@@ -183,49 +230,36 @@ namespace pixeler
 
   bool WiFiManager::saveSSID(const String& ssid, const String& pwd) const
   {
-    if (ssid.isEmpty())
-    {
-      log_e("%s", STR_ERR_EMPTY_SSID);
+    const String name = ssidFileName(ssid);
+    String record;
+    if (name.isEmpty() || !record.reserve(pwd.length() + 1))
       return false;
-    }
 
-    return SettingsManager::set(ssid, pwd, STR_WIFI_SUBDIR);
+    record += pwd.isEmpty() ? '0' : '1';
+    record += pwd;
+    return SettingsManager::set(name, record, NETWORKS_SUBDIR);
   }
 
   bool WiFiManager::forgetSSID(const String& ssid) const
   {
-    if (ssid.isEmpty())
-    {
-      log_e("%s", STR_ERR_EMPTY_SSID);
-      return false;
-    }
-
-    return SettingsManager::remove(ssid, STR_WIFI_SUBDIR);
+    const String name = ssidFileName(ssid);
+    return !name.isEmpty() && SettingsManager::remove(name, NETWORKS_SUBDIR);
   }
 
   bool WiFiManager::hasKnownSSID(const String& ssid) const
   {
-    if (ssid.isEmpty())
-    {
-      log_e("%s", STR_ERR_EMPTY_SSID);
-      return false;
-    }
-
-    const String pwd = SettingsManager::get(ssid, STR_WIFI_SUBDIR);
-    return !pwd.isEmpty();
+    String pwd;
+    return loadSSID(ssid, pwd);
   }
 
   String WiFiManager::getSSIDKey(const String& ssid) const
   {
-    if (ssid.isEmpty())
+    String pwd;
+    if (!loadSSID(ssid, pwd))
     {
-      log_e("%s", STR_ERR_EMPTY_SSID);
+      log_e("%s %s", STR_ERR_UNKNOWN_SSID, ssid.c_str());
       return emptyString;
     }
-
-    String pwd = SettingsManager::get(ssid, STR_WIFI_SUBDIR);
-    if (pwd.isEmpty())
-      log_e("%s %s", STR_ERR_UNKNOWN_SSID, ssid.c_str());
 
     return pwd;
   }
@@ -284,24 +318,40 @@ namespace pixeler
     return result;
   }
 
+  template <typename Handler>
+  void WiFiManager::replaceHandler(OperationState operation, Handler& slot, void*& slot_arg, Handler& handler, void* arg)
+  {
+    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
+    while (true)
+    {
+      {
+        MutexGuard lock(_mutex);
+        if (_callback_task == current_task)
+        {
+          log_e("Не можна змінювати підписки WiFi з обробника WiFiManager");
+          esp_restart();
+        }
+
+        if (_active_callback != operation)
+        {
+          slot.swap(handler);
+          slot_arg = slot ? arg : nullptr;
+          return;
+        }
+      }
+
+      delay(1);
+    }
+  }
+
   void WiFiManager::onConnectComplete(ConnectCompleteHandler handler, void* arg)
   {
-    if (!_mutex || xSemaphoreTake(_mutex, portMAX_DELAY) != pdTRUE)
-      return;
-
-    _connect_complete_handler = std::move(handler);
-    _connect_complete_handler_arg = arg;
-    xSemaphoreGive(_mutex);
+    replaceHandler(OP_CONNECTING, _connect_complete_handler, _connect_complete_handler_arg, handler, arg);
   }
 
   void WiFiManager::onScanComplete(ScanCompleteHandler handler, void* arg)
   {
-    if (!_mutex || xSemaphoreTake(_mutex, portMAX_DELAY) != pdTRUE)
-      return;
-
-    _scan_complete_handler = std::move(handler);
-    _scan_complete_handler_arg = arg;
-    xSemaphoreGive(_mutex);
+    replaceHandler(OP_SCANNING, _scan_complete_handler, _scan_complete_handler_arg, handler, arg);
   }
 
   bool WiFiManager::startScan()
@@ -443,8 +493,8 @@ namespace pixeler
       return false;
     }
 
-    if (isEnabled())
-      setPower(power_lvl);
+    if (isEnabled() && !setPower(power_lvl))
+      return false;
 
     return savePowerSettings(power_lvl);
   }
@@ -604,54 +654,57 @@ namespace pixeler
 
   void WiFiManager::handleConnDone(const wl_status_t conn_status)
   {
-    ConnectCompleteHandler handler{nullptr};
-    void* arg{nullptr};
     String ssid;
-
-    if (!_mutex || xSemaphoreTake(_mutex, portMAX_DELAY) != pdTRUE)
-      return;
-
-    if (_op_state != OP_CONNECTING)
     {
-      xSemaphoreGive(_mutex);
-      return;
+      MutexGuard lock(_mutex);
+      if (_op_state != OP_CONNECTING)
+        return;
+
+      _op_state = OP_IDLE;
+      if (!_connect_complete_handler)
+        return;
+
+      ssid = _last_ssid;
+      _active_callback = OP_CONNECTING;
+      _callback_task = xTaskGetCurrentTaskHandle();
     }
 
-    _op_state = OP_IDLE;
-    handler = _connect_complete_handler;
-    arg = _connect_complete_handler_arg;
-    ssid = _last_ssid;
-    xSemaphoreGive(_mutex);
-
     log_i("WiFi.status: %d", conn_status);
+    _connect_complete_handler(_connect_complete_handler_arg, ssid, conn_status);
 
-    if (handler)
-      handler(arg, ssid, conn_status);
+    MutexGuard lock(_mutex);
+    _active_callback = OP_IDLE;
+    _callback_task = nullptr;
   }
 
   void WiFiManager::handleScanDone()
   {
-    ScanCompleteHandler handler{nullptr};
-    void* arg{nullptr};
-
-    if (!_mutex || xSemaphoreTake(_mutex, portMAX_DELAY) != pdTRUE)
-      return;
-
-    if (_op_state != OP_SCANNING)
+    bool has_handler;
     {
-      xSemaphoreGive(_mutex);
+      MutexGuard lock(_mutex);
+      if (_op_state != OP_SCANNING)
+        return;
+
+      _op_state = OP_IDLE;
+      has_handler = static_cast<bool>(_scan_complete_handler);
+      if (has_handler)
+      {
+        _active_callback = OP_SCANNING;
+        _callback_task = xTaskGetCurrentTaskHandle();
+      }
+    }
+
+    if (!has_handler)
+    {
+      WiFi.scanDelete();
       return;
     }
 
-    _op_state = OP_IDLE;
-    handler = _scan_complete_handler;
-    arg = _scan_complete_handler_arg;
-    xSemaphoreGive(_mutex);
+    _scan_complete_handler(_scan_complete_handler_arg);
 
-    if (handler)
-      handler(arg);
-    else
-      WiFi.scanDelete();
+    MutexGuard lock(_mutex);
+    _active_callback = OP_IDLE;
+    _callback_task = nullptr;
   }
 
   void WiFiManager::onEvent(const WiFiEvent_t event)

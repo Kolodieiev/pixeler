@@ -45,7 +45,7 @@ namespace pixeler
     bool tryConnectTo(const String& ssid, const String& pwd, uint8_t wifi_chan = 0u, bool autoreconnect = false);
 
     /**
-     * @brief Запускає асинхронну спробу підключення до відомої точки доступу із заданими параметрами.
+     * @brief Запускає асинхронне підключення до збереженої мережі, зокрема відкритої.
      *
      * @param ssid Ім'я точки доступу
      * @param wifi_chan Канал WiFi (0 - автовибір, 1..13 - фіксований канал)
@@ -59,8 +59,8 @@ namespace pixeler
     /**
      * @brief Зберігає ім'я точки доступу та пароль до неї без шифрування на карту пам'яті.
      *
-     * @param ssid Ім'я точки доступу
-     * @param pwd Пароль точки доступу
+     * @param ssid Ім'я точки доступу від 1 до 32 байтів. Регістр має значення.
+     * @param pwd Пароль точки доступу або порожній рядок для відкритої мережі.
      * @return true - Якщо збереження було виконано успішно. false - Інакше
      */
     bool saveSSID(const String& ssid, const String& pwd) const;
@@ -74,10 +74,10 @@ namespace pixeler
     bool forgetSSID(const String& ssid) const;
 
     /**
-     * @brief Повертає значення, яке вказує, чи збережено пароль до точки на карті пам'яті.
+     * @brief Перевіряє наявність запису мережі на карті пам'яті.
      *
      * @param ssid Ім'я точки доступу
-     * @return true - Якщо пароль до точки доступу збережено на карті пам'яті. false - Інакше
+     * @return true для збереженої мережі, включно з відкритою, false за відсутності запису або помилки.
      */
     bool hasKnownSSID(const String& ssid) const;
 
@@ -85,8 +85,8 @@ namespace pixeler
      * @brief Повертає пароль від точки доступу, яку було збережено раніше на карту пам'яті.
      *
      * @param ssid Ім'я точки доступу
-     * @return String - пароль від точки доступу.
-     * Порожній рядок, якщо не вдалося отримати збережене значення
+     * @return Пароль або порожній рядок для відкритої мережі чи за помилки читання.
+     * Для перевірки наявності запису використовуйте hasKnownSSID().
      */
     String getSSIDKey(const String& ssid) const;
 
@@ -104,18 +104,31 @@ namespace pixeler
     bool createAP(const String& ssid, const String& pwd, uint8_t max_connection = 1u, uint8_t wifi_chan = 1u, bool is_hidden = false);
 
     /**
-     * @brief Встановлює обробник події, який буде викликано після завершення спроби підключення до точки доступу.
+     * @brief Встановлює обробник завершення спроби підключення до точки доступу.
+     * Посилання на SSID дійсне лише протягом виклику.
      *
-     * @param handler Асинхронний обробник події завершення спроби підключення до точки доступу
-     * @param arg Аргумент, що буде передано обробнику
+     * Правила для onConnectComplete() та onScanComplete():
+     * - Підпишіться до запуску операції. Подію отримує обробник, встановлений
+     *   на момент її обробки в задачі WiFi. Заміна підписки не скасовує операцію.
+     * - Заміна або відписка чекає завершення поточного виклику цієї підписки.
+     *   Перед знищенням отримувача скиньте всі його підписки через (nullptr, nullptr).
+     *   Це не скасовує завдань, уже переданих через post().
+     * - Обробник виконується без м'ютекса менеджера. Не чекайте в ньому задачу,
+     *   яка відписується. Зміна підписок із самого обробника перезапускає пристрій.
+     *   Для цього передайте запит задачі власника.
+     *
+     * @param handler Обробник або nullptr для синхронної відписки.
+     * @param arg Аргумент обробника без передачі права власності.
      */
     void onConnectComplete(ConnectCompleteHandler handler, void* arg);
 
     /**
-     * @brief Встановлює обробник події, який буде викликано після завершення сканування точок WiFi.
+     * @brief Встановлює обробник завершення сканування. Без обробника результати видаляються.
+     * Для відписки викличте onScanComplete(nullptr, nullptr) поза обробником.
+     * Метод дочекається завершення активного виклику. Інші правила див. onConnectComplete().
      *
-     * @param handler Асинхронний обробник події завершення сканування
-     * @param arg Аргумент, що буде передано обробнику
+     * @param handler Обробник або nullptr для синхронної відписки.
+     * @param arg Аргумент обробника без передачі права власності.
      */
     void onScanComplete(ScanCompleteHandler handler, void* arg);
 
@@ -148,10 +161,13 @@ namespace pixeler
     /**
      * @brief Встановлює потужність передачі модуля WiFi (якщо модуль увімкнено)
      * та зберігає налаштування потужності на карту пам'яті.
+     * Якщо модуль відхилив рівень, налаштування не записується. Якщо запис на карту
+     * не вдався, вже застосований рівень залишається активним.
      * Налаштування будуть зчитані та застосовані автоматично під час наступного увімкнення модуля WiFi.
      *
      * @param power_lvl Рівень потужності WiFi
-     * @return true - Якщо налаштування успішно збережено на карту пам'яті. false - Інакше
+     * @return true, якщо рівень збережено і, для увімкненого модуля, застосовано.
+     * false за помилки застосування або збереження.
      */
     bool savePower(WiFiPowerLevel power_lvl);
 
@@ -205,6 +221,7 @@ namespace pixeler
 
     /**
      * @brief Зупиняє поточні операції, відключається від точки доступу та вимикає модуль WiFi.
+     * Не скидає підписки й не чекає завершення обробників.
      */
     void disable();
 
@@ -252,6 +269,18 @@ namespace pixeler
     WiFiPowerLevel readPowerSettings() const;
     bool savePowerSettings(WiFiPowerLevel power_lvl) const;
 
+    /**
+     * @brief Замінює підписку після завершення її активного виклику.
+     *
+     * @param operation Операція, завершення якої обробляє підписка.
+     * @param[in,out] slot Поле обробника.
+     * @param[out] slot_arg Поле аргументу підписки.
+     * @param[in,out] handler Новий обробник, який отримає попереднє значення після обміну.
+     * @param arg Аргумент нового обробника.
+     */
+    template <typename Handler>
+    void replaceHandler(OperationState operation, Handler& slot, void*& slot_arg, Handler& handler, void* arg);
+
     void handleConnDone(wl_status_t conn_status);
     void handleScanDone();
 
@@ -263,12 +292,14 @@ namespace pixeler
     String _last_ssid;
 
     SemaphoreHandle_t _mutex{nullptr};
+    TaskHandle_t _callback_task{nullptr};
     void* _scan_complete_handler_arg{nullptr};
     void* _connect_complete_handler_arg{nullptr};
     uint32_t _op_start_ms{0u};
     uint32_t _op_timeout_ms{0u};
 
     OperationState _op_state{OP_IDLE};
+    OperationState _active_callback{OP_IDLE};
     bool _events_registered{false};
   };
 
