@@ -522,9 +522,6 @@ namespace chess
     else if (type == TYPE_KING)
       static_cast<KingObj*>(piece)->markMoved();
 
-    // TODO: На останній горизонталі пішак автоматично стає ферзем. Для вибору
-    // іншої фігури потрібні діалог, підтримка в PawnObj та передача вибору
-    // мережевим гравцям, інакше їхні позиції розійдуться.
     if (pawn && (to.y == 0 || to.y == LAST_INDEX))
       static_cast<PawnObj*>(piece)->turnIntoQueen();
 
