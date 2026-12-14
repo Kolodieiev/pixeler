@@ -1,5 +1,7 @@
 #include "Mp3Context.h"
 
+#include <algorithm>
+
 #include "../WidgetCreator.h"
 #include "./res/clock.h"
 #include "./res/forward.h"
@@ -12,12 +14,8 @@
 #include "widget/menu/item/ToggleItem.h"
 
 static constexpr BaseType_t AUDIO_TASK_CORE = 1;
-
-#define UPD_TRACK_INF_INTERVAL 1000UL
-#define UPD_TIME_INTERVAL 10000UL
-
-#define PLAYLIST_ITEMS_NUM 7
-#define TRACKS_ITEMS_NUM 7
+static constexpr unsigned long UPD_TRACK_INF_INTERVAL = 1000UL;
+static constexpr uint8_t TRACKS_ITEMS_NUM = 7;
 
 static const char STR_PLAYLIST_PREF[] = "playlist";
 static const char STR_TRACK_NAME_PREF[] = "trackname";
@@ -38,7 +36,39 @@ static const char AUDIO_FLAC_EXT[] = ".flac";
 static const char AUDIO_AAC_EXT[] = ".aac";
 static const char AUDIO_RADIO_EXT[] = ".fm";
 static const char STR_ZERO_TRACK_TIME[] = "000:00";
+static constexpr char TRACK_TIME_FORMAT[] = "%03lu:%02lu";
 static const char STR_STOPPED[] = "Зупинено";
+static constexpr char MP3_DISPLAY_ON_ERROR[] = "Не вдалося увімкнути живлення дисплея";
+static constexpr char MP3_DISPLAY_OFF_ERROR[] = "Не вдалося вимкнути живлення дисплея";
+static constexpr char MP3_SPEAKER_ON_ERROR[] = "Не вдалося увімкнути живлення динаміка";
+static constexpr char MP3_SPEAKER_OFF_ERROR[] = "Не вдалося вимкнути живлення динаміка";
+static constexpr char MP3_AMPLIFIER_OFF_ERROR[] = "Не вдалося вимкнути підсилювач";
+static constexpr char MP3_VALUE_ONE[] = "1";
+static constexpr char MP3_VALUE_ZERO[] = "0";
+static constexpr char MP3_EMPTY_TEXT[] = "";
+static constexpr char MP3_EQ_FORMAT[] = "%d,%d,%d";
+static constexpr char MP3_VISUALIZER_FORMAT[] = "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d";
+static constexpr char MP3_POSITION_SAVE_ERROR[] = "Не вдалося зберегти позицію";
+static constexpr char MP3_AMPLIFIER_ERROR[] = "Не вдалося змінити стан підсилювача";
+static constexpr char MP3_LED_ERROR[] = "Помилка світлодіодів";
+static constexpr char MP3_LED_RESTORE_ERROR[] = "Не вдалося відновити стан світлодіодів";
+static constexpr char MP3_EQUALIZER_LABEL[] = "Налаштування еквалайзера";
+static constexpr char MP3_VISUALIZER_LABEL[] = "Візуалізатор";
+static constexpr char MP3_SAVE_HINT[] = "Утримуйте OK для збереження";
+static constexpr char MP3_AUDIO_ERROR[] = "Помилка аудіо";
+static constexpr char MP3_PLAYLIST_NOT_FOUND[] = "Плейлист не знайдено";
+static constexpr char MP3_FILES_NOT_FOUND[] = "Аудіофайли не знайдено";
+static constexpr char MP3_TRACK_NOT_FOUND[] = "Трек не знайдено";
+static constexpr char MP3_DIRECTORY_OPEN_ERROR[] = "Не вдалося відкрити каталог аудіо";
+static constexpr char MP3_SETTINGS_LABEL[] = "Налаштування";
+static constexpr char MP3_RESUME_UNAVAILABLE[] = "Відновлення позиції недоступне";
+static constexpr char MP3_SEEK_UNAVAILABLE[] = "Перемотування недоступне";
+static constexpr char MP3_SAVED_TRACK_NOT_FOUND[] = "Збережений трек не знайдено";
+static constexpr const char* MP3_SETTINGS_LABELS[] = {"Монозвук", "Підсилювач звуку", "Увімкнути еквалайзер"};
+static constexpr const char* MP3_SETTINGS_KEYS[] = {STR_PREF_MONO_AUDIO, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF};
+static constexpr const char* MP3_VISUALIZER_TOGGLE_LABELS[] = {"Екран", "Світлодіоди"};
+static constexpr const char* MP3_VISUALIZER_SPIN_LABELS[] = {"Чутливість", "Спадання", "Різкість", "Високі", "Низькі", "Середні", "Яскравість LED", "Стовпчик LED"};
+static constexpr const char* MP3_EQUALIZER_LABELS[] = {"Низькі, дБ", "Середні, дБ", "Високі, дБ"};
 
 bool Mp3Context::loop()
 {
@@ -58,7 +88,7 @@ void Mp3Context::savePref()
   saved = SettingsManager::set(STR_PLAYLIST_PREF, _playlist_name) && saved;
   saved = SettingsManager::set(STR_TRACK_NAME_PREF, _track_name) && saved;
   if (!saved)
-    showToast("Не вдалося зберегти позицію");
+    showToast(MP3_POSITION_SAVE_ERROR);
 }
 
 void Mp3Context::loadPlayerSettings()
@@ -79,34 +109,34 @@ void Mp3Context::loadPlayerSettings()
   if (_brightness == 0)
     _brightness = 100;
   _audio.setVolume(_volume);
-  _audio.forceMono(SettingsManager::get(STR_PREF_MONO_AUDIO).equals("1"));
+  _audio.forceMono(SettingsManager::get(STR_PREF_MONO_AUDIO).equals(MP3_VALUE_ONE));
 
-  const bool amp_enabled = SettingsManager::get(STR_PREF_AUDIO_AMP).equals("1");
+  const bool amp_enabled = SettingsManager::get(STR_PREF_AUDIO_AMP).equals(MP3_VALUE_ONE);
   if (amp_enabled != _is_audio_amp_en)
   {
     uint8_t cmd[2]{static_cast<uint8_t>(amp_enabled ? CCPU_CMD_PIN_ON : CCPU_CMD_PIN_OFF), CH_PIN_LORA_PWR};
     if (_ccpu.sendCmd(cmd, sizeof(cmd), 2))
       _is_audio_amp_en = amp_enabled;
     else
-      log_e("Не вдалося змінити стан підсилювача");
+      log_e("%s", MP3_AMPLIFIER_ERROR);
   }
 
   int low = 0, mid = 0, high = 0;
   const String gains = SettingsManager::get(STR_EQ_GAINS_PREF);
-  if (sscanf(gains.c_str(), "%d,%d,%d", &low, &mid, &high) != 3 ||
+  if (sscanf(gains.c_str(), MP3_EQ_FORMAT, &low, &mid, &high) != 3 ||
       low < -12 || low > 12 || mid < -12 || mid > 12 || high < -12 || high > 12)
     low = mid = high = 0;
   _eq_gains[0] = low;
   _eq_gains[1] = mid;
   _eq_gains[2] = high;
   _audio.setEqualizer(low, mid, high);
-  _audio.setEqualizerEnabled(SettingsManager::get(STR_EQ_ENABLED_PREF).equals("1"));
+  _audio.setEqualizerEnabled(SettingsManager::get(STR_EQ_ENABLED_PREF).equals(MP3_VALUE_ONE));
 
   int screen = 1, sensitivity = 3, release = 180, sharpness = 190;
   int high_gain = 3, low_gain = 1, mid_gain = 1, led = 0, led_brightness = 255, led_band = 1;
   const String settings = SettingsManager::get(STR_VISUALIZER_PREF);
-  if (sscanf(settings.c_str(), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &screen, &sensitivity, &release,
-              &sharpness, &high_gain, &low_gain, &mid_gain, &led, &led_brightness, &led_band) < 4 ||
+  if (sscanf(settings.c_str(), MP3_VISUALIZER_FORMAT, &screen, &sensitivity, &release,
+             &sharpness, &high_gain, &low_gain, &mid_gain, &led, &led_brightness, &led_band) < 4 ||
       screen < 0 || screen > 1 || led < 0 || led > 1 ||
       led_brightness < 0 || led_brightness > 255 || led_band < 1 || led_band > 16 ||
       sensitivity < 1 || sensitivity > 10 || release < 5 || release > 255 ||
@@ -134,7 +164,7 @@ void Mp3Context::loadPlayerSettings()
   _visualizer.setSensitivity(sensitivity);
   _visualizer.setResponse(255, release, sharpness);
   if (!setVisualizerLedEnabled(led, led_band - 1))
-    showToast("Помилка світлодіодів");
+    showToast(MP3_LED_ERROR);
   _visualizer.setNeoPixelBrightness(_visualizer_led_brightness);
   updateCpuFrequency(_is_radio_mode && !_track_name.isEmpty());
 }
@@ -160,8 +190,6 @@ void Mp3Context::showSettingsTmpl()
   _settings_menu->setHeight(UI_HEIGHT);
   _settings_menu->setItemHeight((UI_HEIGHT - 2) / 5);
 
-  const char* labels[] = {"Монозвук", "Підсилювач звуку", "Увімкнути еквалайзер"};
-  const char* keys[] = {STR_PREF_MONO_AUDIO, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF};
   for (uint8_t i = 0; i < 3; i++)
   {
     ToggleItem* item = new ToggleItem(ID_SETTINGS_MONO + i);
@@ -174,21 +202,21 @@ void Mp3Context::showSettingsTmpl()
     item->setFocusBackColor(COLOR_FOCUS_BACK);
     item->setChangingBorder(true);
     item->setChangingBack(true);
-    item->setLabel(WidgetCreator::getItemLabel(labels[i], font_10x20));
+    item->setLabel(WidgetCreator::getItemLabel(MP3_SETTINGS_LABELS[i], font_10x20));
     item->getToggle()->setWidth(40);
     item->getToggle()->setHeight(20);
     item->getToggle()->setCornerRadius(7);
-    item->setOn(SettingsManager::get(keys[i]).equals("1"));
+    item->setOn(SettingsManager::get(MP3_SETTINGS_KEYS[i]).equals(MP3_VALUE_ONE));
   }
 
   MenuItem* equalizer = WidgetCreator::getMenuItem(ID_SETTINGS_EQ);
-  equalizer->setLabel(WidgetCreator::getItemLabel("Налаштування еквалайзера", font_10x20));
+  equalizer->setLabel(WidgetCreator::getItemLabel(MP3_EQUALIZER_LABEL, font_10x20));
   _settings_menu->addItem(equalizer);
   MenuItem* visualizer = WidgetCreator::getMenuItem(ID_SETTINGS_VISUALIZER);
-  visualizer->setLabel(WidgetCreator::getItemLabel("Візуалізатор", font_10x20));
+  visualizer->setLabel(WidgetCreator::getItemLabel(MP3_VISUALIZER_LABEL, font_10x20));
   _settings_menu->addItem(visualizer);
   addSettingsScrollbar(layout);
-  _mode = MODE_SETTINGS;
+  _state_handler = &Mp3Context::handleSettings;
   setLayout(layout);
 }
 
@@ -244,7 +272,6 @@ void Mp3Context::showVisualizerSettings()
   _settings_menu->setHeight(UI_HEIGHT);
   _settings_menu->setItemHeight((UI_HEIGHT - 2) / 5);
 
-  const char* labels[] = {"Екран", "Світлодіоди"};
   const bool values[] = {_visualizer_screen_enabled, _visualizer_led_enabled};
   for (uint8_t i = 0; i < 2; ++i)
   {
@@ -258,7 +285,7 @@ void Mp3Context::showVisualizerSettings()
     item->setFocusBackColor(COLOR_FOCUS_BACK);
     item->setChangingBorder(true);
     item->setChangingBack(true);
-    item->setLabel(WidgetCreator::getItemLabel(labels[i], font_10x20));
+    item->setLabel(WidgetCreator::getItemLabel(MP3_VISUALIZER_TOGGLE_LABELS[i], font_10x20));
     item->getToggle()->setWidth(40);
     item->getToggle()->setHeight(20);
     item->getToggle()->setCornerRadius(7);
@@ -273,10 +300,9 @@ void Mp3Context::showVisualizerSettings()
     }
   }
 
-  const char* spin_labels[] = {"Чутливість", "Спадання", "Різкість", "Високі", "Низькі", "Середні", "Яскравість LED", "Стовпчик LED"};
   const uint8_t spin_values[] = {_visualizer_sensitivity, _visualizer_release, _visualizer_sharpness,
-                                  _visualizer_high, _visualizer_low, _visualizer_mid, _visualizer_led_brightness,
-                                  static_cast<uint8_t>(_visualizer_led_band + 1u)};
+                                 _visualizer_high, _visualizer_low, _visualizer_mid, _visualizer_led_brightness,
+                                 static_cast<uint8_t>(_visualizer_led_band + 1u)};
   for (uint8_t i = 0; i < 8; ++i)
   {
     SpinItem* item = new SpinItem(ID_VISUALIZER_SENSITIVITY + i);
@@ -287,22 +313,24 @@ void Mp3Context::showVisualizerSettings()
     item->setFocusBackColor(COLOR_FOCUS_BACK);
     item->setChangingBorder(true);
     item->setChangingBack(true);
-    item->setLabel(WidgetCreator::getItemLabel(spin_labels[i], font_10x20));
+    item->setLabel(WidgetCreator::getItemLabel(MP3_VISUALIZER_SPIN_LABELS[i], font_10x20));
     item->getSpin()->setFont(font_10x20);
     item->getSpin()->setWidth(50);
     item->getSpin()->setBackColor(COLOR_MENU_ITEM);
     item->getSpin()->setTextColor(THEME_TEXT);
     const bool gain_setting = i == 0 || (i >= 3 && i < 6);
     item->getSpin()->setStep(gain_setting || i >= 6 ? 1.0f : 5.0f);
-    item->setMin(i == 6 ? 0.0f : (gain_setting || i == 7) ? 1.0f : 5.0f);
-    item->setMax(i == 7 ? 16.0f : gain_setting ? 10.0f : 255.0f);
+    item->setMin(i == 6 ? 0.0f : (gain_setting || i == 7) ? 1.0f :
+                                                            5.0f);
+    item->setMax(i == 7 ? 16.0f : gain_setting ? 10.0f :
+                                                 255.0f);
     item->setValue(spin_values[i]);
   }
   _visualizer_editing = false;
   addSettingsScrollbar(layout);
-  _mode = MODE_VISUALIZER;
+  _state_handler = &Mp3Context::handleVisualizer;
   setLayout(layout);
-  showToast("Утримуйте OK для збереження");
+  showToast(MP3_SAVE_HINT);
 }
 
 void Mp3Context::saveVisualizerSettings()
@@ -321,16 +349,16 @@ void Mp3Context::saveVisualizerSettings()
   const uint8_t previous_band = _visualizer_led_band;
   if (!setVisualizerLedEnabled(led, led_band))
   {
-    showToast("Помилка світлодіодів");
+    showToast(MP3_LED_ERROR);
     return;
   }
 
   char value[40];
-  snprintf(value, sizeof(value), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", screen, sensitivity, release, sharpness, high, low, mid, led, led_brightness, led_band + 1);
+  snprintf(value, sizeof(value), MP3_VISUALIZER_FORMAT, screen, sensitivity, release, sharpness, high, low, mid, led, led_brightness, led_band + 1);
   if (!SettingsManager::set(STR_VISUALIZER_PREF, value))
   {
     if (!setVisualizerLedEnabled(previous_led, previous_band))
-      log_e("Не вдалося відновити стан світлодіодів");
+      log_e("%s", MP3_LED_RESTORE_ERROR);
     _visualizer.setNeoPixelBrightness(_visualizer_led_brightness);
     showToast(STR_FAIL);
     return;
@@ -360,7 +388,6 @@ void Mp3Context::showEqualizerTmpl()
   _settings_menu->setHeight(UI_HEIGHT);
   _settings_menu->setItemHeight((UI_HEIGHT - 2) / 3);
 
-  const char* labels[] = {"Низькі, дБ", "Середні, дБ", "Високі, дБ"};
   for (uint8_t i = 0; i < 3; i++)
   {
     SpinItem* item = new SpinItem(ID_EQ_LOW + i);
@@ -371,7 +398,7 @@ void Mp3Context::showEqualizerTmpl()
     item->setFocusBackColor(COLOR_FOCUS_BACK);
     item->setChangingBorder(true);
     item->setChangingBack(true);
-    item->setLabel(WidgetCreator::getItemLabel(labels[i], font_10x20));
+    item->setLabel(WidgetCreator::getItemLabel(MP3_EQUALIZER_LABELS[i], font_10x20));
     item->getSpin()->setFont(font_10x20);
     item->getSpin()->setWidth(50);
     item->getSpin()->setBackColor(COLOR_MENU_ITEM);
@@ -383,9 +410,9 @@ void Mp3Context::showEqualizerTmpl()
   }
   _eq_editing = false;
   addSettingsScrollbar(layout);
-  _mode = MODE_EQUALIZER;
+  _state_handler = &Mp3Context::handleEqualizer;
   setLayout(layout);
-  showToast("Утримуйте OK для збереження");
+  showToast(MP3_SAVE_HINT);
 }
 
 void Mp3Context::applyEqualizerPreview()
@@ -399,7 +426,7 @@ void Mp3Context::saveEqualizer()
   const int mid = _eq_items[1]->getValue();
   const int high = _eq_items[2]->getValue();
   char value[16];
-  snprintf(value, sizeof(value), "%d,%d,%d", low, mid, high);
+  snprintf(value, sizeof(value), MP3_EQ_FORMAT, low, mid, high);
   if (!SettingsManager::set(STR_EQ_GAINS_PREF, value))
   {
     showToast(STR_FAIL);
@@ -427,12 +454,18 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
   }
 
   uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_SPK_PWR};
-  _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
+  if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+  {
+    log_e("%s", MP3_SPEAKER_ON_ERROR);
+    showSDErrTmpl();
+    _msg_lbl->setText(MP3_AUDIO_ERROR);
+    return;
+  }
 
   if (!_audio.begin(AUDIO_TASK_CORE))
   {
     showSDErrTmpl();
-    _msg_lbl->setText("Помилка аудіо");
+    _msg_lbl->setText(MP3_AUDIO_ERROR);
     return;
   }
   _audio.setVolumeSteps(30);
@@ -445,12 +478,12 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
   _explorer.setExtensions({AUDIO_MP3_EXT, AUDIO_FLAC_EXT, AUDIO_AAC_EXT, AUDIO_RADIO_EXT});
   indexPlaylists();
   showPlaylistsTmpl();
-  fillPlaylists();
+  fillTracks(0);
   if (!directory.isEmpty())
   {
     if (_explorer.open(directory) != FileExplorer::OK)
     {
-      showToast("Плейлист не знайдено");
+      showToast(MP3_PLAYLIST_NOT_FOUND);
       return;
     }
     _playlist_name = _explorer.getPath();
@@ -467,7 +500,7 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
         return;
       }
     }
-    showToast(track.isEmpty() ? "Аудіофайли не знайдено" : "Трек не знайдено");
+    showToast(track.isEmpty() ? MP3_FILES_NOT_FOUND : MP3_TRACK_NOT_FOUND);
   }
   else if (!_playlist_name.isEmpty() && _playlist_name != ROOT_PATH)
   {
@@ -479,7 +512,7 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
     }
     else if (result != FileExplorer::NOT_FOUND)
     {
-      showToast("Не вдалося відкрити каталог аудіо");
+      showToast(MP3_DIRECTORY_OPEN_ERROR);
     }
   }
 }
@@ -487,12 +520,14 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
 Mp3Context::~Mp3Context()
 {
   uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_SPK_PWR};
-  _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
+  if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+    log_e("%s", MP3_SPEAKER_OFF_ERROR);
 
   if (_is_audio_amp_en)
   {
     ccpu_cmd_data[1] = CH_PIN_LORA_PWR;
-    _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
+    if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+      log_e("%s", MP3_AMPLIFIER_OFF_ERROR);
   }
 
   setVisualizerLedEnabled(false, _visualizer_led_band);
@@ -630,7 +665,7 @@ void Mp3Context::showPlaying(bool refresh)
   volume_img->setTransparent(true);
   volume_img->setPos(getCenterX(volume_img) - volume_img->getWidth() / 2, _volume_lbl->getYPos());
 
-  _mode = MODE_AUDIO_PLAY;
+  _state_handler = &Mp3Context::handlePlaying;
 
   setLayout(layout);
 
@@ -670,7 +705,7 @@ void Mp3Context::showTracksTmpl()
   _scrollbar->setHeight(UI_HEIGHT);
   _scrollbar->setPos(UI_WIDTH - SCROLLBAR_WIDTH, 0);
 
-  _mode = MODE_TRACK_SEL;
+  _state_handler = &Mp3Context::handleTracks;
 
   setLayout(layout);
 }
@@ -685,28 +720,21 @@ void Mp3Context::showPlaylistsTmpl()
   showTracksTmpl();
 }
 
-void Mp3Context::fillPlaylists()
-{
-  fillTracks(0);
-}
-
 void Mp3Context::fillTracks(uint16_t track_pos)
 {
   _tracks_list->delWidgets();
-  size_t pl_sz = _explorer.getEntries().size();
+  const size_t entry_count = std::min<size_t>(_explorer.getEntries().size(), UINT16_MAX);
 
-  if (pl_sz > 0 && track_pos >= pl_sz)
-    track_pos = pl_sz - 1;
+  if (track_pos >= entry_count)
+    track_pos = entry_count ? entry_count - 1 : 0;
 
   std::vector<MenuItem*> items;
   makeMenuTracksItems(items, track_pos, _tracks_list->getItemsPerPage());
 
-  size_t items_size = items.size();
+  for (MenuItem* item : items)
+    _tracks_list->addItem(item);
 
-  for (size_t i = 0; i < items_size; ++i)
-    _tracks_list->addItem(items[i]);
-
-  _scrollbar->setMax(pl_sz);
+  _scrollbar->setMax(entry_count);
   _scrollbar->setValue(track_pos);
 }
 
@@ -716,8 +744,10 @@ void Mp3Context::makeMenuTracksItems(std::vector<MenuItem*>& items, uint16_t fil
   if (file_pos >= entries.size())
     return;
 
-  uint16_t read_to = file_pos + size;
+  uint32_t read_to = static_cast<uint32_t>(file_pos) + size;
 
+  if (read_to > UINT16_MAX)
+    read_to = UINT16_MAX;
   if (read_to > entries.size())
     read_to = entries.size();
 
@@ -726,9 +756,7 @@ void Mp3Context::makeMenuTracksItems(std::vector<MenuItem*>& items, uint16_t fil
 
   for (uint16_t i = file_pos; i < read_to; ++i)
   {
-    ++file_pos;
-
-    MenuItem* item = WidgetCreator::getMenuItem(file_pos);
+    MenuItem* item = WidgetCreator::getMenuItem(i + 1);
     items.push_back(item);
 
     Label* lbl = new Label(1);
@@ -758,7 +786,7 @@ void Mp3Context::showPlMenu()
     _context_menu->addItem(item);
   }
   MenuItem* settings_item = WidgetCreator::getMenuItem(ID_SETTINGS_ITEM);
-  settings_item->setLabel(WidgetCreator::getItemLabel("Налаштування", font_9x15));
+  settings_item->setLabel(WidgetCreator::getItemLabel(MP3_SETTINGS_LABEL, font_9x15));
   _context_menu->addItem(settings_item);
 
   const uint16_t selected = _tracks_list->getCurrItemID();
@@ -774,13 +802,13 @@ void Mp3Context::showPlMenu()
   _context_menu->setHeight(_context_menu->getSize() * _context_menu->getItemHeight() + 4);
   _context_menu->setPos(UI_WIDTH - _context_menu->getWidth(), UI_HEIGHT - _context_menu->getHeight());
 
-  _mode = MODE_PLST_MENU;
+  _state_handler = &Mp3Context::handleMenu;
 }
 
 void Mp3Context::hidePlMenu()
 {
   getLayout()->delWidgetByID(ID_PL_MENU);
-  _mode = MODE_TRACK_SEL;
+  _state_handler = &Mp3Context::handleTracks;
   _tracks_list->enable();
 }
 
@@ -791,57 +819,440 @@ void Mp3Context::showSDErrTmpl()
   _msg_lbl = WidgetCreator::getStatusMsgLable(ID_MSG_LBL, STR_SD_ERR);
   layout->addWidget(_msg_lbl);
 
-  _mode = MODE_SD_UNCONN;
+  _state_handler = &Mp3Context::handleStorageError;
   setLayout(layout);
-}
-
-void Mp3Context::updateTrackPos()
-{
-  if (_tracks.empty())
-    _track_pos = 0;
-  else if (_track_pos >= _tracks.size())
-    _track_pos = _tracks.size() - 1;
 }
 
 //-------------------------------------------------------------------------------------------
 
-void Mp3Context::update()
+Mp3Context::Action Mp3Context::readAction()
 {
-  if (_mode == MODE_SD_UNCONN)
-  {
-    if (_input.isReleased(BtnID::BTN_BACK))
-    {
-      openContext(new MenuContext());
-    }
+  if (_state_handler != &Mp3Context::handlePlaying &&
+      (_input.isPressed(BtnID::BTN_RIGHT) || _input.isPressed(BtnID::BTN_LEFT)))
+    return Action::NONE;
 
+  if (_input.isHolded(BtnID::BTN_UP))
+    return Action::UP;
+  if (_input.isHolded(BtnID::BTN_DOWN))
+    return Action::DOWN;
+  if (_input.isReleased(BtnID::BTN_OK))
+    return Action::SELECT;
+  if (_input.isPressed(BtnID::BTN_OK))
+    return Action::CONFIRM;
+  if (_input.isReleased(BtnID::BTN_BACK))
+    return Action::BACK;
+  if (_input.isPressed(BtnID::BTN_BACK))
+    return Action::EXIT;
+
+  return Action::NONE;
+}
+
+void Mp3Context::selectTrack()
+{
+  const uint16_t id = _tracks_list->getCurrItemID();
+  if (id && id <= _explorer.getEntries().size())
+  {
+    const FileInfo& entry = _explorer.getEntries()[id - 1];
+    if (entry.isDir())
+    {
+      if (_explorer.openChild(entry.getName()) == FileExplorer::OK)
+        fillTracks(0);
+      else
+        showToast(STR_FAIL);
+      return;
+    }
+    _track_name = entry.getName();
+    _playlist_name = _explorer.getPath();
+    indexTracks();
+    for (size_t i = 0; i < _tracks.size(); ++i)
+      if (_track_name == _tracks[i].getName())
+      {
+        _track_pos = i;
+        playTrack(false);
+        break;
+      }
+  }
+}
+
+void Mp3Context::togglePlayback()
+{
+  if (!_track_name.isEmpty())
+  {
+    if (!_is_radio_mode)
+      _audio.pauseResume();
+    else if (_is_playing)
+      _audio.stopSong();
+    else
+      playTrack();
+
+    if (_audio.isRunning())
+    {
+      _play_btn->setSrc(PAUSE_IMG);
+      _is_playing = true;
+    }
+    else
+    {
+      _play_btn->setSrc(PLAY_IMG);
+      _is_playing = false;
+    }
+  }
+}
+
+void Mp3Context::selectMenuItem()
+{
+  const uint16_t id = _context_menu->getCurrItemID();
+
+  if (id == ID_SETTINGS_ITEM)
+  {
+    _settings_from_playing = false;
+    showSettingsTmpl();
+  }
+  else if (id == ID_CONT_ITEM)
+  {
+    if (!_fs.fileExistSilently(getTrackPath(_playlist_name.c_str(), _track_name.c_str()).c_str()) ||
+        _explorer.open(_playlist_name) != FileExplorer::OK)
+    {
+      showToast(MP3_SAVED_TRACK_NOT_FOUND);
+      return;
+    }
+    _tracks.clear();
+    indexTracks();
+    for (size_t i = 0; i < _tracks.size(); ++i)
+      if (_track_name == _tracks[i].getName())
+      {
+        _track_pos = i;
+        showTracksTmpl();
+        fillTracks(0);
+        playTrack(true);
+        return;
+      }
+    showTracksTmpl();
+    fillTracks(0);
+    showToast(MP3_SAVED_TRACK_NOT_FOUND);
+  }
+  else if (id == ID_ITEM_DEL)
+  {
+    const String selected_name = _tracks_list->getCurrItemText();
+    if (selected_name.isEmpty())
+      return;
+
+    if (_explorer.removeFile(selected_name))
+    {
+      const uint16_t selected = _tracks_list->getCurrItemID();
+      const uint16_t previous = selected > 1 ? selected - 2 : 0;
+
+      hidePlMenu();
+      if (_explorer.refresh() != FileExplorer::OK)
+        showToast(STR_FAIL);
+      fillTracks(previous);
+    }
+    else
+    {
+      showToast(STR_FAIL);
+    }
+  }
+}
+
+void Mp3Context::selectSetting()
+{
+  const uint16_t id = _settings_menu->getCurrItemID();
+  if (id == ID_SETTINGS_EQ)
+  {
+    showEqualizerTmpl();
     return;
   }
+  if (id == ID_SETTINGS_VISUALIZER)
+  {
+    showVisualizerSettings();
+    return;
+  }
+  ToggleItem* item = _settings_menu->getCurrItem()->castTo<ToggleItem>();
+  const bool enabled = !item->isOn();
+  if (SettingsManager::set(MP3_SETTINGS_KEYS[id - ID_SETTINGS_MONO], enabled ? MP3_VALUE_ONE : MP3_VALUE_ZERO))
+  {
+    item->setOn(enabled);
+    loadPlayerSettings();
+  }
+  else
+  {
+    showToast(STR_FAIL);
+  }
+}
 
-  const bool seek_handled = _mode == MODE_AUDIO_PLAY && handleSeekInput();
-  if (_mode != MODE_AUDIO_PLAY)
+void Mp3Context::editVisualizerItem()
+{
+  const uint16_t id = _settings_menu->getCurrItemID();
+  if (id == ID_VISUALIZER_SCREEN || id == ID_VISUALIZER_LED)
+  {
+    ToggleItem* item = _settings_menu->getCurrItem()->castTo<ToggleItem>();
+    item->setOn(!item->isOn());
+  }
+  else
+  {
+    _visualizer_editing = !_visualizer_editing;
+    SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
+    item->getLabel()->setTextColor(_visualizer_editing ? THEME_TEXT_ACCENT : THEME_TEXT);
+    item->getSpin()->setTextColor(_visualizer_editing ? THEME_TEXT_ACCENT : THEME_TEXT);
+  }
+}
+
+void Mp3Context::openParent()
+{
+  if (_explorer.getPath() == ROOT_PATH)
+  {
+    openContext(new MenuContext());
+  }
+  else if (_explorer.openParent() != FileExplorer::OK)
+  {
+    showToast(STR_FAIL);
+  }
+  else if (_explorer.getPath() == ROOT_PATH)
+  {
+    showPlaylistsTmpl();
+    fillTracks(0);
+  }
+  else
+  {
+    fillTracks(0);
+  }
+}
+
+void Mp3Context::leaveSettings()
+{
+  if (_settings_from_playing)
+  {
+    showPlaying(true);
+  }
+  else
+  {
+    showTracksTmpl();
+    fillTracks(0);
+  }
+}
+
+void Mp3Context::leavePlayback()
+{
+  if (!_is_radio_mode)
+    _track_time = _resume_time ? _resume_time : _audio.getAudioCurrentTime();
+  else
+    _track_time = 0;
+  _audio.stopSong();
+  _is_playing = false;
+  _is_radio_mode = false;
+  updateCpuFrequency(false);
+  savePref();
+  if (_explorer.open(_playlist_name) != FileExplorer::OK)
+  {
+    indexPlaylists();
+    showPlaylistsTmpl();
+    fillTracks(0);
+    showToast(STR_FAIL);
+    return;
+  }
+  showTracksTmpl();
+  size_t selected = 0;
+  for (size_t i = 0; i < _explorer.getEntries().size(); ++i)
+    if (_track_name == _explorer.getEntries()[i].getName())
+    {
+      selected = i;
+      break;
+    }
+  fillTracks(selected);
+}
+
+void Mp3Context::handleTracks()
+{
+  switch (readAction())
+  {
+    case Action::UP:
+      _tracks_list->focusUp();
+      _scrollbar->scrollUp();
+      break;
+    case Action::DOWN:
+      _tracks_list->focusDown();
+      _scrollbar->scrollDown();
+      break;
+    case Action::SELECT:
+      selectTrack();
+      break;
+    case Action::CONFIRM:
+      showPlMenu();
+      break;
+    case Action::BACK:
+      openParent();
+      break;
+    default:
+      break;
+  }
+}
+
+void Mp3Context::handlePlaying()
+{
+  if (handleSeekInput())
+    return;
+
+  switch (readAction())
+  {
+    case Action::UP:
+      volumeUp();
+      break;
+    case Action::DOWN:
+      volumeDown();
+      break;
+    case Action::SELECT:
+      togglePlayback();
+      break;
+    case Action::CONFIRM:
+      changeBackLight();
+      break;
+    case Action::BACK:
+      _settings_from_playing = true;
+      showSettingsTmpl();
+      break;
+    case Action::EXIT:
+      leavePlayback();
+      break;
+    default:
+      break;
+  }
+}
+
+void Mp3Context::handleMenu()
+{
+  switch (readAction())
+  {
+    case Action::UP:
+      _context_menu->focusUp();
+      break;
+    case Action::DOWN:
+      _context_menu->focusDown();
+      break;
+    case Action::SELECT:
+      selectMenuItem();
+      break;
+    case Action::BACK:
+      hidePlMenu();
+      break;
+    default:
+      break;
+  }
+}
+
+void Mp3Context::moveSettingsFocus(bool up)
+{
+  if (up)
+    _settings_menu->focusUp();
+  else
+    _settings_menu->focusDown();
+  _scrollbar->setValue(_settings_menu->getCurrFocusPos());
+}
+
+void Mp3Context::handleSettings()
+{
+  switch (readAction())
+  {
+    case Action::UP:
+      moveSettingsFocus(true);
+      break;
+    case Action::DOWN:
+      moveSettingsFocus(false);
+      break;
+    case Action::SELECT:
+      selectSetting();
+      break;
+    case Action::BACK:
+      leaveSettings();
+      break;
+    default:
+      break;
+  }
+}
+
+void Mp3Context::handleEqualizer()
+{
+  const Action action = readAction();
+  if (action == Action::UP || action == Action::DOWN)
+  {
+    const bool up = action == Action::UP;
+    if (!_eq_editing)
+    {
+      moveSettingsFocus(up);
+      return;
+    }
+
+    SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
+    if (up && item->getValue() < 12.0f)
+      item->up();
+    else if (!up && item->getValue() > -12.0f)
+      item->down();
+    applyEqualizerPreview();
+  }
+  else if (action == Action::SELECT)
+  {
+    _eq_editing = !_eq_editing;
+    SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
+    item->getLabel()->setTextColor(_eq_editing ? THEME_TEXT_ACCENT : THEME_TEXT);
+    item->getSpin()->setTextColor(_eq_editing ? THEME_TEXT_ACCENT : THEME_TEXT);
+  }
+  else if (action == Action::CONFIRM)
+  {
+    saveEqualizer();
+  }
+  else if (action == Action::BACK)
+  {
+    _audio.setEqualizer(_eq_gains[0], _eq_gains[1], _eq_gains[2]);
+    showSettingsTmpl();
+  }
+}
+
+void Mp3Context::handleVisualizer()
+{
+  const Action action = readAction();
+  if (action == Action::UP || action == Action::DOWN)
+  {
+    const bool up = action == Action::UP;
+    if (!_visualizer_editing)
+    {
+      moveSettingsFocus(up);
+      return;
+    }
+
+    SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
+    if (up && item->getValue() + item->getSpin()->getStep() <= item->getSpin()->getMax())
+      item->up();
+    else if (!up && item->getValue() - item->getSpin()->getStep() >= item->getSpin()->getMin())
+      item->down();
+  }
+  else if (action == Action::SELECT)
+  {
+    editVisualizerItem();
+  }
+  else if (action == Action::CONFIRM)
+  {
+    saveVisualizerSettings();
+  }
+  else if (action == Action::BACK)
+  {
+    showSettingsTmpl();
+  }
+}
+
+void Mp3Context::handleStorageError()
+{
+  if (_input.isReleased(BtnID::BTN_BACK))
+    openContext(new MenuContext());
+}
+
+void Mp3Context::update()
+{
+  if (_state_handler != &Mp3Context::handlePlaying)
     _seek_direction = 0;
 
-  if (!seek_handled)
-  {
-    if (_mode != MODE_AUDIO_PLAY && _input.isPressed(BtnID::BTN_RIGHT))
-      rightPressed();
-    else if (_mode != MODE_AUDIO_PLAY && _input.isPressed(BtnID::BTN_LEFT))
-      leftPressed();
-    else if (_input.isHolded(BtnID::BTN_UP))
-      up();
-    else if (_input.isHolded(BtnID::BTN_DOWN))
-      down();
-    else if (_input.isReleased(BtnID::BTN_OK))
-      ok();
-    else if (_input.isPressed(BtnID::BTN_OK))
-      okPressed();
-    else if (_input.isReleased(BtnID::BTN_BACK))
-      back();
-    else if (_input.isPressed(BtnID::BTN_BACK))
-      backPressed();
-  }
+  (this->*_state_handler)();
+  if (_state_handler == &Mp3Context::handleStorageError)
+    return;
 
-  const bool spectrum_visible = _mode == MODE_AUDIO_PLAY && _gui_enabled && _visualizer_screen_enabled;
+  const bool spectrum_visible = _state_handler == &Mp3Context::handlePlaying && _gui_enabled && _visualizer_screen_enabled;
   const bool led_output = _visualizer_led_enabled && _is_playing && _audio.isRunning();
   if (_visualizer_led_active && !led_output)
     _visualizer.clearNeoPixels();
@@ -862,62 +1273,55 @@ void Mp3Context::update()
       _visualizer.drawNeoPixels();
   }
 
-  if (_mode == MODE_AUDIO_PLAY)
+  if (_state_handler != &Mp3Context::handlePlaying)
+    return;
+
+  if (!_audio.isRunning())
   {
-    if (_audio.isRunning())
+    if (_is_playing && !playNext())
     {
-      if (!_is_radio_mode)
-      {
-        if (_is_new_track)
-        {
-          if (updateTrackDuration())
-          {
-            if (_resume_time > 0)
-            {
-              if (_resume_time < _audio.getAudioFileDuration() &&
-                  !_audio.setAudioPlayPosition(min(_resume_time, static_cast<uint32_t>(UINT16_MAX))))
-                showToast("Відновлення позиції недоступне");
-              _resume_time = 0;
-            }
-
-            _track_name_lbl->setText(_track_name);
-            _is_new_track = false;
-          }
-        }
-        else if (millis() - _upd_msg_time > UPD_TRACK_INF_INTERVAL)
-        {
-          updateTrackTime();
-          _upd_msg_time = millis();
-        }
-      }
-      else if (_audio.hasNewStreamTitle())
-      {
-        _audio.resetStreamTitleState();
-        _stream_title_lbl->setText(_audio.getStreamTitle());
-      }
-    }
-    else if (_is_playing)
-    {
-      // Якщо трек скінчився самостійно
-      if (playNext())
-      {
-        // Намагаємося перемкнути
-        _is_new_track = true;
-      }
-      else if (_try_next_counter == 3)
-      {
-        // Якщо не вдалося змінити трек з 3х спроб, зупинити плеєр
+      if (_try_next_counter == 3)
         setStopState();
-      }
       else
-      {
         ++_try_next_counter;
-      }
     }
+    return;
   }
-}
 
-//-------------------------------------------------------------------------------------------
+  if (_is_radio_mode)
+  {
+    if (_audio.hasNewStreamTitle())
+    {
+      _audio.resetStreamTitleState();
+      _stream_title_lbl->setText(_audio.getStreamTitle());
+    }
+    return;
+  }
+
+  if (!_is_new_track)
+  {
+    if (millis() - _upd_msg_time > UPD_TRACK_INF_INTERVAL)
+    {
+      updateTrackTime();
+      _upd_msg_time = millis();
+    }
+    return;
+  }
+
+  if (!updateTrackDuration())
+    return;
+
+  if (_resume_time > 0)
+  {
+    if (_resume_time < _audio.getAudioFileDuration() &&
+        !_audio.setAudioPlayPosition(min(_resume_time, static_cast<uint32_t>(UINT16_MAX))))
+      showToast(MP3_RESUME_UNAVAILABLE);
+    _resume_time = 0;
+  }
+
+  _track_name_lbl->setText(_track_name);
+  _is_new_track = false;
+}
 
 bool Mp3Context::handleSeekInput()
 {
@@ -926,7 +1330,8 @@ bool Mp3Context::handleSeekInput()
   const bool left_held = _input.isHolded(BtnID::BTN_LEFT);
   _input.setHoldLockTime(HOLD_LOCK_TIME_MS);
 
-  const int8_t direction = right_held ? 1 : left_held ? -1 : 0;
+  const int8_t direction = right_held ? 1 : left_held ? -1 :
+                                                        0;
   if (direction != _seek_direction)
   {
     const int8_t previous_direction = _seek_direction;
@@ -938,14 +1343,13 @@ bool Mp3Context::handleSeekInput()
     if (short_press && !direction)
     {
       if (previous_direction < 0)
-        left();
+        playPrev();
       else
-        right();
+        playNext();
       return true;
     }
   }
-  else if (direction && millis() - _seek_time >=
-      (_seek_long ? PRESS_DURATION_TIME_MS + PRESS_LOCK_TIME_MS : PRESS_DURATION_TIME_MS))
+  else if (direction && millis() - _seek_time >= (_seek_long ? PRESS_DURATION_TIME_MS + PRESS_LOCK_TIME_MS : PRESS_DURATION_TIME_MS))
   {
     _seek_time = millis();
     _seek_long = true;
@@ -955,42 +1359,21 @@ bool Mp3Context::handleSeekInput()
   return false;
 }
 
-void Mp3Context::leftPressed()
-{
-  seek(-1);
-}
-
-void Mp3Context::rightPressed()
-{
-  seek(1);
-}
-
 void Mp3Context::seek(int8_t direction)
 {
-  if (_mode != MODE_AUDIO_PLAY)
+  if (_state_handler != &Mp3Context::handlePlaying)
     return;
 
-  const int offset = _seek_count < 3 ? 10 : _seek_count < 6 ? 20 : 30;
+  const int offset = _seek_count < 3 ? 10 : _seek_count < 6 ? 20 :
+                                                              30;
   if (!_audio.setTimeOffset(direction * offset))
   {
-    showToast("Перемотування недоступне");
+    showToast(MP3_SEEK_UNAVAILABLE);
     return;
   }
 
   if (_seek_count < 6)
     ++_seek_count;
-}
-
-void Mp3Context::left()
-{
-  if (_mode == MODE_AUDIO_PLAY)
-    playPrev();
-}
-
-void Mp3Context::right()
-{
-  if (_mode == MODE_AUDIO_PLAY)
-    playNext();
 }
 
 bool Mp3Context::playNext()
@@ -1009,7 +1392,7 @@ bool Mp3Context::playNext()
 
 bool Mp3Context::playPrev()
 {
-  if (_tracks.empty() || _track_pos == 0)
+  if (_track_pos == 0 || _track_pos >= _tracks.size())
     return false;
 
   _track_name = _tracks[_track_pos - 1].getName();
@@ -1057,6 +1440,7 @@ bool Mp3Context::playTrack(bool contn)
 
   if (!result)
   {
+    // TODO: Узгодити автоматичний перехід із помилкою відкриття: setStopState скидає стан до повторної спроби.
     setStopState();
     updateCpuFrequency(false);
 
@@ -1067,6 +1451,7 @@ bool Mp3Context::playTrack(bool contn)
   _is_radio_mode = radio_mode;
   _is_new_track = true;
   _is_playing = true;
+  _try_next_counter = 0;
   showPlaying();
   return true;
 }
@@ -1103,14 +1488,14 @@ void Mp3Context::volumeDown()
 
 void Mp3Context::setStopState()
 {
-  if (_mode != MODE_AUDIO_PLAY)
+  if (_state_handler != &Mp3Context::handlePlaying)
     return;
 
   _audio.stopSong();
 
   _is_playing = false;
   _track_pos = 0;
-  _track_name = "";
+  _track_name = MP3_EMPTY_TEXT;
 
   _play_btn->setSrc(PLAY_IMG);
   _track_name_lbl->setText(STR_STOPPED);
@@ -1124,33 +1509,22 @@ void Mp3Context::setStopState()
   updateCpuFrequency(false);
 }
 
+void Mp3Context::setTimeLabel(Label& label, uint32_t seconds)
+{
+  char text[16];
+  snprintf(text, sizeof(text), TRACK_TIME_FORMAT, static_cast<unsigned long>(seconds / 60),
+           static_cast<unsigned long>(seconds % 60));
+  label.setText(text);
+}
+
 bool Mp3Context::updateTrackDuration()
 {
-  uint32_t duration = _audio.getAudioFileDuration();
+  const uint32_t duration = _audio.getAudioFileDuration();
 
   if (duration == 0)
     return false;
 
-  uint32_t minutes = floor((float)duration / 60);
-  String track_time{""};
-
-  if (minutes < 100)
-    track_time += "0";
-
-  if (minutes < 10)
-    track_time += "0";
-
-  track_time += minutes;
-
-  track_time += ":";
-
-  uint32_t sec = duration - minutes * 60;
-  if (sec < 10)
-    track_time += "0";
-
-  track_time += sec;
-
-  _gen_track_time_lbl->setText(track_time);
+  setTimeLabel(*_gen_track_time_lbl, duration);
 
   _progress->setProgress(0);
   _progress->setMax(duration);
@@ -1161,343 +1535,9 @@ bool Mp3Context::updateTrackDuration()
 void Mp3Context::updateTrackTime()
 {
   _track_time = _audio.getAudioCurrentTime();
-  uint32_t minutes = floor((float)_track_time / 60);
-  String track_time_str;
-
-  if (minutes < 100)
-    track_time_str += "0";
-
-  if (minutes < 10)
-    track_time_str += "0";
-
-  track_time_str += String(minutes);
-
-  track_time_str += ":";
-
-  uint32_t sec = _track_time - minutes * 60;
-
-  if (sec < 10)
-    track_time_str += "0";
-
-  track_time_str += String(sec);
-
-  _cur_track_time_lbl->setText(track_time_str);
+  setTimeLabel(*_cur_track_time_lbl, _track_time);
 
   _progress->setProgress(_track_time);
-}
-
-void Mp3Context::up()
-{
-  if (_mode == MODE_PLST_SEL)
-  {
-    _playlists_list->focusUp();
-    _scrollbar->scrollUp();
-  }
-  else if (_mode == MODE_TRACK_SEL)
-  {
-    _tracks_list->focusUp();
-    _scrollbar->scrollUp();
-  }
-  else if (_mode == MODE_AUDIO_PLAY)
-  {
-    volumeUp();
-  }
-  else if (_mode == MODE_PLST_MENU)
-  {
-    _context_menu->focusUp();
-  }
-  else if (_mode == MODE_SETTINGS || _mode == MODE_EQUALIZER || _mode == MODE_VISUALIZER)
-  {
-    if (_mode == MODE_EQUALIZER && _eq_editing)
-    {
-      SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
-      if (item->getValue() < 12.0f)
-        item->up();
-      applyEqualizerPreview();
-    }
-    else if (_mode == MODE_VISUALIZER && _visualizer_editing)
-    {
-      SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
-      if (item->getValue() + item->getSpin()->getStep() <= item->getSpin()->getMax())
-        item->up();
-    }
-    else
-    {
-      _settings_menu->focusUp();
-      _scrollbar->setValue(_settings_menu->getCurrFocusPos());
-    }
-  }
-}
-
-void Mp3Context::down()
-{
-  if (_mode == MODE_PLST_SEL)
-  {
-    _playlists_list->focusDown();
-    _scrollbar->scrollDown();
-  }
-  else if (_mode == MODE_TRACK_SEL)
-  {
-    _tracks_list->focusDown();
-    _scrollbar->scrollDown();
-  }
-  else if (_mode == MODE_AUDIO_PLAY)
-  {
-    volumeDown();
-  }
-  else if (_mode == MODE_PLST_MENU)
-  {
-    _context_menu->focusDown();
-  }
-  else if (_mode == MODE_SETTINGS || _mode == MODE_EQUALIZER || _mode == MODE_VISUALIZER)
-  {
-    if (_mode == MODE_EQUALIZER && _eq_editing)
-    {
-      SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
-      if (item->getValue() > -12.0f)
-        item->down();
-      applyEqualizerPreview();
-    }
-    else if (_mode == MODE_VISUALIZER && _visualizer_editing)
-    {
-      SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
-      if (item->getValue() - item->getSpin()->getStep() >= item->getSpin()->getMin())
-        item->down();
-    }
-    else
-    {
-      _settings_menu->focusDown();
-      _scrollbar->setValue(_settings_menu->getCurrFocusPos());
-    }
-  }
-}
-
-void Mp3Context::ok()
-{
-  if (_mode == MODE_PLST_SEL)
-  {
-    uint16_t item_ID = _playlists_list->getCurrItemID();
-
-    if (item_ID == ID_SETTINGS_ITEM)
-    {
-      _settings_from_playing = false;
-      showSettingsTmpl();
-    }
-    else if (item_ID == ID_CONT_ITEM)
-    {
-      if (_explorer.open(_playlist_name) != FileExplorer::OK)
-      {
-        showToast("Плейлист не знайдено");
-        return;
-      }
-      indexTracks();
-      bool found = false;
-      for (size_t i = 0; i < _tracks.size(); i++)
-      {
-        if (_track_name.equals(_tracks[i].getName()))
-        {
-          _track_pos = i;
-          found = true;
-          break;
-        }
-      }
-      if (found)
-      {
-        showTracksTmpl();
-        fillTracks(0);
-        playTrack(true);
-      }
-      else
-      {
-        indexPlaylists();
-        showPlaylistsTmpl();
-        fillPlaylists();
-        showToast("Збережений трек не знайдено");
-      }
-    }
-    else
-    {
-      if (item_ID <= ID_CONT_ITEM || item_ID - ID_CONT_ITEM - 1 >= _playlists.size())
-        return;
-      const FileInfo& entry = _playlists[item_ID - ID_CONT_ITEM - 1];
-      if (entry.isDir())
-      {
-        if (_explorer.openChild(entry.getName()) != FileExplorer::OK)
-        {
-          showToast(STR_FAIL);
-          return;
-        }
-        showTracksTmpl();
-        fillTracks(0);
-      }
-      else
-      {
-        _playlist_name = ROOT_PATH;
-        _track_name = entry.getName();
-        indexTracks();
-        for (size_t i = 0; i < _tracks.size(); ++i)
-          if (_track_name == _tracks[i].getName())
-          {
-            _track_pos = i;
-            playTrack(false);
-            break;
-          }
-      }
-    }
-  }
-  else if (_mode == MODE_TRACK_SEL)
-  {
-    const uint16_t id = _tracks_list->getCurrItemID();
-    if (id && id <= _explorer.getEntries().size())
-    {
-      const FileInfo& entry = _explorer.getEntries()[id - 1];
-      if (entry.isDir())
-      {
-        if (_explorer.openChild(entry.getName()) == FileExplorer::OK)
-          fillTracks(0);
-        else
-          showToast(STR_FAIL);
-        return;
-      }
-      _track_name = entry.getName();
-      _playlist_name = _explorer.getPath();
-      indexTracks();
-      for (size_t i = 0; i < _tracks.size(); ++i)
-        if (_track_name == _tracks[i].getName())
-        {
-          _track_pos = i;
-          playTrack(false);
-          break;
-        }
-    }
-  }
-  else if (_mode == MODE_AUDIO_PLAY)
-  {
-    if (!_track_name.isEmpty())
-    {
-      if (!_is_radio_mode)
-        _audio.pauseResume();
-      else if (_is_playing)
-        _audio.stopSong();
-      else
-        playTrack();
-
-      if (_audio.isRunning())
-      {
-        _play_btn->setSrc(PAUSE_IMG);
-        _is_playing = true;
-      }
-      else
-      {
-        _play_btn->setSrc(PLAY_IMG);
-        _is_playing = false;
-      }
-    }
-  }
-  else if (_mode == MODE_PLST_MENU)
-  {
-    uint16_t id = _context_menu->getCurrItemID();
-
-    if (id == ID_SETTINGS_ITEM)
-    {
-      _settings_from_playing = false;
-      showSettingsTmpl();
-    }
-    else if (id == ID_CONT_ITEM)
-    {
-      if (!_fs.fileExistSilently(getTrackPath(_playlist_name.c_str(), _track_name.c_str()).c_str()) ||
-          _explorer.open(_playlist_name) != FileExplorer::OK)
-      {
-        showToast("Збережений трек не знайдено");
-        return;
-      }
-      _tracks.clear();
-      indexTracks();
-      for (size_t i = 0; i < _tracks.size(); ++i)
-        if (_track_name == _tracks[i].getName())
-        {
-          _track_pos = i;
-          showTracksTmpl();
-          fillTracks(0);
-          playTrack(true);
-          return;
-        }
-      showTracksTmpl();
-      fillTracks(0);
-      showToast("Збережений трек не знайдено");
-    }
-    else if (id == ID_ITEM_DEL)
-    {
-      const String selected_name = _tracks_list->getCurrItemText();
-      if (selected_name.isEmpty())
-        return;
-
-      if (_explorer.removeFile(selected_name))
-      {
-        if (_tracks_list->getCurrItemID() - 2 > -1)
-          _track_pos = _tracks_list->getCurrItemID() - 2;
-        else
-          _track_pos = 0;
-
-        hidePlMenu();
-        _explorer.refresh();
-        fillTracks(_track_pos);
-      }
-      else
-      {
-        showToast(STR_FAIL);
-      }
-    }
-  }
-  else if (_mode == MODE_SETTINGS)
-  {
-    const uint16_t id = _settings_menu->getCurrItemID();
-    if (id == ID_SETTINGS_EQ)
-    {
-      showEqualizerTmpl();
-      return;
-    }
-    if (id == ID_SETTINGS_VISUALIZER)
-    {
-      showVisualizerSettings();
-      return;
-    }
-    const char* keys[] = {STR_PREF_MONO_AUDIO, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF};
-    ToggleItem* item = _settings_menu->getCurrItem()->castTo<ToggleItem>();
-    const bool enabled = !item->isOn();
-    if (SettingsManager::set(keys[id - ID_SETTINGS_MONO], enabled ? "1" : "0"))
-    {
-      item->setOn(enabled);
-      loadPlayerSettings();
-    }
-    else
-    {
-      showToast(STR_FAIL);
-    }
-  }
-  else if (_mode == MODE_EQUALIZER)
-  {
-    _eq_editing = !_eq_editing;
-    SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
-    item->getLabel()->setTextColor(_eq_editing ? THEME_TEXT_ACCENT : THEME_TEXT);
-    item->getSpin()->setTextColor(_eq_editing ? THEME_TEXT_ACCENT : THEME_TEXT);
-  }
-  else if (_mode == MODE_VISUALIZER)
-  {
-    const uint16_t id = _settings_menu->getCurrItemID();
-    if (id == ID_VISUALIZER_SCREEN || id == ID_VISUALIZER_LED)
-    {
-      ToggleItem* item = _settings_menu->getCurrItem()->castTo<ToggleItem>();
-      item->setOn(!item->isOn());
-    }
-    else
-    {
-      _visualizer_editing = !_visualizer_editing;
-      SpinItem* item = _settings_menu->getCurrItem()->castTo<SpinItem>();
-      item->getLabel()->setTextColor(_visualizer_editing ? THEME_TEXT_ACCENT : THEME_TEXT);
-      item->getSpin()->setTextColor(_visualizer_editing ? THEME_TEXT_ACCENT : THEME_TEXT);
-    }
-  }
 }
 
 void Mp3Context::indexPlaylists()
@@ -1518,8 +1558,8 @@ void Mp3Context::indexTracks()
 String Mp3Context::getTrackPath(const char* dirname, const char* track_name) const
 {
   String track_path = dirname;
-  if (track_path != "/")
-    track_path += "/";
+  if (track_path != ROOT_PATH)
+    track_path += ROOT_PATH;
   track_path += track_name;
   return track_path;
 }
@@ -1567,28 +1607,20 @@ void Mp3Context::onPrevItemsLoad(std::vector<MenuItem*>& items, uint8_t size, ui
   self->handlePrevItemsLoad(items, size, cur_id);
 }
 
-void Mp3Context::okPressed()
-{
-  if (_mode == MODE_AUDIO_PLAY)
-    changeBackLight();
-  else if (_mode == MODE_TRACK_SEL)
-    showPlMenu();
-  else if (_mode == MODE_EQUALIZER)
-    saveEqualizer();
-  else if (_mode == MODE_VISUALIZER)
-    saveVisualizerSettings();
-}
-
 void Mp3Context::changeBackLight()
 {
   if (_is_locked)
   {
+    uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_DISPLAY_PWR};
+    if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+    {
+      log_e("%s", MP3_DISPLAY_ON_ERROR);
+      return;
+    }
+
     _display.setBrightness(_brightness);
     _gui_enabled = true;
     _is_woken_up = true;
-
-    uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_DISPLAY_PWR};
-    _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
 
     _input.enableBtn(BtnID::BTN_BACK);
     _input.enableBtn(BtnID::BTN_LEFT);
@@ -1600,11 +1632,16 @@ void Mp3Context::changeBackLight()
   {
     _display.setBrightness(0);
     _display.__flush();  // Запобігає ефекту "вигорання" зображення.
-    _gui_enabled = false;
-
     uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_DISPLAY_PWR};
-    _ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2);
+    if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+    {
+      _display.setBrightness(_brightness);
+      getLayout()->drawForced();
+      showToast(MP3_DISPLAY_OFF_ERROR);
+      return;
+    }
 
+    _gui_enabled = false;
     _input.disableBtn(BtnID::BTN_BACK);
     _input.disableBtn(BtnID::BTN_LEFT);
     _input.disableBtn(BtnID::BTN_RIGHT);
@@ -1612,93 +1649,4 @@ void Mp3Context::changeBackLight()
 
   _is_locked = !_is_locked;
   updateCpuFrequency(_is_radio_mode && !_track_name.isEmpty());
-}
-
-void Mp3Context::back()
-{
-  if (_mode == MODE_PLST_SEL)
-  {
-    openContext(new MenuContext());
-  }
-  else if (_mode == MODE_TRACK_SEL)
-  {
-    if (_explorer.getPath() == ROOT_PATH)
-    {
-      openContext(new MenuContext());
-    }
-    else if (_explorer.openParent() != FileExplorer::OK)
-    {
-      showToast(STR_FAIL);
-    }
-    else if (_explorer.getPath() == ROOT_PATH)
-    {
-      showPlaylistsTmpl();
-      fillPlaylists();
-    }
-    else
-    {
-      fillTracks(0);
-    }
-  }
-  else if (_mode == MODE_PLST_MENU)
-  {
-    hidePlMenu();
-  }
-  else if (_mode == MODE_AUDIO_PLAY)
-  {
-    _settings_from_playing = true;
-    showSettingsTmpl();
-  }
-  else if (_mode == MODE_SETTINGS)
-  {
-    if (_settings_from_playing)
-      showPlaying(true);
-    else
-    {
-      showTracksTmpl();
-      fillTracks(0);
-    }
-  }
-  else if (_mode == MODE_EQUALIZER)
-  {
-    _audio.setEqualizer(_eq_gains[0], _eq_gains[1], _eq_gains[2]);
-    showSettingsTmpl();
-  }
-  else if (_mode == MODE_VISUALIZER)
-  {
-    showSettingsTmpl();
-  }
-}
-
-void Mp3Context::backPressed()
-{
-  if (_mode == MODE_AUDIO_PLAY)
-  {
-    if (!_is_radio_mode)
-      _track_time = _resume_time ? _resume_time : _audio.getAudioCurrentTime();
-    else
-      _track_time = 0;
-    _audio.stopSong();
-    _is_playing = false;
-    _is_radio_mode = false;
-    updateCpuFrequency(false);
-    savePref();
-    if (_explorer.open(_playlist_name) != FileExplorer::OK)
-    {
-      indexPlaylists();
-      showPlaylistsTmpl();
-      fillPlaylists();
-      showToast(STR_FAIL);
-      return;
-    }
-    showTracksTmpl();
-    size_t selected = 0;
-    for (size_t i = 0; i < _explorer.getEntries().size(); ++i)
-      if (_track_name == _explorer.getEntries()[i].getName())
-      {
-        selected = i;
-        break;
-      }
-    fillTracks(selected);
-  }
 }

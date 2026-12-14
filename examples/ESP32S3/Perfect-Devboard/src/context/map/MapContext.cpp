@@ -16,6 +16,96 @@ static constexpr char SUMMER_TIME_SETTING[] = "summer_time";
 static constexpr char CROSSHAIR_SETTING[] = "crosshair";
 static constexpr char LAST_DIRECTORY_SETTING[] = "last_directory";
 static constexpr char POINTS_SETTINGS_DIR[] = "map/points";
+static constexpr char POINT_NAME_CHARS[] = "abcdefghijklmnopqrstuvwxyz0123456789._-";
+static constexpr char COORDINATE_CHARS[] = "0123456789.-";
+static constexpr char POINT_INPUT_TITLE[] = "Назва точки (латиниця)";
+static constexpr char POINT_INPUT_HINT[] = "Наприклад: home";
+static constexpr char POINT_CONTROLS_HINT[] = "OK: символ, утримати OK: зберегти; BACK: стерти/вихід";
+static constexpr char LONGITUDE_INPUT_TITLE[] = "Довгота: -180 .. 180";
+static constexpr char LATITUDE_INPUT_TITLE[] = "Широта: -85.051 .. 85.051";
+static constexpr char COORDINATE_INPUT_HINT[] = "Наприклад: 50.4501";
+static constexpr char COORDINATE_CONTROLS_HINT[] = "OK: символ, утримати OK: далі; BACK: стерти/вихід";
+static constexpr char MAP_VALUE_ONE[] = "1";
+static constexpr char MAP_VALUE_ZERO[] = "0";
+static constexpr char MAP_ROOT_PATH[] = "/";
+static constexpr char MAP_EXTENSION[] = ".pmtiles";
+static constexpr char MAP_EXTENSION_UPPER[] = ".PMTILES";
+static constexpr char GPS_POWER_ON_ERROR[] = "Не вдалося увімкнути живлення GPS";
+static constexpr char GPS_POWER_OFF_ERROR[] = "Не вдалося вимкнути живлення GPS";
+static constexpr char GPS_START_ERROR[] = "Не вдалося запустити GPS";
+static constexpr char GPS_UNAVAILABLE[] = "GPS недоступний";
+static constexpr char MAP_CARD_UNAVAILABLE[] = "Карта пам'яті недоступна";
+static constexpr char MAP_CARD_READ_ERROR[] = "Не вдалося прочитати карту пам'яті";
+static constexpr char MAP_DIRECTORY_READ_ERROR[] = "Помилка читання каталогу";
+static constexpr char MAP_DIRECTORY_OPEN_ERROR[] = "Не вдалося відкрити каталог мап";
+static constexpr char MAP_DIRECTORY_SAVE_ERROR[] = "Не вдалося зберегти каталог мап";
+static constexpr char MAP_SETTINGS_SAVE_ERROR[] = "Не вдалося зберегти налаштування";
+static constexpr char MAP_POINTS_LOAD_ERROR[] = "Не вдалося завантажити точки";
+static constexpr char MAP_POINTS_UNAVAILABLE[] = "Точки недоступні";
+static constexpr char MAP_POINTS_LIMIT[] = "Досягнуто ліміт точок";
+static constexpr char MAP_POINT_SAVE_ERROR[] = "Не вдалося зберегти точку";
+static constexpr char MAP_EMPTY_TEXT[] = "";
+static constexpr char MAP_CURRENT_MARKER[] = "* ";
+static constexpr char MAP_LAYER_VISIBLE[] = "[+] ";
+static constexpr char MAP_LAYER_HIDDEN[] = "[-] ";
+static constexpr char MAP_POINT_PREFIX[] = "point_";
+static constexpr char MAP_POINT_SUFFIX[] = ".txt";
+static constexpr char MAP_LINE_END[] = "\n";
+static constexpr char MAP_COORDINATE_SEPARATOR[] = ", ";
+static constexpr char MAP_COORDINATES_UNSET[] = "Координати не задано";
+static constexpr char MAP_GPS_SIGNAL_LOST[] = "GPS: сигнал втрачено";
+static constexpr char MAP_GPS_OUTSIDE[] = "GPS: координати поза межами мапи";
+static constexpr char MAP_DISPLAY_POWER_ON_ERROR[] = "Не вдалося увімкнути живлення дисплея";
+static constexpr char MAP_DISPLAY_POWER_OFF_ERROR[] = "Не вдалося вимкнути дисплей";
+static constexpr char MAP_SATELLITES_PREFIX[] = "S";
+static constexpr char MAP_ZOOM_PREFIX[] = "Z";
+static constexpr char MAP_MENU_FOLLOW[] = "До позиції";
+static constexpr char MAP_MENU_ZOOM_IN[] = "Масштаб +";
+static constexpr char MAP_MENU_ZOOM_OUT[] = "Масштаб -";
+static constexpr char MAP_MENU_COORDINATES[] = "Ввести координати";
+static constexpr char MAP_MENU_MAPS[] = "Вибрати мапу";
+static constexpr char MAP_MENU_LAYERS[] = "Шари мапи";
+static constexpr char MAP_MENU_GPS_ON[] = "GPS: увімкнено";
+static constexpr char MAP_MENU_GPS_OFF[] = "GPS: вимкнено";
+static constexpr char MAP_MENU_TIME[] = "Дата і час";
+static constexpr char MAP_MENU_ADD_POINT[] = "Додати точку";
+static constexpr char MAP_MENU_POINTS[] = "Мої точки";
+static constexpr char MAP_MENU_CROSSHAIR_ON[] = "Хрестик: увімкнено";
+static constexpr char MAP_MENU_CROSSHAIR_OFF[] = "Хрестик: вимкнено";
+static constexpr char MAP_MENU_ABOUT[] = "Про мапу";
+static constexpr char MAP_MENU_BACK[] = "Назад до мапи";
+static constexpr char MAP_POSITION_UNSET[] = "Позицію не задано";
+static constexpr char MAP_ZOOM_MAXIMUM[] = "Максимальний масштаб";
+static constexpr char MAP_ZOOM_MINIMUM[] = "Мінімальний масштаб";
+static constexpr char MAP_POINTS_EMPTY[] = "Немає збережених точок";
+static constexpr char MAP_PREVIOUS_PAGE_LABEL[] = "Попередня сторінка";
+static constexpr char MAP_NEXT_PAGE_LABEL[] = "Наступна сторінка";
+static constexpr char MAP_OPEN_ERROR[] = "Не вдалося відкрити мапу";
+static constexpr char MAP_OPEN_ERROR_PREFIX[] = "Не вдалося відкрити мапу: ";
+static constexpr char MAP_INITIAL_POSITION_ERROR_PREFIX[] = "Не вдалося визначити початкову позицію мапи: ";
+static constexpr char MAP_INITIAL_ZOOM_ERROR[] = "Не вдалося встановити початковий масштаб мапи";
+static constexpr char MAP_POINTS_READ_ERROR[] = "Деякі файли точок мапи не вдалося прочитати";
+static constexpr char MAP_POINTS_PARTIAL[] = "Деякі точки не прочитано";
+static constexpr char MAP_POINT_NAME_REQUIRED[] = "Введіть назву точки";
+static constexpr char MAP_POINT_SAVED[] = "Точку збережено";
+static constexpr char MAP_POINT_GOTO[] = "Перейти до точки";
+static constexpr char MAP_POINT_DELETE[] = "Видалити точку";
+static constexpr char MAP_BACK_LABEL[] = "Назад";
+static constexpr char MAP_POINT_GOTO_ERROR[] = "Не вдалося перейти до точки";
+static constexpr char MAP_POINT_DELETE_PREFIX[] = "Видалити: ";
+static constexpr char MAP_CANCEL_LABEL[] = "Скасувати";
+static constexpr char MAP_POINT_DELETE_ERROR[] = "Не вдалося видалити точку";
+static constexpr char MAP_POINT_DELETED[] = "Точку видалено";
+static constexpr char MAP_INVALID_NUMBER[] = "Некоректне число";
+static constexpr char MAP_INVALID_LATITUDE[] = "Некоректна широта";
+static constexpr char MAP_INVALID_LONGITUDE[] = "Некоректна довгота";
+static constexpr char MAP_TIME_CONTROLS_HINT[] = "OK: змінити  BACK: назад";
+static constexpr char MAP_SUMMER_TIME_ON[] = "Літній час: увімкнено";
+static constexpr char MAP_SUMMER_TIME_OFF[] = "Літній час: вимкнено";
+static constexpr char MAP_DATE_UNAVAILABLE[] = "Дані відсутні";
+static constexpr char MAP_DATE_FORMAT[] = "%02u.%02u.%04u";
+static constexpr char MAP_TIME_FORMAT[] = "%02u:%02u:%02u";
+static constexpr char MAP_ATTRIBUTION[] = "Дані мапи: © OpenStreetMap contributors\nЛіцензія: ODbL\nopenstreetmap.org/copyright\n\nOK або BACK: продовжити";
 static constexpr uint8_t MAX_POINTS = 64;
 static constexpr uint8_t MAX_POINT_NAME_LENGTH = 24;
 static constexpr size_t MAX_POINT_FILE_SIZE = 64;
@@ -38,6 +128,7 @@ static constexpr uint16_t MAP_PAGE_SIZE = 128;
 static constexpr uint16_t MAP_PREVIOUS_PAGE_ID = MAP_PAGE_SIZE + 1;
 static constexpr uint16_t MAP_NEXT_PAGE_ID = MAP_PAGE_SIZE + 2;
 static constexpr uint8_t MAX_COORD_LENGTH = 16;
+static constexpr float MAX_LATITUDE = 85.05112878f;
 static constexpr uint8_t INITIAL_ZOOM = 13;
 static constexpr uint16_t HEADER_SIDE_PADDING = 2;
 static constexpr uint16_t HEADER_NAME_WIDTH = UI_WIDTH / 2 - HEADER_SIDE_PADDING;
@@ -59,42 +150,51 @@ MapContext::MapContext()
   if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
   {
     _gps_enabled = false;
-    showToast("Не вдалося увімкнути живлення GPS");
+    showToast(GPS_POWER_ON_ERROR);
   }
 
+  if (initializeStorage())
+    showMaps();
+}
+
+bool MapContext::initializeStorage()
+{
   if (!_fs.isMounted())
   {
-    showMessage("Карта пам'яті недоступна");
-    return;
+    showMessage(MAP_CARD_UNAVAILABLE);
+    return false;
   }
-  _summer_time = SettingsManager::get(SUMMER_TIME_SETTING, MAP_SETTINGS_DIR) == "1";
-  _crosshair_visible = SettingsManager::get(CROSSHAIR_SETTING, MAP_SETTINGS_DIR) != "0";
+
+  _summer_time = SettingsManager::get(SUMMER_TIME_SETTING, MAP_SETTINGS_DIR) == MAP_VALUE_ONE;
+  _crosshair_visible = SettingsManager::get(CROSSHAIR_SETTING, MAP_SETTINGS_DIR) != MAP_VALUE_ZERO;
+  _points.clear();
   _points_available = loadPoints();
   if (!_points_available)
-    showToast("Не вдалося завантажити точки");
+    showToast(MAP_POINTS_LOAD_ERROR);
   if (_gps_enabled && !_gps_service.begin())
   {
     _gps_enabled = false;
-    ccpu_cmd_data[0] = CCPU_CMD_PIN_OFF;
+    uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
     if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
-      log_e("Не вдалося вимкнути живлення GPS");
-    log_e("Не вдалося запустити GPS");
-    showToast("GPS недоступний");
+      log_e("%s", GPS_POWER_OFF_ERROR);
+    log_e("%s", GPS_START_ERROR);
+    showToast(GPS_UNAVAILABLE);
   }
-  _explorer.setExtensions({".pmtiles", ".PMTILES"});
-  if (_explorer.setRoot("/") != FileExplorer::OK)
+  _explorer.setExtensions({MAP_EXTENSION, MAP_EXTENSION_UPPER});
+  if (_explorer.setRoot(MAP_ROOT_PATH) != FileExplorer::OK)
   {
-    showMessage("Не вдалося прочитати карту пам'яті");
-    return;
+    showMessage(MAP_CARD_READ_ERROR);
+    return false;
   }
   const String last_directory = SettingsManager::get(LAST_DIRECTORY_SETTING, MAP_SETTINGS_DIR);
-  if (!last_directory.isEmpty() && last_directory != "/")
+  if (!last_directory.isEmpty() && last_directory != MAP_ROOT_PATH)
   {
     const FileExplorer::Result result = _explorer.open(last_directory);
     if (result != FileExplorer::OK && result != FileExplorer::NOT_FOUND)
-      showToast("Не вдалося відкрити каталог мап");
+      showToast(MAP_DIRECTORY_OPEN_ERROR);
   }
-  showMaps();
+  _storage_ready = true;
+  return true;
 }
 
 MapContext::~MapContext()
@@ -105,7 +205,7 @@ MapContext::~MapContext()
 
   uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
   if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
-    log_e("Не вдалося вимкнути живлення GPS");
+    log_e("%s", GPS_POWER_OFF_ERROR);
 }
 
 bool MapContext::loop()
@@ -120,38 +220,48 @@ void MapContext::update()
     (this->*_state_handler)();
 }
 
+void MapContext::stopGps()
+{
+  _gps_enabled = false;
+  _gps_fix_active = false;
+  _gps_active = false;
+  _satellites_used = 0;
+  _gps_service.end();
+  uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
+  if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
+    showToast(GPS_POWER_OFF_ERROR);
+}
+
 void MapContext::pollGps()
 {
-  if (!_gps_enabled || millis() - _gps_last_poll < GPS_POLL_INTERVAL)
+  const unsigned long now = millis();
+  if (!_gps_enabled || now - _gps_last_poll < GPS_POLL_INTERVAL)
     return;
-  _gps_last_poll = millis();
+
+  _gps_last_poll = now;
   GpsFix fix;
   const bool has_fix = _gps_service.getFix(fix);
-  const unsigned long now = millis();
-  _gps_active = has_fix && fix.activity_valid && now - fix.activity_updated_at <= GPS_ACTIVITY_MAX_AGE;
-  const bool valid_position = has_fix && fix.valid && now - fix.updated_at <= GPS_FIX_MAX_AGE;
-  _satellites_used = _gps_active && valid_position && fix.satellites_used_valid &&
-          now - fix.satellites_used_updated_at <= GPS_SATELLITES_MAX_AGE ?
-      fix.satellites_used :
-      0;
-  updateHeader();
+  const unsigned long sampled_at = millis();
+  _gps_active = has_fix && fix.activity_valid && sampled_at - fix.activity_updated_at <= GPS_ACTIVITY_MAX_AGE;
+  const bool valid_position = has_fix && fix.valid && sampled_at - fix.updated_at <= GPS_FIX_MAX_AGE;
+  const bool satellites_valid = _gps_active && valid_position && fix.satellites_used_valid &&
+      sampled_at - fix.satellites_used_updated_at <= GPS_SATELLITES_MAX_AGE;
+  _satellites_used = satellites_valid ? fix.satellites_used : 0;
   if (!valid_position)
   {
     if (_gps_fix_active)
     {
       _gps_fix_active = false;
-      showToast("GPS: сигнал втрачено");
+      showToast(MAP_GPS_SIGNAL_LOST);
     }
-    return;
   }
-  if (!_controller.setPosition(fix.latitude, fix.longitude))
+  else
   {
-    if (!_gps_fix_active)
-      showToast("GPS: координати поза межами мапи");
+    if (!_controller.setPosition(fix.latitude, fix.longitude) && !_gps_fix_active)
+      showToast(MAP_GPS_OUTSIDE);
     _gps_fix_active = true;
-    return;
   }
-  _gps_fix_active = true;
+
   updateHeader();
 }
 
@@ -233,7 +343,7 @@ void MapContext::updateHeader()
 {
   if (_state_handler != &MapContext::handleMap || !_header || !_zoom_label || !_footer)
     return;
-  String satellites = "S";
+  String satellites = MAP_SATELLITES_PREFIX;
   satellites += String(_satellites_used);
   if (_satellites_label->getText() != satellites)
     _satellites_label->setText(satellites);
@@ -252,17 +362,17 @@ void MapContext::updateHeader()
   if (_header->getText() != name)
     _header->setText(name);
 
-  String zoom = "Z";
+  String zoom = MAP_ZOOM_PREFIX;
   zoom += String(_controller.getZoom());
   if (_zoom_label->getText() != zoom)
     _zoom_label->setText(zoom);
 
   float latitude = 0.0f, longitude = 0.0f;
-  String coordinates = "Координати не задано";
+  String coordinates = MAP_COORDINATES_UNSET;
   if (_controller.getViewportCenter(latitude, longitude))
   {
     coordinates = String(latitude, 5);
-    coordinates += ", ";
+    coordinates += MAP_COORDINATE_SEPARATOR;
     coordinates += String(longitude, 5);
   }
   if (_footer->getText() != coordinates)
@@ -282,13 +392,21 @@ void MapContext::handleMap()
   if (_backlight_off)
     return;
   if (_input.isHolded(BtnID::BTN_UP))
+  {
     _controller.pan(0, PAN_STEP);
+  }
   else if (_input.isHolded(BtnID::BTN_DOWN))
+  {
     _controller.pan(0, -PAN_STEP);
+  }
   else if (_input.isHolded(BtnID::BTN_LEFT))
+  {
     _controller.pan(PAN_STEP, 0);
+  }
   else if (_input.isHolded(BtnID::BTN_RIGHT))
+  {
     _controller.pan(-PAN_STEP, 0);
+  }
   else if (_input.isReleased(BtnID::BTN_OK))
   {
     showMenu();
@@ -309,7 +427,7 @@ void MapContext::changeBackLight()
     uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_DISPLAY_PWR};
     if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
     {
-      log_e("Не вдалося увімкнути живлення дисплея");
+      log_e("%s", MAP_DISPLAY_POWER_ON_ERROR);
       return;
     }
     _gui_enabled = true;
@@ -327,7 +445,7 @@ void MapContext::changeBackLight()
     {
       _display.setBrightness(_brightness);
       getLayout()->drawForced();
-      showToast("Не вдалося вимкнути дисплей");
+      showToast(MAP_DISPLAY_POWER_OFF_ERROR);
       return;
     }
     _gui_enabled = false;
@@ -368,51 +486,63 @@ void MapContext::addMenuItem(FixedMenu* menu, uint16_t id, const String& text, b
 void MapContext::showMenu()
 {
   FixedMenu* menu = createMenu();
-  addMenuItem(menu, ITEM_FOLLOW, "До позиції");
-  addMenuItem(menu, ITEM_ZOOM_IN, "Масштаб +");
-  addMenuItem(menu, ITEM_ZOOM_OUT, "Масштаб -");
-  addMenuItem(menu, ITEM_COORDINATES, "Ввести координати");
-  addMenuItem(menu, ITEM_MAPS, "Вибрати мапу");
-  addMenuItem(menu, ITEM_LAYERS, "Шари мапи");
-  addMenuItem(menu, ITEM_GPS, _gps_enabled ? "GPS: увімкнено" : "GPS: вимкнено");
-  addMenuItem(menu, ITEM_TIME, "Дата і час");
-  addMenuItem(menu, ITEM_ADD_POINT, "Додати точку");
-  addMenuItem(menu, ITEM_POINTS, "Мої точки");
-  addMenuItem(menu, ITEM_CROSSHAIR, _crosshair_visible ? "Хрестик: увімкнено" : "Хрестик: вимкнено");
-  addMenuItem(menu, ITEM_ABOUT, "Про мапу");
-  addMenuItem(menu, ITEM_BACK, "Назад до мапи");
+  addMenuItem(menu, ITEM_FOLLOW, MAP_MENU_FOLLOW);
+  addMenuItem(menu, ITEM_ZOOM_IN, MAP_MENU_ZOOM_IN);
+  addMenuItem(menu, ITEM_ZOOM_OUT, MAP_MENU_ZOOM_OUT);
+  addMenuItem(menu, ITEM_COORDINATES, MAP_MENU_COORDINATES);
+  addMenuItem(menu, ITEM_MAPS, MAP_MENU_MAPS);
+  addMenuItem(menu, ITEM_LAYERS, MAP_MENU_LAYERS);
+  addMenuItem(menu, ITEM_GPS, _gps_enabled ? MAP_MENU_GPS_ON : MAP_MENU_GPS_OFF);
+  addMenuItem(menu, ITEM_TIME, MAP_MENU_TIME);
+  addMenuItem(menu, ITEM_ADD_POINT, MAP_MENU_ADD_POINT);
+  addMenuItem(menu, ITEM_POINTS, MAP_MENU_POINTS);
+  addMenuItem(menu, ITEM_CROSSHAIR, _crosshair_visible ? MAP_MENU_CROSSHAIR_ON : MAP_MENU_CROSSHAIR_OFF);
+  addMenuItem(menu, ITEM_ABOUT, MAP_MENU_ABOUT);
+  addMenuItem(menu, ITEM_BACK, MAP_MENU_BACK);
   _state_handler = &MapContext::handleMenu;
 }
 
-void MapContext::handleMenu()
+MapContext::MenuAction MapContext::readMenuAction()
 {
   if (_input.isHolded(BtnID::BTN_UP))
     _menu->focusUp();
   else if (_input.isHolded(BtnID::BTN_DOWN))
     _menu->focusDown();
   else if (_input.isReleased(BtnID::BTN_BACK))
-    showMap();
+    return MenuAction::BACK;
   else if (_input.isReleased(BtnID::BTN_OK))
+    return MenuAction::SELECT;
+
+  return MenuAction::NONE;
+}
+
+void MapContext::handleMenu()
+{
+  const MenuAction action = readMenuAction();
+  if (action == MenuAction::BACK)
+  {
+    showMap();
+  }
+  else if (action == MenuAction::SELECT)
   {
     switch (_menu->getCurrItemID())
     {
       case ITEM_FOLLOW:
         if (!_controller.followPosition())
-          showToast("Позицію не задано");
+          showToast(MAP_POSITION_UNSET);
         showMap();
         break;
       case ITEM_ZOOM_IN:
         if (_controller.getZoom() >= 17 || !_controller.setZoom(_controller.getZoom() + 1))
-          showToast("Максимальний масштаб");
+          showToast(MAP_ZOOM_MAXIMUM);
         showMap();
         break;
       case ITEM_ZOOM_OUT:
         if (_controller.getZoom() == 0 || !_controller.setZoom(_controller.getZoom() - 1))
-          showToast("Мінімальний масштаб");
+          showToast(MAP_ZOOM_MINIMUM);
         showMap();
         break;
       case ITEM_COORDINATES:
-        _latitude_input = "";
         showCoordinateInput(false);
         break;
       case ITEM_MAPS:
@@ -424,28 +554,25 @@ void MapContext::handleMenu()
       case ITEM_GPS:
         if (_gps_enabled)
         {
-          _gps_enabled = false;
-          _gps_fix_active = false;
-          _gps_active = false;
-          _satellites_used = 0;
-          _gps_service.end();
-          uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
-          if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
-            showToast("Не вдалося вимкнути живлення GPS");
+          stopGps();
         }
         else
         {
           uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_MIC_PWR};
           if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
-            showToast("Не вдалося увімкнути живлення GPS");
+          {
+            showToast(GPS_POWER_ON_ERROR);
+          }
           else if (_gps_service.begin())
+          {
             _gps_enabled = true;
+          }
           else
           {
             ccpu_cmd_data[0] = CCPU_CMD_PIN_OFF;
             if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
-              log_e("Не вдалося вимкнути живлення GPS");
-            showToast("GPS недоступний");
+              log_e("%s", GPS_POWER_OFF_ERROR);
+            showToast(GPS_UNAVAILABLE);
           }
         }
         _gps_last_poll = millis() - GPS_POLL_INTERVAL;
@@ -456,9 +583,13 @@ void MapContext::handleMenu()
         break;
       case ITEM_ADD_POINT:
         if (!_points_available)
-          showToast("Точки недоступні");
+        {
+          showToast(MAP_POINTS_UNAVAILABLE);
+        }
         else if (_points.size() >= MAX_POINTS)
-          showToast("Досягнуто ліміт точок");
+        {
+          showToast(MAP_POINTS_LIMIT);
+        }
         else
         {
           _new_point_x = _controller.getCenterX();
@@ -468,20 +599,26 @@ void MapContext::handleMenu()
         break;
       case ITEM_POINTS:
         if (!_points_available)
-          showToast("Точки недоступні");
+        {
+          showToast(MAP_POINTS_UNAVAILABLE);
+        }
         else if (_points.empty())
-          showToast("Немає збережених точок");
+        {
+          showToast(MAP_POINTS_EMPTY);
+        }
         else
+        {
           showPoints();
+        }
         break;
       case ITEM_CROSSHAIR:
       {
         const uint16_t focus = _menu->getCurrFocusPos();
         const bool next = !_crosshair_visible;
-        if (SettingsManager::set(CROSSHAIR_SETTING, next ? "1" : "0", MAP_SETTINGS_DIR))
+        if (SettingsManager::set(CROSSHAIR_SETTING, next ? MAP_VALUE_ONE : MAP_VALUE_ZERO, MAP_SETTINGS_DIR))
           _crosshair_visible = next;
         else
-          showToast("Не вдалося зберегти налаштування");
+          showToast(MAP_SETTINGS_SAVE_ERROR);
         showMenu();
         _menu->setCurrFocusPos(focus);
         break;
@@ -500,12 +637,12 @@ void MapContext::showMaps()
 {
   if (!_fs.isMounted())
   {
-    showMessage("Карта пам'яті недоступна");
+    showMessage(MAP_CARD_UNAVAILABLE);
     return;
   }
   if (_explorer.refresh() != FileExplorer::OK)
   {
-    showToast("Помилка читання каталогу");
+    showToast(MAP_DIRECTORY_READ_ERROR);
   }
   FixedMenu* menu = createMenu();
   menu->setItemHeight(30);
@@ -518,15 +655,15 @@ void MapContext::showMaps()
   const size_t remaining = entries.size() - start;
   const size_t count = remaining < MAP_PAGE_SIZE ? remaining : MAP_PAGE_SIZE;
   if (_map_page > 0)
-    addMenuItem(menu, MAP_PREVIOUS_PAGE_ID, "Попередня сторінка", false, true);
+    addMenuItem(menu, MAP_PREVIOUS_PAGE_ID, MAP_PREVIOUS_PAGE_LABEL, false, true);
   if (_map_page + 1 < page_count)
-    addMenuItem(menu, MAP_NEXT_PAGE_ID, "Наступна сторінка", false, true);
+    addMenuItem(menu, MAP_NEXT_PAGE_ID, MAP_NEXT_PAGE_LABEL, false, true);
 
   for (size_t i = 0; i < count; ++i)
   {
     const FileInfo& entry = entries[start + i];
     const String path = _explorer.getEntryPath(entry.getName());
-    String label = path == _map_path ? "* " : "";
+    String label = path == _map_path ? MAP_CURRENT_MARKER : MAP_EMPTY_TEXT;
     label += entry.getName();
     addMenuItem(menu, static_cast<uint16_t>(i + 1), label, entry.isDir(), true);
   }
@@ -535,17 +672,10 @@ void MapContext::showMaps()
 
 void MapContext::handleMaps()
 {
-  if (_input.isHolded(BtnID::BTN_UP))
+  const MenuAction action = readMenuAction();
+  if (action == MenuAction::BACK)
   {
-    _menu->focusUp();
-  }
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-  {
-    _menu->focusDown();
-  }
-  else if (_input.isReleased(BtnID::BTN_BACK))
-  {
-    if (_explorer.getPath() != "/")
+    if (_explorer.getPath() != MAP_ROOT_PATH)
     {
       if (_explorer.openParent() == FileExplorer::OK)
       {
@@ -554,7 +684,7 @@ void MapContext::handleMaps()
       }
       else
       {
-        showToast("Помилка читання каталогу");
+        showToast(MAP_DIRECTORY_READ_ERROR);
       }
     }
     else if (_generator.isOpen())
@@ -566,7 +696,7 @@ void MapContext::handleMaps()
       openContext(new MenuContext());
     }
   }
-  else if (_input.isReleased(BtnID::BTN_OK))
+  else if (action == MenuAction::SELECT)
   {
     const uint16_t id = _menu->getCurrItemID();
     if (id == MAP_PREVIOUS_PAGE_ID)
@@ -602,7 +732,7 @@ void MapContext::handleMaps()
       }
       else
       {
-        showToast("Помилка читання каталогу");
+        showToast(MAP_DIRECTORY_READ_ERROR);
       }
     }
     else if (openMap(entries[index].getName()))
@@ -618,19 +748,19 @@ void MapContext::handleMaps()
 bool MapContext::openMap(const char* name)
 {
   const String path = _explorer.getEntryPath(name);
-  const String previous_path = _map_path;
   const MapGenerator::Result result = _generator.open(path.c_str());
   if (result != MapGenerator::Result::OK)
   {
-    _map_path = "";
-    if (!previous_path.isEmpty() && _generator.open(previous_path.c_str()) == MapGenerator::Result::OK)
-      _map_path = previous_path;
-    log_e("Не вдалося відкрити мапу: %u", static_cast<unsigned int>(result));
-    showToast("Не вдалося відкрити мапу");
+    if (!_map_path.isEmpty() && _generator.open(_map_path.c_str()) != MapGenerator::Result::OK)
+      _map_path = MAP_EMPTY_TEXT;
+    log_e("%s%u", MAP_OPEN_ERROR_PREFIX, static_cast<unsigned int>(result));
+    showToast(MAP_OPEN_ERROR);
     return false;
   }
 
-  const uint8_t view_zoom = !_initial_zoom_set ? (_generator.getMinZoom() > INITIAL_ZOOM ? _generator.getMinZoom() : INITIAL_ZOOM) : _controller.getZoom();
+  const uint8_t min_zoom = _generator.getMinZoom();
+  const uint8_t initial_zoom = min_zoom > INITIAL_ZOOM ? min_zoom : INITIAL_ZOOM;
+  const uint8_t view_zoom = _initial_zoom_set ? _controller.getZoom() : initial_zoom;
   const uint8_t tile_zoom = view_zoom > _generator.getMaxZoom() ? _generator.getMaxZoom() : view_zoom;
   float latitude = 0.0f, longitude = 0.0f;
   const MapGenerator::Result position_result = _generator.getFirstTilePosition(tile_zoom, latitude, longitude);
@@ -638,7 +768,7 @@ bool MapContext::openMap(const char* name)
   if (position_result != MapGenerator::Result::OK || !_controller.setPosition(latitude, longitude))
   {
     _controller.clearPosition();
-    log_e("Не вдалося визначити початкову позицію мапи: %u", static_cast<unsigned int>(position_result));
+    log_e("%s%u", MAP_INITIAL_POSITION_ERROR_PREFIX, static_cast<unsigned int>(position_result));
   }
   else
   {
@@ -647,15 +777,14 @@ bool MapContext::openMap(const char* name)
 
   _map_path = path;
   if (!SettingsManager::set(LAST_DIRECTORY_SETTING, _explorer.getPath(), MAP_SETTINGS_DIR))
-    showToast("Не вдалося зберегти каталог мап");
+    showToast(MAP_DIRECTORY_SAVE_ERROR);
 
   if (!_initial_zoom_set)
   {
-    const uint8_t zoom = _generator.getMinZoom() > INITIAL_ZOOM ? _generator.getMinZoom() : INITIAL_ZOOM;
-    if (_controller.setZoom(zoom))
+    if (_controller.setZoom(initial_zoom))
       _initial_zoom_set = true;
     else
-      log_e("Не вдалося встановити початковий масштаб мапи");
+      log_e("%s", MAP_INITIAL_ZOOM_ERROR);
   }
   return true;
 }
@@ -666,7 +795,7 @@ void MapContext::showLayers()
   for (uint8_t i = 0; i < 9; ++i)
   {
     const MapController::Layer layer = static_cast<MapController::Layer>(i);
-    String text = _controller.isLayerVisible(layer) ? "[+] " : "[-] ";
+    String text = _controller.isLayerVisible(layer) ? MAP_LAYER_VISIBLE : MAP_LAYER_HIDDEN;
     text += LAYER_NAMES[i];
     addMenuItem(menu, i + 1, text);
   }
@@ -675,13 +804,12 @@ void MapContext::showLayers()
 
 void MapContext::handleLayers()
 {
-  if (_input.isHolded(BtnID::BTN_UP))
-    _menu->focusUp();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    _menu->focusDown();
-  else if (_input.isReleased(BtnID::BTN_BACK))
+  const MenuAction action = readMenuAction();
+  if (action == MenuAction::BACK)
+  {
     showMenu();
-  else if (_input.isReleased(BtnID::BTN_OK))
+  }
+  else if (action == MenuAction::SELECT)
   {
     const uint16_t id = _menu->getCurrItemID();
     if (id >= 1 && id <= 9)
@@ -697,9 +825,9 @@ void MapContext::handleLayers()
 
 String MapContext::pointFilename(uint8_t id) const
 {
-  String filename = "point_";
+  String filename = MAP_POINT_PREFIX;
   filename += String(id);
-  filename += ".txt";
+  filename += MAP_POINT_SUFFIX;
   return filename;
 }
 
@@ -712,7 +840,7 @@ bool MapContext::loadPoints()
   for (uint8_t id = 0; id < MAX_POINTS; ++id)
   {
     String path = directory;
-    path += "/";
+    path += MAP_ROOT_PATH;
     path += pointFilename(id);
     if (!_fs.fileExistSilently(path.c_str()))
       continue;
@@ -723,7 +851,7 @@ bool MapContext::loadPoints()
       continue;
     }
     const String contents = _fs.readFileToStr(path);
-    if (contents.length() != size || !contents.endsWith("\n"))
+    if (contents.length() != size || !contents.endsWith(MAP_LINE_END))
     {
       invalid_point = true;
       continue;
@@ -749,21 +877,13 @@ bool MapContext::loadPoints()
       continue;
     }
     const char* name = end + 1;
-    const size_t name_length = strlen(name);
+    const size_t name_length = contents.length() - (name - contents.c_str());
     if (name_length < 2 || name_length > MAX_POINT_NAME_LENGTH + 1 || name[name_length - 1] != '\n')
     {
       invalid_point = true;
       continue;
     }
-    bool valid_name = true;
-    for (size_t i = 0; i + 1 < name_length; ++i)
-      if (!((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= '0' && name[i] <= '9') ||
-            name[i] == '.' || name[i] == '_' || name[i] == '-'))
-      {
-        valid_name = false;
-        break;
-      }
-    if (!valid_name)
+    if (strspn(name, POINT_NAME_CHARS) != name_length - 1)
     {
       invalid_point = true;
       continue;
@@ -777,13 +897,19 @@ bool MapContext::loadPoints()
   }
   if (invalid_point)
   {
-    log_e("Деякі файли точок мапи не вдалося прочитати");
-    showToast("Деякі точки не прочитано");
+    log_e("%s", MAP_POINTS_READ_ERROR);
+    showToast(MAP_POINTS_PARTIAL);
   }
   return true;
 }
 
 void MapContext::showPointInput()
+{
+  showInput(POINT_INPUT_TITLE, POINT_INPUT_HINT, POINT_CONTROLS_HINT);
+  _state_handler = &MapContext::handlePointInput;
+}
+
+void MapContext::showInput(const char* title_text, const char* input_hint, const char* controls_hint)
 {
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -796,7 +922,7 @@ void MapContext::showPointInput()
   Label* title = new Label(ID_HEADER);
   title->setWidth(UI_WIDTH);
   title->setHeight(HEADER_HEIGHT);
-  title->setText("Назва точки (латиниця)");
+  title->setText(title_text);
   title->setTextColor(THEME_TEXT);
   title->setBackColor(COLOR_MAIN_BACK);
   layout->addWidget(title);
@@ -808,10 +934,10 @@ void MapContext::showPointInput()
   _input_box->setHeight(32);
   _input_box->setBackColor(THEME_INPUT_BACK);
   _input_box->setTextColor(THEME_INPUT_TEXT);
-  _input_box->setHint("Наприклад: home");
+  _input_box->setHint(input_hint);
   layout->addWidget(_input_box);
 
-  _keyboard = WidgetCreator::getStandardEnKeyboard(ID_KEYBOARD);
+  _keyboard = _input_keyboard.createDialog(ID_KEYBOARD);
   _keyboard->setPos(0, HEADER_HEIGHT + 34);
   layout->addWidget(_keyboard);
 
@@ -821,63 +947,19 @@ void MapContext::showPointInput()
   hint->setHeight(FOOTER_HEIGHT);
   hint->setBackColor(COLOR_MAIN_BACK);
   hint->setTextColor(THEME_TEXT);
-  hint->setText("OK: символ, утримати OK: зберегти; BACK: стерти/вихід");
+  hint->setText(controls_hint);
   hint->setAutoscroll(true);
   layout->addWidget(hint);
-  _state_handler = &MapContext::handlePointInput;
 }
 
-void MapContext::handlePointInput()
+MapContext::InputAction MapContext::readInputAction()
 {
   if (_input.isPressed(BtnID::BTN_BACK))
-    showMenu();
-  else if (_input.isPressed(BtnID::BTN_OK))
-  {
-    const String name = _input_box->getText();
-    if (name.isEmpty())
-    {
-      showToast("Введіть назву точки");
-      return;
-    }
-    const String directory = SettingsManager::getSettingsDirPath(POINTS_SETTINGS_DIR);
-    if (directory.isEmpty())
-    {
-      showToast("Не вдалося зберегти точку");
-      return;
-    }
-    uint8_t id = 0;
-    for (; id < MAX_POINTS; ++id)
-    {
-      String path = directory;
-      path += "/";
-      path += pointFilename(id);
-      if (!_fs.existsSilently(path.c_str()))
-        break;
-    }
-    if (id == MAX_POINTS)
-    {
-      showToast("Досягнуто ліміт точок");
-      return;
-    }
-    String data = String(_new_point_x);
-    const String y = String(_new_point_y);
-    if (data.isEmpty() || y.isEmpty() || !data.concat(',') || !data.concat(y) || !data.concat(',') ||
-        !data.concat(name) || !data.concat('\n') ||
-        !SettingsManager::set(pointFilename(id), data, POINTS_SETTINGS_DIR))
-    {
-      showToast("Не вдалося зберегти точку");
-      return;
-    }
-    MapWidget::Point point;
-    point.x = _new_point_x;
-    point.y = _new_point_y;
-    point.name = name;
-    point.id = id;
-    _points.push_back(point);
-    showMap();
-    showToast("Точку збережено");
-  }
-  else if (_input.isHolded(BtnID::BTN_UP))
+    return InputAction::BACK;
+  if (_input.isPressed(BtnID::BTN_OK))
+    return InputAction::SUBMIT;
+
+  if (_input.isHolded(BtnID::BTN_UP))
     _keyboard->focusUp();
   else if (_input.isHolded(BtnID::BTN_DOWN))
     _keyboard->focusDown();
@@ -888,13 +970,68 @@ void MapContext::handlePointInput()
   else if (_input.isReleased(BtnID::BTN_BACK))
     _input_box->removeLastChar();
   else if (_input.isReleased(BtnID::BTN_OK))
+    return InputAction::TYPE;
+
+  return InputAction::NONE;
+}
+
+void MapContext::handlePointInput()
+{
+  const InputAction action = readInputAction();
+  if (action == InputAction::BACK)
+    showMenu();
+  else if (action == InputAction::SUBMIT)
+    savePoint();
+  else if (action == InputAction::TYPE)
+    _input_keyboard.press(*_keyboard, *_input_box, [](const String& text, const String& key)
+                          { return text.length() < MAX_POINT_NAME_LENGTH && key.length() == 1 && strchr(POINT_NAME_CHARS, key[0]); });
+}
+
+void MapContext::savePoint()
+{
+  const String name = _input_box->getText();
+  if (name.isEmpty())
   {
-    const String value = _keyboard->getCurrBtnTxt();
-    if (_input_box->getText().length() < MAX_POINT_NAME_LENGTH && value.length() == 1 &&
-        ((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= '0' && value[0] <= '9') ||
-         value[0] == '.' || value[0] == '_' || value[0] == '-'))
-      _input_box->addChars(value.c_str());
+    showToast(MAP_POINT_NAME_REQUIRED);
+    return;
   }
+  const String directory = SettingsManager::getSettingsDirPath(POINTS_SETTINGS_DIR);
+  if (directory.isEmpty())
+  {
+    showToast(MAP_POINT_SAVE_ERROR);
+    return;
+  }
+  uint8_t id = 0;
+  for (; id < MAX_POINTS; ++id)
+  {
+    String path = directory;
+    path += MAP_ROOT_PATH;
+    path += pointFilename(id);
+    if (!_fs.existsSilently(path.c_str()))
+      break;
+  }
+  if (id == MAX_POINTS)
+  {
+    showToast(MAP_POINTS_LIMIT);
+    return;
+  }
+  String data = String(_new_point_x);
+  const String y = String(_new_point_y);
+  if (data.isEmpty() || y.isEmpty() || !data.concat(',') || !data.concat(y) || !data.concat(',') ||
+      !data.concat(name) || !data.concat('\n') ||
+      !SettingsManager::set(pointFilename(id), data, POINTS_SETTINGS_DIR))
+  {
+    showToast(MAP_POINT_SAVE_ERROR);
+    return;
+  }
+  MapWidget::Point point;
+  point.x = _new_point_x;
+  point.y = _new_point_y;
+  point.name = name;
+  point.id = id;
+  _points.push_back(point);
+  showMap();
+  showToast(MAP_POINT_SAVED);
 }
 
 void MapContext::showPoints()
@@ -907,13 +1044,12 @@ void MapContext::showPoints()
 
 void MapContext::handlePoints()
 {
-  if (_input.isHolded(BtnID::BTN_UP))
-    _menu->focusUp();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    _menu->focusDown();
-  else if (_input.isReleased(BtnID::BTN_BACK))
+  const MenuAction action = readMenuAction();
+  if (action == MenuAction::BACK)
+  {
     showMenu();
-  else if (_input.isReleased(BtnID::BTN_OK))
+  }
+  else if (action == MenuAction::SELECT)
   {
     const uint16_t id = _menu->getCurrItemID();
     if (id > 0 && id <= _points.size())
@@ -927,63 +1063,65 @@ void MapContext::handlePoints()
 void MapContext::showPointActions()
 {
   FixedMenu* menu = createMenu();
-  addMenuItem(menu, 1, "Перейти до точки");
-  addMenuItem(menu, 2, "Видалити точку");
-  addMenuItem(menu, 3, "Назад");
+  addMenuItem(menu, 1, MAP_POINT_GOTO);
+  addMenuItem(menu, 2, MAP_POINT_DELETE);
+  addMenuItem(menu, 3, MAP_BACK_LABEL);
   _state_handler = &MapContext::handlePointActions;
 }
 
 void MapContext::handlePointActions()
 {
-  if (_input.isHolded(BtnID::BTN_UP))
-    _menu->focusUp();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    _menu->focusDown();
-  else if (_input.isReleased(BtnID::BTN_BACK))
+  const MenuAction action = readMenuAction();
+  if (action == MenuAction::BACK)
+  {
     showPoints();
-  else if (_input.isReleased(BtnID::BTN_OK))
+  }
+  else if (action == MenuAction::SELECT)
   {
     const uint16_t id = _menu->getCurrItemID();
     if (id == 1)
     {
       const MapWidget::Point& point = _points[_selected_point];
       if (!_controller.setViewportCenter(point.x, point.y))
-        showToast("Не вдалося перейти до точки");
+        showToast(MAP_POINT_GOTO_ERROR);
       showMap();
     }
     else if (id == 2)
+    {
       showPointDeleteConfirmation();
+    }
     else if (id == 3)
+    {
       showPoints();
+    }
   }
 }
 
 void MapContext::showPointDeleteConfirmation()
 {
   FixedMenu* menu = createMenu();
-  String text = "Видалити: ";
+  String text = MAP_POINT_DELETE_PREFIX;
   text += _points[_selected_point].name;
   addMenuItem(menu, 1, text);
-  addMenuItem(menu, 2, "Скасувати");
+  addMenuItem(menu, 2, MAP_CANCEL_LABEL);
   menu->setCurrFocusPos(1);
   _state_handler = &MapContext::handlePointDeleteConfirmation;
 }
 
 void MapContext::handlePointDeleteConfirmation()
 {
-  if (_input.isHolded(BtnID::BTN_UP))
-    _menu->focusUp();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    _menu->focusDown();
-  else if (_input.isReleased(BtnID::BTN_BACK))
+  const MenuAction action = readMenuAction();
+  if (action == MenuAction::BACK)
+  {
     showPointActions();
-  else if (_input.isReleased(BtnID::BTN_OK))
+  }
+  else if (action == MenuAction::SELECT)
   {
     if (_menu->getCurrItemID() == 1)
     {
       if (!SettingsManager::remove(pointFilename(_points[_selected_point].id), POINTS_SETTINGS_DIR))
       {
-        showToast("Не вдалося видалити точку");
+        showToast(MAP_POINT_DELETE_ERROR);
         return;
       }
       _points.erase(_points.begin() + _selected_point);
@@ -991,55 +1129,19 @@ void MapContext::handlePointDeleteConfirmation()
         showMenu();
       else
         showPoints();
-      showToast("Точку видалено");
+      showToast(MAP_POINT_DELETED);
     }
     else
+    {
       showPointActions();
+    }
   }
 }
 
 void MapContext::showCoordinateInput(bool longitude)
 {
   _editing_longitude = longitude;
-  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
-  setLayout(layout);
-  _map_widget = nullptr;
-  _header = nullptr;
-  _zoom_label = nullptr;
-  _footer = nullptr;
-  _menu = nullptr;
-
-  Label* title = new Label(ID_HEADER);
-  title->setWidth(UI_WIDTH);
-  title->setHeight(HEADER_HEIGHT);
-  title->setText(longitude ? "Довгота: -180 .. 180" : "Широта: -85.051 .. 85.051");
-  title->setTextColor(THEME_TEXT);
-  title->setBackColor(COLOR_MAIN_BACK);
-  layout->addWidget(title);
-
-  _input_box = new TextBox(ID_INPUT);
-  _input_box->setHintColor(THEME_INPUT_HINT);
-  _input_box->setPos(4, HEADER_HEIGHT);
-  _input_box->setWidth(UI_WIDTH - 8);
-  _input_box->setHeight(32);
-  _input_box->setBackColor(THEME_INPUT_BACK);
-  _input_box->setTextColor(THEME_INPUT_TEXT);
-  _input_box->setHint("Наприклад: 50.4501");
-  layout->addWidget(_input_box);
-
-  _keyboard = WidgetCreator::getStandardEnKeyboard(ID_KEYBOARD);
-  _keyboard->setPos(0, HEADER_HEIGHT + 34);
-  layout->addWidget(_keyboard);
-
-  Label* hint = new Label(ID_HINT);
-  hint->setPos(0, UI_HEIGHT - FOOTER_HEIGHT);
-  hint->setWidth(UI_WIDTH);
-  hint->setHeight(FOOTER_HEIGHT);
-  hint->setBackColor(COLOR_MAIN_BACK);
-  hint->setTextColor(THEME_TEXT);
-  hint->setText("OK: символ, утримати OK: далі; BACK: стерти/вихід");
-  hint->setAutoscroll(true);
-  layout->addWidget(hint);
+  showInput(longitude ? LONGITUDE_INPUT_TITLE : LATITUDE_INPUT_TITLE, COORDINATE_INPUT_HINT, COORDINATE_CONTROLS_HINT);
   _state_handler = &MapContext::handleCoordinateInput;
 }
 
@@ -1057,62 +1159,44 @@ bool MapContext::parseCoordinate(const String& text, float& result) const
 
 void MapContext::handleCoordinateInput()
 {
-  if (_input.isPressed(BtnID::BTN_BACK))
+  const InputAction action = readInputAction();
+  if (action == InputAction::BACK)
     showMenu();
-  else if (_input.isPressed(BtnID::BTN_OK))
+  else if (action == InputAction::SUBMIT)
+    applyCoordinate();
+  else if (action == InputAction::TYPE)
+    _input_keyboard.press(*_keyboard, *_input_box, [](const String& text, const String& key)
+                          { return text.length() < MAX_COORD_LENGTH && key.length() == 1 && strchr(COORDINATE_CHARS, key[0]); });
+}
+
+void MapContext::applyCoordinate()
+{
+  float value = 0.0f;
+  const String text = _input_box->getText();
+  if (!parseCoordinate(text, value))
   {
-    float value = 0.0f;
-    const String text = _input_box->getText();
-    if (!parseCoordinate(text, value))
-    {
-      showToast("Некоректне число");
-      return;
-    }
-    if (!_editing_longitude)
-    {
-      if (value < -85.05112878f || value > 85.05112878f)
-      {
-        showToast("Некоректна широта");
-        return;
-      }
-      _latitude_input = text;
-      showCoordinateInput(true);
-      return;
-    }
-    float latitude = 0.0f;
-    if (!parseCoordinate(_latitude_input, latitude) || !_controller.setPosition(latitude, value))
-    {
-      showToast("Некоректна довгота");
-      return;
-    }
-    _gps_enabled = false;
-    _gps_fix_active = false;
-    _gps_active = false;
-    _satellites_used = 0;
-    _gps_service.end();
-    uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
-    if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data)))
-      showToast("Не вдалося вимкнути живлення GPS");
-    _controller.followPosition();
-    showMap();
+    showToast(MAP_INVALID_NUMBER);
+    return;
   }
-  else if (_input.isHolded(BtnID::BTN_UP))
-    _keyboard->focusUp();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    _keyboard->focusDown();
-  else if (_input.isHolded(BtnID::BTN_LEFT))
-    _keyboard->focusLeft();
-  else if (_input.isHolded(BtnID::BTN_RIGHT))
-    _keyboard->focusRight();
-  else if (_input.isReleased(BtnID::BTN_BACK))
-    _input_box->removeLastChar();
-  else if (_input.isReleased(BtnID::BTN_OK))
+  if (!_editing_longitude)
   {
-    const String value = _keyboard->getCurrBtnTxt();
-    if (_input_box->getText().length() < MAX_COORD_LENGTH && value.length() == 1 &&
-        ((value[0] >= '0' && value[0] <= '9') || value[0] == '-' || value[0] == '.'))
-      _input_box->addChars(value.c_str());
+    if (value < -MAX_LATITUDE || value > MAX_LATITUDE)
+    {
+      showToast(MAP_INVALID_LATITUDE);
+      return;
+    }
+    _latitude_input = value;
+    showCoordinateInput(true);
+    return;
   }
+  if (!_controller.setPosition(_latitude_input, value))
+  {
+    showToast(MAP_INVALID_LONGITUDE);
+    return;
+  }
+  stopGps();
+  _controller.followPosition();
+  showMap();
 }
 
 void MapContext::showMessage(const char* text)
@@ -1183,7 +1267,7 @@ void MapContext::showTime()
   hint->setTextColor(THEME_TEXT);
   hint->setAlign(IWidget::ALIGN_CENTER);
   hint->setGravity(IWidget::GRAVITY_CENTER);
-  hint->setText("OK: змінити  BACK: назад");
+  hint->setText(MAP_TIME_CONTROLS_HINT);
   layout->addWidget(hint);
 
   _state_handler = &MapContext::handleTime;
@@ -1200,24 +1284,24 @@ void MapContext::handleTime()
   if (_input.isReleased(BtnID::BTN_OK))
   {
     const bool next = !_summer_time;
-    if (SettingsManager::set(SUMMER_TIME_SETTING, next ? "1" : "0", MAP_SETTINGS_DIR))
+    if (SettingsManager::set(SUMMER_TIME_SETTING, next ? MAP_VALUE_ONE : MAP_VALUE_ZERO, MAP_SETTINGS_DIR))
       _summer_time = next;
     else
-      showToast("Не вдалося зберегти налаштування");
+      showToast(MAP_SETTINGS_SAVE_ERROR);
   }
   updateTime();
 }
 
 void MapContext::updateTime()
 {
-  const String setting = _summer_time ? "Літній час: увімкнено" : "Літній час: вимкнено";
+  const String setting = _summer_time ? MAP_SUMMER_TIME_ON : MAP_SUMMER_TIME_OFF;
   if (_summer_time_label->getText() != setting)
     _summer_time_label->setText(setting);
 
   GpsFix fix;
   const bool has_fix = _gps_enabled && _gps_service.getFix(fix);
   const unsigned long now = millis();
-  String date_text = "Дані відсутні";
+  String date_text = MAP_DATE_UNAVAILABLE;
   String time_text;
   if (has_fix && fix.valid && fix.date_time.valid &&
       now - fix.updated_at <= GPS_FIX_MAX_AGE && now - fix.date_time.updated_at <= GPS_FIX_MAX_AGE)
@@ -1240,10 +1324,10 @@ void MapContext::updateTime()
       }
     }
     char formatted[16];
-    snprintf(formatted, sizeof(formatted), "%02u.%02u.%04u", static_cast<unsigned int>(local.day),
+    snprintf(formatted, sizeof(formatted), MAP_DATE_FORMAT, static_cast<unsigned int>(local.day),
              static_cast<unsigned int>(local.month), static_cast<unsigned int>(local.year));
     date_text = formatted;
-    snprintf(formatted, sizeof(formatted), "%02u:%02u:%02u", static_cast<unsigned int>(local.hour),
+    snprintf(formatted, sizeof(formatted), MAP_TIME_FORMAT, static_cast<unsigned int>(local.hour),
              static_cast<unsigned int>(local.minute), static_cast<unsigned int>(local.second));
     time_text = formatted;
   }
@@ -1272,7 +1356,7 @@ void MapContext::showAbout(bool from_open)
   label->setBackColor(COLOR_MAIN_BACK);
   label->setTextColor(THEME_TEXT);
   label->setMultiline(true);
-  label->setText("Дані мапи: © OpenStreetMap contributors\nЛіцензія: ODbL\nopenstreetmap.org/copyright\n\nOK або BACK: продовжити");
+  label->setText(MAP_ATTRIBUTION);
   layout->addWidget(label);
   _about_from_open = from_open;
   _about_started = millis();
@@ -1299,7 +1383,10 @@ void MapContext::handleAbout()
 void MapContext::handleMessage()
 {
   if (_input.isReleased(BtnID::BTN_OK))
-    showMaps();
+  {
+    if (_storage_ready || initializeStorage())
+      showMaps();
+  }
   else if (_input.isReleased(BtnID::BTN_BACK))
   {
     if (_generator.isOpen())

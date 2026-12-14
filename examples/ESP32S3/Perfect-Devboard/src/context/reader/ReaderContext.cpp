@@ -1,6 +1,7 @@
 #include "ReaderContext.h"
 
-#include <cstring>
+#include <algorithm>
+#include <cstdlib>
 
 #include "../WidgetCreator.h"
 #include "context/menu/MenuContext.h"
@@ -9,12 +10,18 @@ static const char STR_BOOK_DIR_PREF[] = "book_dir";
 static const char STR_BOOK_NAME_PREF[] = "book_name";
 static const char STR_READ_BOOK_PAGE[] = "book_page";
 static const char STR_BOOK_BRIGHT_PREF[] = "book_bright";
-
-#define BOOK_DIR_ITEMS_NUM 7
-#define BOOKS_ITEMS_NUM 7
-
+static const char STR_BOOK_NOT_FOUND[] = "Книгу не знайдено";
+static const char STR_BOOK_DIR_OPEN_FAILED[] = "Не вдалося відкрити каталог книг";
+static const char STR_BOOK_DIR_REFRESH_FAILED[] = "Файл видалено, але не вдалося оновити каталог";
+static const char STR_INITIAL_PROGRESS[] = "0000/0000";
+static const char BOOK_TASK_NAME[] = "cbpt";
+static const char BOOK_OPEN_MODE[] = "rb";
 static const char ROOT_PATH[] = "/";
 static const char BOOK_EXT[] = ".txt";
+static constexpr uint8_t BOOKS_ITEMS_NUM = 7;
+static constexpr uint16_t BOOK_ROWS_PER_PAGE = 18;
+static constexpr uint16_t BOOK_CHARS_PER_LINE = 28;
+static constexpr size_t BOOK_READ_SIZE = BOOK_ROWS_PER_PAGE * BOOK_CHARS_PER_LINE * 2;
 
 bool ReaderContext::loop()
 {
@@ -23,16 +30,25 @@ bool ReaderContext::loop()
 
 void ReaderContext::savePref()
 {
-  SettingsManager::set(STR_BOOK_DIR_PREF, _dirname);
-  SettingsManager::set(STR_BOOK_NAME_PREF, _book_name);
-  SettingsManager::set(STR_READ_BOOK_PAGE, String(_cur_book_page));
-  SettingsManager::set(STR_BOOK_BRIGHT_PREF, String(_brightness));
+  bool saved = SettingsManager::set(STR_BOOK_DIR_PREF, _dirname);
+  saved = SettingsManager::set(STR_BOOK_NAME_PREF, _book_name) && saved;
+  saved = SettingsManager::set(STR_READ_BOOK_PAGE, String(_cur_book_page)) && saved;
+  saved = SettingsManager::set(STR_BOOK_BRIGHT_PREF, String(_brightness)) && saved;
+  if (!saved)
+    showToast(STR_FAIL);
 }
 
 //-------------------------------------------------------------------------------------------
 
 void ReaderContext::showContextMenuTmpl()
 {
+  const uint16_t selected = _books_list_menu->getCurrItemID();
+  const bool can_delete = selected && selected <= _books.size() && !_books[selected - 1].isDir();
+  const bool can_continue = !_book_name.isEmpty() && !_dirname.isEmpty() &&
+      _fs.fileExistSilently(getBookPath(_dirname.c_str(), _book_name.c_str()).c_str());
+  if (!can_delete && !can_continue)
+    return;
+
   IWidgetContainer* layout = getLayout();
   layout->disable();
 
@@ -41,16 +57,14 @@ void ReaderContext::showContextMenuTmpl()
   _context_menu = WidgetCreator::getContextMenu(ID_BOOK_MENU);
   layout->addWidget(_context_menu);
 
-  if (!_book_name.isEmpty() && !_dirname.isEmpty() &&
-      _fs.fileExistSilently(getBookPath(_dirname.c_str(), _book_name.c_str()).c_str()))
+  if (can_continue)
   {
     MenuItem* item = WidgetCreator::getMenuItem(ID_CONT_ITEM);
     item->setLabel(WidgetCreator::getItemLabel(STR_CONTINUE, font_9x15));
     _context_menu->addItem(item);
   }
 
-  const uint16_t selected = _books_list_menu->getCurrItemID();
-  if (selected && selected <= _books.size() && !_books[selected - 1].isDir())
+  if (can_delete)
   {
     MenuItem* del_item = WidgetCreator::getMenuItem(ID_ITEM_DEL);
     _context_menu->addItem(del_item);
@@ -62,7 +76,7 @@ void ReaderContext::showContextMenuTmpl()
   _context_menu->setHeight(_context_menu->getItemHeight() * _context_menu->getSize() + 4);
   _context_menu->setPos(UI_WIDTH - _context_menu->getWidth(), UI_HEIGHT - _context_menu->getHeight());
 
-  _mode = MODE_CONTEXT_MENU;
+  _state_handler = &ReaderContext::handleMenu;
   layout->enable();
 }
 
@@ -70,22 +84,19 @@ void ReaderContext::hideContextMenu()
 {
   getLayout()->delWidgetByID(ID_BOOK_MENU);
   _books_list_menu->enable();
-  _mode = MODE_BOOK_SEL;
+  _state_handler = &ReaderContext::handleBooks;
 }
 
-void ReaderContext::showBookDirsTmpl()
+void ReaderContext::showRootBooks()
 {
+  indexDirs();
   showBooksListTmpl();
-}
-
-void ReaderContext::fillBookDirs()
-{
   fillBooks();
 }
 
 void ReaderContext::showBooksListTmpl()
 {
-  _mode = MODE_BOOK_SEL;
+  _state_handler = &ReaderContext::handleBooks;
 
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -111,21 +122,19 @@ void ReaderContext::fillBooks(uint16_t pos)
 {
   _books_list_menu->delWidgets();
 
-  uint16_t pl_sz = _books.size();
-  if (!pl_sz)
+  const size_t book_count = std::min<size_t>(_books.size(), UINT16_MAX);
+  if (!book_count)
     pos = 0;
-  else if (pos >= pl_sz)
-    pos = pl_sz - 1;
+  else if (pos >= book_count)
+    pos = book_count - 1;
 
   std::vector<MenuItem*> items;
   makeBooksItems(items, pos, _books_list_menu->getItemsPerPage());
 
-  uint16_t size = items.size();
+  for (MenuItem* item : items)
+    _books_list_menu->addItem(item);
 
-  for (size_t i = 0; i < size; ++i)
-    _books_list_menu->addItem(items[i]);
-
-  _scrollbar->setMax(pl_sz);
+  _scrollbar->setMax(book_count);
   _scrollbar->setValue(pos);
 }
 
@@ -134,19 +143,15 @@ void ReaderContext::makeBooksItems(std::vector<MenuItem*>& items, uint16_t file_
   if (file_pos >= _books.size())
     return;
 
-  uint16_t read_to = file_pos + size;
-
-  if (read_to > _books.size())
-    read_to = _books.size();
+  const size_t end = std::min<size_t>(_books.size(), UINT16_MAX);
+  const size_t read_to = std::min<size_t>(file_pos + size, end);
 
   items.clear();
   items.reserve(read_to - file_pos);
 
-  for (uint16_t i = file_pos; i < read_to; ++i)
+  for (size_t i = file_pos; i < read_to; ++i)
   {
-    ++file_pos;
-
-    MenuItem* item = WidgetCreator::getMenuItem(file_pos);
+    MenuItem* item = WidgetCreator::getMenuItem(i + 1);
     items.push_back(item);
 
     Label* lbl = new Label(1);
@@ -162,7 +167,7 @@ void ReaderContext::makeBooksItems(std::vector<MenuItem*>& items, uint16_t file_
 
 void ReaderContext::showReadTmpl()
 {
-  _mode = MODE_BOOK_READ;
+  _state_handler = &ReaderContext::handleReading;
 
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -171,7 +176,7 @@ void ReaderContext::showReadTmpl()
 
   _progress_lbl = new Label(ID_PROGRESS_LBL);
   layout->addWidget(_progress_lbl);
-  _progress_lbl->setText("0000/0000");
+  _progress_lbl->setText(STR_INITIAL_PROGRESS);
   _progress_lbl->setTextColor(THEME_TEXT);
   _progress_lbl->setBackColor(THEME_READER_BACK);
   _progress_lbl->initWidthToFit(5);
@@ -191,7 +196,7 @@ void ReaderContext::showReadTmpl()
 
 void ReaderContext::showSDErrTmpl()
 {
-  _mode = MODE_SD_UNCONN;
+  _state_handler = &ReaderContext::handleStorageError;
 
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -211,6 +216,7 @@ bool ReaderContext::indexBooks()
     showToast(STR_FAIL);
     return false;
   }
+
   return true;
 }
 
@@ -255,149 +261,9 @@ void ReaderContext::onPrevItemsLoad(std::vector<MenuItem*>& items, uint8_t size,
   self->handlePrevItemsLoad(items, size, cur_id);
 }
 
-void ReaderContext::up()
-{
-  if (_mode == MODE_BOOK_DIR_SEL)
-  {
-    _book_dirs_menu->focusUp();
-    _scrollbar->scrollUp();
-  }
-  else if (_mode == MODE_BOOK_SEL)
-  {
-    _books_list_menu->focusUp();
-    _scrollbar->scrollUp();
-  }
-  else if (_mode == MODE_CONTEXT_MENU)
-  {
-    _context_menu->focusUp();
-  }
-  else if (_mode == MODE_BOOK_READ)
-  {
-    if (_brightness_edit_en)
-    {
-      if (_brightness + 5 < 255)
-      {
-        _brightness += 5;
-        _display.setBrightness(_brightness);
-      }
-    }
-  }
-}
-
-void ReaderContext::down()
-{
-  if (_mode == MODE_BOOK_DIR_SEL)
-  {
-    _book_dirs_menu->focusDown();
-    _scrollbar->scrollDown();
-  }
-  else if (_mode == MODE_BOOK_SEL)
-  {
-    _books_list_menu->focusDown();
-    _scrollbar->scrollDown();
-  }
-  else if (_mode == MODE_CONTEXT_MENU)
-  {
-    _context_menu->focusDown();
-  }
-  else if (_mode == MODE_BOOK_READ)
-  {
-    if (_brightness_edit_en)
-    {
-      if (_brightness > 10)
-      {
-        _brightness -= 5;
-        _display.setBrightness(_brightness);
-      }
-    }
-  }
-}
-
-void ReaderContext::left()
-{
-  if (_mode == MODE_BOOK_READ)
-    loadBookPage(true);
-}
-
-void ReaderContext::right()
-{
-  if (_mode == MODE_BOOK_READ)
-    loadBookPage();
-}
-
-void ReaderContext::back()
-{
-  if (_mode == MODE_BOOK_DIR_SEL)
-  {
-    openContext(new MenuContext());
-  }
-  else if (_mode == MODE_BOOK_SEL)
-  {
-    if (_explorer.getPath() == ROOT_PATH)
-    {
-      openContext(new MenuContext());
-    }
-    else if (_explorer.openParent() != FileExplorer::OK)
-    {
-      showToast(STR_FAIL);
-    }
-    else if (_explorer.getPath() == ROOT_PATH)
-    {
-      showBookDirsTmpl();
-      fillBookDirs();
-    }
-    else
-    {
-      fillBooks();
-    }
-  }
-  else if (_mode == MODE_CONTEXT_MENU)
-  {
-    hideContextMenu();
-  }
-  else if (_mode == MODE_BOOK_LOAD && _is_book_loading)
-  {
-    _mode = MODE_TASK_CANCELING;
-    _need_load_book = false;
-    cancelBookLoad();
-  }
-}
-
-void ReaderContext::backPressed()
-{
-  if (_mode == MODE_BOOK_READ)
-  {
-    if (!_brightness_edit_en)
-    {
-      _input.enableBtn(BtnID::BTN_UP);
-      _input.enableBtn(BtnID::BTN_DOWN);
-      _brightness_edit_en = false;
-    }
-
-    _display.setBrightness(_old_brightness);
-
-    savePref();
-    if (!indexBooks())
-    {
-      indexDirs();
-      showBookDirsTmpl();
-      fillBookDirs();
-      return;
-    }
-    showBooksListTmpl();
-    for (size_t i = 0; i < _books.size(); ++i)
-      if (_book_name == _books[i].getName())
-      {
-        _book_pos = i;
-        break;
-      }
-    fillBooks(_book_pos);
-  }
-}
-
 void ReaderContext::showLoadBookTmpl()
 {
-  _mode = MODE_BOOK_LOAD;
+  _state_handler = &ReaderContext::handleLoading;
 
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -416,9 +282,15 @@ void ReaderContext::showLoadBookTmpl()
   load_msg->setPos(0, getCenterY(load_msg));
 }
 
-void ReaderContext::openBook(bool contn)
+void ReaderContext::openBook(bool continue_reading)
 {
-  if (contn)
+  if (!_bytes_buff)
+  {
+    showToast(STR_FAIL);
+    return;
+  }
+
+  if (continue_reading)
   {
     if ((_dirname.isEmpty() || _book_name.isEmpty()))
       return;
@@ -430,26 +302,29 @@ void ReaderContext::openBook(bool contn)
     _cur_book_page = 0;
   }
 
-  _is_cont_read = contn;
-
+  portENTER_CRITICAL(&_book_task_lock);
   _need_load_book = true;
   _is_book_loading = true;
+  portEXIT_CRITICAL(&_book_task_lock);
 
-  if (xTaskCreatePinnedToCore(createBookPagesTask, "cbpt", 5 * 512, this, 10, NULL, 0) != pdPASS)
+  if (xTaskCreatePinnedToCore(createBookPagesTask, BOOK_TASK_NAME, 5 * 512, this, 10, NULL, 0) != pdPASS)
   {
+    portENTER_CRITICAL(&_book_task_lock);
     _is_book_loading = false;
     _need_load_book = false;
+    portEXIT_CRITICAL(&_book_task_lock);
     showToast(STR_FAIL);
     return;
   }
+
   showLoadBookTmpl();
 }
 
 String ReaderContext::getBookPath(const char* dirname, const char* book_name)
 {
   String book_path = dirname;
-  if (book_path != "/")
-    book_path += "/";
+  if (book_path != ROOT_PATH)
+    book_path += ROOT_PATH;
   book_path += book_name;
   return book_path;
 }
@@ -467,30 +342,36 @@ ReaderContext::ReaderContext(const String& directory, const String& book)
     return;
   }
 
+  if (psramInit())
+    _bytes_buff = static_cast<char*>(ps_malloc(BOOK_READ_SIZE + 1));
+
+  if (!_bytes_buff)
+    _bytes_buff = static_cast<char*>(malloc(BOOK_READ_SIZE + 1));
+
   _old_brightness = _display.getBrightness();
 
-  String book_br = SettingsManager::get(STR_BOOK_BRIGHT_PREF);
+  const String book_brightness = SettingsManager::get(STR_BOOK_BRIGHT_PREF);
 
-  if (book_br.isEmpty())
+  if (book_brightness.isEmpty())
     _brightness = _old_brightness;
   else
-    _brightness = atoi(book_br.c_str());
+    _brightness = atoi(book_brightness.c_str());
 
   _dirname = SettingsManager::get(STR_BOOK_DIR_PREF);
   _book_name = SettingsManager::get(STR_BOOK_NAME_PREF);
   _cur_book_page = atoi(SettingsManager::get(STR_READ_BOOK_PAGE).c_str());
 
   _explorer.setExtensions({BOOK_EXT});
-  showBookDirsTmpl();
+  showBooksListTmpl();
   indexDirs();
-  fillBookDirs();
+  fillBooks();
   if (!directory.isEmpty() && !book.isEmpty())
   {
     if (_explorer.open(directory) != FileExplorer::OK ||
         !_fs.fileExistSilently(_explorer.getEntryPath(book).c_str()))
     {
       indexDirs();
-      showToast("Книгу не знайдено");
+      showToast(STR_BOOK_NOT_FOUND);
       return;
     }
     _dirname = _explorer.getPath();
@@ -510,211 +391,312 @@ ReaderContext::ReaderContext(const String& directory, const String& book)
     }
     else if (result != FileExplorer::NOT_FOUND)
     {
-      showToast("Не вдалося відкрити каталог книг");
+      showToast(STR_BOOK_DIR_OPEN_FAILED);
     }
   }
 }
 
 ReaderContext::~ReaderContext()
 {
+  portENTER_CRITICAL(&_book_task_lock);
+  _need_load_book = false;
+  portEXIT_CRITICAL(&_book_task_lock);
+
+  while (isBookLoading())
+    delay(1);
+
+  free(_bytes_buff);
+}
+
+bool ReaderContext::isBookLoading()
+{
+  portENTER_CRITICAL(&_book_task_lock);
+  const bool is_loading = _is_book_loading;
+  portEXIT_CRITICAL(&_book_task_lock);
+  return is_loading;
+}
+
+ReaderContext::Action ReaderContext::readAction()
+{
+  if (_input.isPressed(BtnID::BTN_OK))
+    return Action::OPEN_MENU;
+  if (_input.isPressed(BtnID::BTN_BACK))
+    return Action::EXIT;
+  if (_input.isHolded(BtnID::BTN_UP))
+    return Action::UP;
+  if (_input.isHolded(BtnID::BTN_DOWN))
+    return Action::DOWN;
+  if (_input.isReleased(BtnID::BTN_RIGHT))
+    return Action::NEXT;
+  if (_input.isReleased(BtnID::BTN_LEFT))
+    return Action::PREVIOUS;
+  if (_input.isReleased(BtnID::BTN_OK))
+    return Action::SELECT;
+  if (_input.isReleased(BtnID::BTN_BACK))
+    return Action::BACK;
+
+  return Action::NONE;
 }
 
 void ReaderContext::update()
 {
-  if (_mode == MODE_SD_UNCONN)
-  {
-    if (_input.isReleased(BtnID::BTN_BACK))
-      openContext(new MenuContext());
-
-    return;
-  }
-
-  if (_mode == MODE_BOOK_LOAD)
-  {
-    if (_input.isReleased(BtnID::BTN_BACK))
-    {
-      back();
-    }
-    else if (!_is_book_loading)
-    {
-      if (_pages.empty())
-      {
-        showToast(STR_FAIL);
-        if (indexBooks())
-        {
-          showBooksListTmpl();
-          fillBooks();
-        }
-        else
-        {
-          indexDirs();
-          showBookDirsTmpl();
-          fillBookDirs();
-        }
-        return;
-      }
-      if (_cur_book_page >= _pages.size())
-        _cur_book_page = _pages.size() - 1;
-      showReadTmpl();
-      loadBookPage(false, true);
-    }
-    return;
-  }
-
-  if (_input.isPressed(BtnID::BTN_OK))
-  {
-    if (_mode == MODE_BOOK_SEL)
-      showContextMenuTmpl();
-  }
-  else if (_input.isPressed(BtnID::BTN_BACK))
-  {
-    backPressed();
-  }
-  else if (_input.isHolded(BtnID::BTN_UP))
-  {
-    up();
-  }
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-  {
-    down();
-  }
-  else if (_input.isReleased(BtnID::BTN_RIGHT))
-  {
-    right();
-  }
-  else if (_input.isReleased(BtnID::BTN_LEFT))
-  {
-    left();
-  }
-  else if (_input.isReleased(BtnID::BTN_OK))
-  {
-    ok();
-  }
-  else if (_input.isReleased(BtnID::BTN_BACK))
-  {
-    back();
-  }
+  (this->*_state_handler)();
 }
 
-void ReaderContext::ok()
+void ReaderContext::selectBook()
 {
-  if (_mode == MODE_BOOK_DIR_SEL)
+  const uint16_t id = _books_list_menu->getCurrItemID();
+  if (id && id <= _books.size())
   {
-    uint16_t item_ID = _book_dirs_menu->getCurrItemID();
-
-    if (item_ID == ID_CONT_ITEM)
+    if (_books[id - 1].isDir())
     {
-      if (_explorer.open(_dirname) != FileExplorer::OK)
-      {
+      if (_explorer.openChild(_books[id - 1].getName()) == FileExplorer::OK)
+        fillBooks();
+      else
         showToast(STR_FAIL);
-        return;
-      }
-      showBooksListTmpl();
-      fillBooks();
-      openBook(true);
     }
     else
     {
-      if (item_ID <= ID_CONT_ITEM || item_ID - ID_CONT_ITEM - 1 >= _dirs.size())
-        return;
-      const FileInfo& entry = _dirs[item_ID - ID_CONT_ITEM - 1];
-      if (entry.isDir())
+      _dirname = _explorer.getPath();
+      openBook(false);
+    }
+  }
+}
+
+void ReaderContext::selectMenuItem()
+{
+  const uint16_t id = _context_menu->getCurrItemID();
+
+  if (id == ID_ITEM_DEL)
+  {
+    const String selected_name = _books_list_menu->getCurrItemText();
+    if (selected_name.isEmpty())
+      return;
+
+    if (_explorer.removeFile(selected_name))
+    {
+      const uint16_t selected = _books_list_menu->getCurrItemID();
+      _book_pos = selected > 1 ? selected - 2 : 0;
+
+      hideContextMenu();
+      if (_explorer.refresh() != FileExplorer::OK)
+        showToast(STR_BOOK_DIR_REFRESH_FAILED);
+      updateBookPos();
+      fillBooks(_book_pos);
+    }
+    else
+    {
+      showToast(STR_FAIL);
+    }
+  }
+  else if (id == ID_CONT_ITEM)
+  {
+    if (!_fs.fileExistSilently(getBookPath(_dirname.c_str(), _book_name.c_str()).c_str()) ||
+        _explorer.open(_dirname) != FileExplorer::OK)
+    {
+      showToast(STR_BOOK_NOT_FOUND);
+      return;
+    }
+    showBooksListTmpl();
+    fillBooks();
+    openBook(true);
+  }
+}
+
+void ReaderContext::toggleBrightnessEdit()
+{
+  _brightness_edit_en = !_brightness_edit_en;
+
+  if (_brightness_edit_en)
+  {
+    _input.enableBtn(BtnID::BTN_UP);
+    _input.enableBtn(BtnID::BTN_DOWN);
+    _input.enableBtn(BtnID::BTN_BACK);
+    _progress_lbl->setVisibility(IWidget::VISIBLE);
+  }
+  else
+  {
+    _input.disableBtn(BtnID::BTN_UP);
+    _input.disableBtn(BtnID::BTN_DOWN);
+    _input.disableBtn(BtnID::BTN_BACK);
+    _progress_lbl->setVisibility(IWidget::INVISIBLE);
+  }
+}
+
+void ReaderContext::leaveBook()
+{
+  if (!_brightness_edit_en)
+  {
+    _input.enableBtn(BtnID::BTN_UP);
+    _input.enableBtn(BtnID::BTN_DOWN);
+    _input.enableBtn(BtnID::BTN_BACK);
+    _brightness_edit_en = true;
+  }
+
+  _display.setBrightness(_old_brightness);
+
+  savePref();
+  if (!indexBooks())
+  {
+    showRootBooks();
+    return;
+  }
+
+  showBooksListTmpl();
+  for (size_t i = 0; i < _books.size(); ++i)
+    if (_book_name == _books[i].getName())
+    {
+      _book_pos = i;
+      break;
+    }
+  fillBooks(_book_pos);
+}
+
+void ReaderContext::openParent()
+{
+  if (_explorer.getPath() == ROOT_PATH)
+  {
+    openContext(new MenuContext());
+  }
+  else if (_explorer.openParent() != FileExplorer::OK)
+  {
+    showToast(STR_FAIL);
+  }
+  else if (_explorer.getPath() == ROOT_PATH)
+  {
+    showBooksListTmpl();
+    fillBooks();
+  }
+  else
+  {
+    fillBooks();
+  }
+}
+
+void ReaderContext::handleMenu()
+{
+  switch (readAction())
+  {
+    case Action::UP:
+      _context_menu->focusUp();
+      break;
+    case Action::DOWN:
+      _context_menu->focusDown();
+      break;
+    case Action::SELECT:
+      selectMenuItem();
+      break;
+    case Action::BACK:
+      hideContextMenu();
+      break;
+    default:
+      break;
+  }
+}
+
+void ReaderContext::handleBooks()
+{
+  switch (readAction())
+  {
+    case Action::OPEN_MENU:
+      showContextMenuTmpl();
+      break;
+    case Action::UP:
+      _books_list_menu->focusUp();
+      _scrollbar->scrollUp();
+      break;
+    case Action::DOWN:
+      _books_list_menu->focusDown();
+      _scrollbar->scrollDown();
+      break;
+    case Action::SELECT:
+      selectBook();
+      break;
+    case Action::BACK:
+      openParent();
+      break;
+    default:
+      break;
+  }
+}
+
+void ReaderContext::handleReading()
+{
+  switch (readAction())
+  {
+    case Action::EXIT:
+      leaveBook();
+      break;
+    case Action::UP:
+      if (_brightness_edit_en && _brightness + 5 < 255)
       {
-        if (_explorer.openChild(entry.getName()) != FileExplorer::OK)
-        {
-          showToast(STR_FAIL);
-          return;
-        }
+        _brightness += 5;
+        _display.setBrightness(_brightness);
+      }
+      break;
+    case Action::DOWN:
+      if (_brightness_edit_en && _brightness > 10)
+      {
+        _brightness -= 5;
+        _display.setBrightness(_brightness);
+      }
+      break;
+    case Action::PREVIOUS:
+      loadBookPage(true);
+      break;
+    case Action::NEXT:
+      loadBookPage();
+      break;
+    case Action::SELECT:
+      toggleBrightnessEdit();
+      break;
+    default:
+      break;
+  }
+}
+
+void ReaderContext::handleLoading()
+{
+  if (_input.isReleased(BtnID::BTN_BACK))
+  {
+    _state_handler = &ReaderContext::handleCanceling;
+    portENTER_CRITICAL(&_book_task_lock);
+    _need_load_book = false;
+    portEXIT_CRITICAL(&_book_task_lock);
+  }
+  else if (!isBookLoading())
+  {
+    if (_pages.empty())
+    {
+      showToast(STR_FAIL);
+      if (indexBooks())
+      {
         showBooksListTmpl();
         fillBooks();
       }
       else
       {
-        _dirname = ROOT_PATH;
-        _book_name = entry.getName();
-        _cur_book_page = 0;
-        openBook(true);
+        showRootBooks();
       }
+      return;
     }
+    if (_cur_book_page >= _pages.size())
+      _cur_book_page = _pages.size() - 1;
+    showReadTmpl();
+    loadBookPage(false, true);
   }
-  else if (_mode == MODE_BOOK_SEL)
-  {
-    const uint16_t id = _books_list_menu->getCurrItemID();
-    if (id && id <= _books.size())
-    {
-      if (_books[id - 1].isDir())
-      {
-        if (_explorer.openChild(_books[id - 1].getName()) == FileExplorer::OK)
-          fillBooks();
-        else
-          showToast(STR_FAIL);
-      }
-      else
-      {
-        _dirname = _explorer.getPath();
-        openBook(false);
-      }
-    }
-  }
-  else if (_mode == MODE_CONTEXT_MENU)
-  {
-    uint16_t id = _context_menu->getCurrItemID();
+}
 
-    if (id == ID_ITEM_DEL)
-    {
-      const String selected_name = _books_list_menu->getCurrItemText();
-      if (selected_name.isEmpty())
-        return;
+void ReaderContext::handleCanceling()
+{
+  if (!isBookLoading())
+    cancelBookLoad();
+}
 
-      if (_explorer.removeFile(selected_name))
-      {
-        if (_books_list_menu->getCurrItemID() - 2 > -1)
-          _book_pos = _books_list_menu->getCurrItemID() - 2;
-        else
-          _book_pos = 0;
-
-        hideContextMenu();
-        _explorer.refresh();
-        updateBookPos();
-        fillBooks(_book_pos);
-      }
-      else
-      {
-        showToast(STR_FAIL);
-      }
-    }
-    else if (id == ID_CONT_ITEM)
-    {
-      if (!_fs.fileExistSilently(getBookPath(_dirname.c_str(), _book_name.c_str()).c_str()) ||
-          _explorer.open(_dirname) != FileExplorer::OK)
-      {
-        showToast("Книгу не знайдено");
-        return;
-      }
-      showBooksListTmpl();
-      fillBooks();
-      openBook(true);
-    }
-  }
-  else if (_mode == MODE_BOOK_READ)
-  {
-    _brightness_edit_en = !_brightness_edit_en;
-
-    if (_brightness_edit_en)
-    {
-      _input.enableBtn(BtnID::BTN_UP);
-      _input.enableBtn(BtnID::BTN_DOWN);
-      _input.enableBtn(BtnID::BTN_BACK);
-      _progress_lbl->setVisibility(IWidget::VISIBLE);
-    }
-    else
-    {
-      _input.disableBtn(BtnID::BTN_UP);
-      _input.disableBtn(BtnID::BTN_DOWN);
-      _input.disableBtn(BtnID::BTN_BACK);
-      _progress_lbl->setVisibility(IWidget::INVISIBLE);
-    }
-  }
+void ReaderContext::handleStorageError()
+{
+  if (_input.isReleased(BtnID::BTN_BACK))
+    openContext(new MenuContext());
 }
 
 void ReaderContext::updateBookPos()
@@ -729,7 +711,7 @@ void ReaderContext::updateReadProgress()
 {
   String prog_txt;
   prog_txt += _cur_book_page + 1;
-  prog_txt += "/";
+  prog_txt += ROOT_PATH;
   prog_txt += _pages.size();
 
   _progress_lbl->setText(prog_txt);
@@ -740,29 +722,38 @@ void ReaderContext::updateReadProgress()
 
 void ReaderContext::loadBookPage(bool is_back_read, bool is_first_read)
 {
+  size_t next = _cur_book_page;
+  if (is_back_read)
+  {
+    if (!next)
+      return;
+
+    --next;
+  }
+  else if (!is_first_read)
+  {
+    if (++next >= _pages.size())
+      return;
+  }
+
   setCpuFrequency(FREQ_MAX);
-  String book_path = getBookPath(_dirname.c_str(), _book_name.c_str());
-
-  if (!is_back_read)
+  const String book_path = getBookPath(_dirname.c_str(), _book_name.c_str());
+  const BookPage& page = _pages[next];
+  const size_t bytes_read = _fs.readFile(book_path.c_str(), _bytes_buff, page.bytes_to_read, page.start_seek_pos);
+  if (bytes_read != page.bytes_to_read)
   {
-    if (!is_first_read)
+    setCpuFrequency(FREQ_MIN);
+    if (is_first_read)
     {
-      if (_cur_book_page == _pages.size() - 1)
-        return;
-
-      ++_cur_book_page;
+      _display.setBrightness(_old_brightness);
+      showBooksListTmpl();
+      fillBooks(_book_pos);
     }
-  }
-  else if (_cur_book_page > 0)
-  {
-    --_cur_book_page;
-  }
-  else
-  {
+    showToast(STR_FAIL);
     return;
   }
 
-  size_t bytes_read = _fs.readFile(book_path.c_str(), _bytes_buff, _pages[_cur_book_page].bytes_to_read, _pages[_cur_book_page].start_seek_pos);
+  _cur_book_page = next;
   _bytes_buff[bytes_read] = '\0';
 
   _page->setText(_bytes_buff);
@@ -773,47 +764,59 @@ void ReaderContext::loadBookPage(bool is_back_read, bool is_first_read)
 void ReaderContext::createBookPagesTask(void* params)
 {
   ReaderContext* self = static_cast<ReaderContext*>(params);
-
   self->setCpuFrequency(FREQ_MAX);
 
   self->_pages.clear();
   self->_pages.reserve(200);
 
-  String book_path = self->getBookPath(self->_dirname.c_str(), self->_book_name.c_str());
-  size_t bytes_read{0};
-  size_t seek_pos{0};
-  size_t bytes_placed{0};
-
-  unsigned long ts = millis();
-
-  FILE* file = _fs.openFile(book_path.c_str(), "rb");
-
-  while (file && self->_need_load_book)
+  // vTaskDelete не викликає деструктори локальних об'єктів.
   {
-    bytes_read = _fs.readFromFile(file, self->_bytes_buff, NUM_BYTES_TO_READ, seek_pos);
+    const String book_path = getBookPath(self->_dirname.c_str(), self->_book_name.c_str());
+    size_t seek_pos = 0;
+    unsigned long ts = millis();
+    FILE* file = _fs.openFile(book_path.c_str(), BOOK_OPEN_MODE);
 
-    if (bytes_read == 0)
-      break;
-
-    self->_bytes_buff[bytes_read] = '\0';
-    bytes_placed = self->placeUniMultiline(self->_bytes_buff, ROWS_PER_PAGE, CHARS_PER_LINE);
-
-    self->_pages.emplace_back(seek_pos, bytes_placed);
-
-    seek_pos += bytes_placed;
-
-    if (millis() - ts > WDT_GUARD_TIME)
+    while (file)
     {
-      delay(1);
-      ts = millis();
+      portENTER_CRITICAL(&self->_book_task_lock);
+      const bool need_load_book = self->_need_load_book;
+      portEXIT_CRITICAL(&self->_book_task_lock);
+      if (!need_load_book)
+        break;
+
+      const size_t bytes_read = _fs.readFromFile(file, self->_bytes_buff, BOOK_READ_SIZE, seek_pos);
+      if (bytes_read == 0)
+        break;
+
+      self->_bytes_buff[bytes_read] = '\0';
+      const size_t bytes_placed = self->placeUniMultiline(self->_bytes_buff, BOOK_ROWS_PER_PAGE, BOOK_CHARS_PER_LINE);
+      if (!bytes_placed)
+        break;
+
+      self->_pages.push_back({seek_pos, bytes_placed});
+      seek_pos += bytes_placed;
+
+      if (millis() - ts > WDT_GUARD_TIME)
+      {
+        delay(1);
+        ts = millis();
+      }
+    }
+
+    if (file)
+    {
+      if (ferror(file))
+        self->_pages.clear();
+      _fs.closeFile(file);
     }
   }
 
-  _fs.closeFile(file);
   self->_pages.shrink_to_fit();
 
   self->setCpuFrequency(FREQ_MIN);
+  portENTER_CRITICAL(&self->_book_task_lock);
   self->_is_book_loading = false;
+  portEXIT_CRITICAL(&self->_book_task_lock);
   vTaskDelete(NULL);
 }
 
@@ -829,9 +832,16 @@ size_t ReaderContext::placeUniMultiline(const char* str, uint16_t rows, uint16_t
   while (*p && current_row <= rows)
   {
     if ((*p & 0xE0) == 0xC0)
+    {
+      if (!p[1])
+        break;
+
       char_len = 2;
+    }
     else
+    {
       char_len = 1;
+    }
 
     if (*p == '\n')
     {
@@ -873,8 +883,6 @@ void ReaderContext::cancelBookLoad()
   }
   else
   {
-    indexDirs();
-    showBookDirsTmpl();
-    fillBookDirs();
+    showRootBooks();
   }
 }

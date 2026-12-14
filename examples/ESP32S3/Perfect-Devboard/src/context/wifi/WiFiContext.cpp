@@ -1,5 +1,5 @@
 #include "WiFiContext.h"
-//
+
 #include "../WidgetCreator.h"
 #include "./res/ico_connect.h"
 #include "context/menu/MenuContext.h"
@@ -9,13 +9,17 @@
 #include "widget/toggle/ToggleSwitch.h"
 
 static const char STR_TRANSMITTER_STATE[] = "Стан модуля WiFi";
-static const char STR_START_SCAN[] = "Розпочато скануваня";
+static const char STR_START_SCAN[] = "Розпочато сканування";
 static const char STR_START_SCAN_ERR[] = "Помилка сканування";
 static const char STR_WIFI_BUSY[] = "Модуль зайнятий";
-static const char STR_DISCONNECT[] = "Від'єднaтися";
+static const char STR_DISCONNECT[] = "Від'єднатися";
 static const char STR_FORGET[] = "Забути";
 static const char STR_CONNECTING[] = "З'єднання...";
 static const char STR_CONNECT_ERR[] = "Помилка з'єднання";
+static const char STR_SAVE_PASSWORD_ERR[] = "Не вдалося зберегти пароль WiFi";
+static const char STR_SETTING_ENABLED[] = "1";
+static const char STR_POST_FAILED[] = "Не вдалося передати подію WiFi до контексту";
+static const char STR_SAVE_LAST_SSID_FAILED[] = "Не вдалося зберегти останню мережу WiFi";
 
 WiFiContext::WiFiContext()
 {
@@ -30,61 +34,163 @@ WiFiContext::WiFiContext()
   showMainTmpl();
 }
 
-WiFiContext::~WiFiContext()
-{
-}
-
 bool WiFiContext::loop()
 {
   return true;
 }
 
-void WiFiContext::update()
+WiFiContext::Action WiFiContext::readAction()
 {
   if (_input.isReleased(BtnID::BTN_UP))
+    return Action::UP;
+  if (_input.isReleased(BtnID::BTN_DOWN))
+    return Action::DOWN;
+  if (_input.isReleased(BtnID::BTN_LEFT))
+    return Action::LEFT;
+  if (_input.isReleased(BtnID::BTN_RIGHT))
+    return Action::RIGHT;
+  if (_input.isReleased(BtnID::BTN_OK))
+    return Action::SELECT;
+  if (_input.isPressed(BtnID::BTN_OK))
+    return Action::CONFIRM;
+  if (_input.isPressed(BtnID::BTN_UP))
+    return Action::TOGGLE_CASE;
+  if (_input.isReleased(BtnID::BTN_BACK))
+    return Action::BACK;
+  if (_input.isPressed(BtnID::BTN_BACK))
+    return Action::EXIT;
+
+  return Action::NONE;
+}
+
+void WiFiContext::update()
+{
+  (this->*_state_handler)();
+}
+
+void WiFiContext::selectNetwork()
+{
+  const uint16_t item_id = _main_menu->getCurrItemID();
+
+  if (item_id == ID_ITEM_WIFI_STATE)
   {
-    up();
+    toggleWiFi();
   }
-  else if (_input.isReleased(BtnID::BTN_DOWN))
+  else if (item_id != ID_ITEM_CUR_NET)
   {
-    down();
+    const String ssid = _main_menu->getCurrItemText();
+    connectToSSID(ssid);
   }
-  else if (_input.isReleased(BtnID::BTN_LEFT))
+}
+
+void WiFiContext::leaveWiFi()
+{
+  // TODO: WiFiManager копіює callback і аргумент перед викликом поза своїм блокуванням.
+  // Якщо подія вже отримала цей вказівник, скасування реєстрації не чекає її завершення:
+  // після знищення контексту callback може звернутися до звільненої пам'яті.
+  // Потрібен узгоджений механізм очікування активних callback у WiFiManager;
+  // локально не виправлено, бо це змінює контракт синхронізації між класами.
+  _wifi.onScanComplete(nullptr, nullptr);
+  _wifi.onConnectComplete(nullptr, nullptr);
+  openContext(new MenuContext());
+}
+
+void WiFiContext::handleMain()
+{
+  switch (readAction())
   {
-    left();
-  }
-  else if (_input.isReleased(BtnID::BTN_RIGHT))
-  {
-    right();
-  }
-  else if (_input.isReleased(BtnID::BTN_OK))
-  {
-    ok();
-  }
-  else if (_input.isPressed(BtnID::BTN_OK))
-  {
-    if (_mode == MODE_MAIN)
+    case Action::UP:
+      _main_menu->focusUp();
+      break;
+    case Action::DOWN:
+      _main_menu->focusDown();
+      break;
+    case Action::SELECT:
+      selectNetwork();
+      break;
+    case Action::CONFIRM:
       showContextMenuTmpl();
-    else if (_mode == MODE_ENTER_PWD)
+      break;
+    case Action::BACK:
+      leaveWiFi();
+      break;
+    case Action::EXIT:
+      leaveWiFi();
+      break;
+    default:
+      break;
+  }
+}
+
+void WiFiContext::handleMenu()
+{
+  switch (readAction())
+  {
+    case Action::UP:
+      _context_menu->focusUp();
+      break;
+    case Action::DOWN:
+      _context_menu->focusDown();
+      break;
+    case Action::SELECT:
+      handleContextSelection();
+      break;
+    case Action::BACK:
+      hideContextMenu();
+      break;
+    case Action::EXIT:
+      hideContextMenu();
+      break;
+    default:
+      break;
+  }
+}
+
+void WiFiContext::handlePassword()
+{
+  switch (readAction())
+  {
+    case Action::UP:
+      _keyboard->focusUp();
+      break;
+    case Action::DOWN:
+      _keyboard->focusDown();
+      break;
+    case Action::LEFT:
+      _keyboard->focusLeft();
+      break;
+    case Action::RIGHT:
+      _keyboard->focusRight();
+      break;
+    case Action::SELECT:
+      _input_keyboard.press(*_keyboard, *_pwd_txt);
+      break;
+    case Action::CONFIRM:
       savePressed();
+      break;
+    case Action::TOGGLE_CASE:
+      _input_keyboard.toggleCase(_keyboard);
+      break;
+    case Action::BACK:
+      _pwd_txt->removeLastChar();
+      break;
+    case Action::EXIT:
+      showMainTmpl();
+      break;
+    default:
+      break;
   }
-  else if (_input.isPressed(BtnID::BTN_UP))
-  {
-    changeKbCaps();
-  }
-  else if (_input.isReleased(BtnID::BTN_BACK))
-  {
-    back();
-  }
-  else if (_input.isPressed(BtnID::BTN_BACK))
-  {
-    exitPressed();
-  }
+}
+
+void WiFiContext::handleStorageError()
+{
+  if (readAction() == Action::BACK)
+    leaveWiFi();
 }
 
 void WiFiContext::showSDErrTmpl()
 {
-  _mode = MODE_SD_UNCONN;
+  _state_handler = &WiFiContext::handleStorageError;
 
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -93,7 +199,8 @@ void WiFiContext::showSDErrTmpl()
 
 void WiFiContext::showMainTmpl()
 {
-  _mode = MODE_MAIN;
+  _scan_list_pending = false;
+  _state_handler = &WiFiContext::handleMain;
 
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -106,7 +213,6 @@ void WiFiContext::showMainTmpl()
   _main_menu->setItemHeight(40);
   _main_menu->setLooped(true);
 
-  // Add state item
   ToggleItem* wifi_state_item = new ToggleItem(ID_ITEM_WIFI_STATE);
   wifi_state_item->setBackColor(COLOR_MENU_ITEM);
   _main_menu->addItem(wifi_state_item);
@@ -141,7 +247,7 @@ void WiFiContext::showMainTmpl()
 
 void WiFiContext::showEnterPwdTmpl()
 {
-  _mode = MODE_ENTER_PWD;
+  _state_handler = &WiFiContext::handlePassword;
 
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -158,7 +264,7 @@ void WiFiContext::showEnterPwdTmpl()
   _pwd_txt->setPos(5, 0);
   _pwd_txt->setCornerRadius(3);
 
-  _keyboard = WidgetCreator::getStandardEnKeyboard(ID_KEYBOARD);
+  _keyboard = _input_keyboard.createDialog(ID_KEYBOARD);
   layout->addWidget(_keyboard);
 }
 
@@ -167,7 +273,7 @@ void WiFiContext::addCurrSSIDItem()
   if (!_wifi.isConnected())
     return;
 
-  String ssid_name = _wifi.getSSID();
+  const String ssid_name = _wifi.getSSID();
 
   MenuItem* cur_net_item = WidgetCreator::getMenuItem(ID_ITEM_CUR_NET);
   _main_menu->addItem(cur_net_item);
@@ -185,145 +291,58 @@ void WiFiContext::addCurrSSIDItem()
   conn_lbl->setAutoscrollInFocus(true);
 }
 
-void WiFiContext::up()
+void WiFiContext::toggleWiFi()
 {
-  if (_mode == MODE_ENTER_PWD)
-  {
-    _keyboard->focusUp();
-  }
-  else if (_mode == MODE_MAIN)
-  {
-    _main_menu->focusUp();
-  }
-  else if (_mode == MODE_CONTEXT_MENU)
-  {
-    _context_menu->focusUp();
-  }
-}
+  ToggleItem* wifi_state_item = _main_menu->getWidgetByID(ID_ITEM_WIFI_STATE)->castTo<ToggleItem>();
+  const bool was_enabled = _wifi.isEnabled();
 
-void WiFiContext::down()
-{
-  if (_mode == MODE_ENTER_PWD)
+  if (!_wifi.toggle())
   {
-    _keyboard->focusDown();
+    showToast(STR_WIFI_BUSY, TOAST_LENGTH_SHORT);
   }
-  else if (_mode == MODE_MAIN)
+  else if (!_wifi.isEnabled())
   {
-    _main_menu->focusDown();
-  }
-  else if (_mode == MODE_CONTEXT_MENU)
-  {
-    _context_menu->focusDown();
-  }
-}
-
-void WiFiContext::left()
-{
-  if (_mode == MODE_ENTER_PWD)
-  {
-    _keyboard->focusLeft();
-  }
-}
-
-void WiFiContext::right()
-{
-  if (_mode == MODE_ENTER_PWD)
-  {
-    _keyboard->focusRight();
-  }
-}
-
-void WiFiContext::ok()
-{
-  if (_mode == MODE_ENTER_PWD)
-  {
-    _pwd_txt->addChars(_keyboard->getCurrBtnTxt().c_str());
-  }
-  else if (_mode == MODE_MAIN)
-  {
-    uint16_t item_id = _main_menu->getCurrItemID();
-
-    if (item_id == ID_ITEM_WIFI_STATE)
+    if (!was_enabled)
     {
-      ToggleItem* wifi_state_item = _main_menu->getWidgetByID(ID_ITEM_WIFI_STATE)->castTo<ToggleItem>();
-      bool was_enabled = _wifi.isEnabled();
-
-      if (!_wifi.toggle())
-      {
-        showToast(STR_WIFI_BUSY, TOAST_LENGTH_SHORT);
-      }
-      else if (!_wifi.isEnabled())
-      {
-        if (!was_enabled)
-        {
-          showToast(STR_FAIL, TOAST_LENGTH_SHORT);
-        }
-        else
-        {
-          wifi_state_item->setOn(false);
-          ToggleItem* temp_toggle = wifi_state_item->clone(ID_ITEM_WIFI_STATE);
-          _main_menu->delWidgets();
-          _main_menu->addItem(temp_toggle);
-        }
-      }
-      else
-      {
-        wifi_state_item->setOn(true);
-        scanSSIDs();
-      }
+      showToast(STR_FAIL, TOAST_LENGTH_SHORT);
     }
-    else if (item_id != ID_ITEM_CUR_NET)
+    else
     {
-      String ssid = _main_menu->getCurrItemText();
-      connectToSSID(ssid);
+      wifi_state_item->setOn(false);
+      clearSSIDList();
     }
   }
-  else if (_mode == MODE_CONTEXT_MENU)
+  else
   {
-    uint16_t ctx_item_id = _context_menu->getCurrItemID();
-    if (ctx_item_id == ID_ITEM_DISCONN)
-    {
-      _wifi.disconnect();
-      ToggleItem* wifi_state_item = _main_menu->getWidgetByID(ID_ITEM_WIFI_STATE)->castTo<ToggleItem>();
-      ToggleItem* temp_toggle = wifi_state_item->clone(ID_ITEM_WIFI_STATE);
-      _main_menu->delWidgets();
-      _main_menu->addItem(temp_toggle);
-      hideContextMenu();
-      scanSSIDs();
-    }
-    else if (ctx_item_id == ID_ITEM_FORGET)
-    {
-      if (!_wifi.forgetSSID(_main_menu->getCurrItemText()))
-        showToast(STR_FAIL);
-      else
-        showToast(STR_SUCCESS);
-
-      hideContextMenu();
-    }
+    wifi_state_item->setOn(true);
+    scanSSIDs();
   }
 }
 
-void WiFiContext::back()
+void WiFiContext::handleContextSelection()
 {
-  if (_mode == MODE_ENTER_PWD)
+  const uint16_t item_id = _context_menu->getCurrItemID();
+  if (item_id == ID_ITEM_DISCONN)
   {
-    _pwd_txt->removeLastChar();
+    _wifi.disconnect();
+    clearSSIDList();
+    hideContextMenu();
+    scanSSIDs();
   }
-  else if (_mode == MODE_SD_UNCONN || _mode == MODE_MAIN)
+  else if (item_id == ID_ITEM_FORGET)
   {
-    _wifi.onScanComplete(nullptr, nullptr);
-    _wifi.onConnectComplete(nullptr, nullptr);
-    openContext(new MenuContext());
-  }
-  else if (_mode == MODE_CONTEXT_MENU)
-  {
+    if (!_wifi.forgetSSID(_main_menu->getCurrItemText()))
+      showToast(STR_FAIL);
+    else
+      showToast(STR_SUCCESS);
+
     hideContextMenu();
   }
 }
 
 void WiFiContext::showContextMenuTmpl()
 {
-  uint16_t item_id = _main_menu->getCurrItemID();
+  const uint16_t item_id = _main_menu->getCurrItemID();
   if (item_id == ID_ITEM_WIFI_STATE)
     return;
 
@@ -331,7 +350,7 @@ void WiFiContext::showContextMenuTmpl()
 
   if (item_id == ID_ITEM_CUR_NET)
   {
-    String ip = _wifi.getIP();
+    const String ip = _wifi.getIP();
 
     MenuItem* ip_item = WidgetCreator::getMenuItem(ID_ITEM_IP);
     _context_menu->addItem(ip_item);
@@ -361,7 +380,7 @@ void WiFiContext::showContextMenuTmpl()
   else
   {
     _main_menu->disable();
-    _mode = MODE_CONTEXT_MENU;
+    _state_handler = &WiFiContext::handleMenu;
     getLayout()->addWidget(_context_menu);
     _context_menu->setHeight(_context_menu->getItemHeight() * _context_menu->getSize() + 4);
     _context_menu->setPos(UI_WIDTH - _context_menu->getWidth(), UI_HEIGHT - _context_menu->getHeight());
@@ -370,55 +389,42 @@ void WiFiContext::showContextMenuTmpl()
 
 void WiFiContext::hideContextMenu()
 {
-  if (_mode != MODE_CONTEXT_MENU)
+  if (_state_handler != &WiFiContext::handleMenu)
     return;
 
-  _mode = MODE_MAIN;
+  _state_handler = &WiFiContext::handleMain;
   getLayout()->delWidgetByID(ID_CTX_MENU);
   _main_menu->enable();
-}
-
-void WiFiContext::changeKbCaps()
-{
-  if (_mode == MODE_ENTER_PWD)
+  if (_scan_list_pending)
   {
-    _pwd_kb_x_pos = _keyboard->getFocusXPos();
-    _pwd_kb_y_pos = _keyboard->getFocusYPos();
-
-    getLayout()->delWidgetByID(ID_KEYBOARD);
-
-    _is_standrad_kb = !_is_standrad_kb;
-    if (_is_standrad_kb)
-      _keyboard = WidgetCreator::getStandardEnKeyboard(ID_KEYBOARD);
-    else
-      _keyboard = WidgetCreator::getCapsdEnKeyboard(ID_KEYBOARD);
-
-    _keyboard->setFocusPos(_pwd_kb_x_pos, _pwd_kb_y_pos);
-    getLayout()->addWidget(_keyboard);
+    _scan_list_pending = false;
+    updateSSIDList(true);
   }
 }
 
 void WiFiContext::savePressed()
 {
-  if (!_wifi.saveSSID(_sel_ssid, _pwd_txt->getText()))
+  if (_wifi.isBusy())
   {
-    showToast(STR_FAIL, TOAST_LENGTH_LONG);
+    showToast(STR_WIFI_BUSY, TOAST_LENGTH_SHORT);
     return;
   }
 
-  connectToSSID(_sel_ssid);
-}
+  const String password = _pwd_txt->getText();
+  _wifi.onConnectComplete(
+      [password](void* arg, const String& ssid, wl_status_t status)
+      {
+        WiFiContext* self = static_cast<WiFiContext*>(arg);
+        if (!self->post([self, ssid, status, password]()
+                        { self->handleConnectionResult(ssid, status, &password); }))
+          log_e("%s", STR_POST_FAILED);
+      },
+      this);
 
-void WiFiContext::exitPressed()
-{
-  if (_mode == MODE_ENTER_PWD)
-  {
-    showMainTmpl();
-  }
-  else if (_mode == MODE_MAIN || _mode == MODE_CONTEXT_MENU)
-  {
-    back();
-  }
+  if (!_wifi.tryConnectTo(_sel_ssid, password))
+    showToast(STR_FAIL, TOAST_LENGTH_SHORT);
+  else
+    showToast(STR_CONNECTING, TOAST_LENGTH_SHORT);
 }
 
 void WiFiContext::scanSSIDs()
@@ -430,67 +436,92 @@ void WiFiContext::scanSSIDs()
     showToast(STR_START_SCAN, TOAST_LENGTH_SHORT);
 }
 
+void WiFiContext::clearSSIDList()
+{
+  ToggleItem* wifi_state_item = _main_menu->getWidgetByID(ID_ITEM_WIFI_STATE)->castTo<ToggleItem>();
+  ToggleItem* toggle_copy = wifi_state_item->clone(ID_ITEM_WIFI_STATE);
+  _main_menu->delWidgets();
+  _main_menu->addItem(toggle_copy);
+}
+
 void WiFiContext::updateSSIDList(bool without_scanning)
 {
-  if (_mode != MODE_MAIN)
+  if (!without_scanning)
+  {
+    if (!_wifi.isEnabled())
+      return;
+
+    _ssids = _wifi.getScanResult();
+    if (_state_handler == &WiFiContext::handleMenu)
+    {
+      _scan_list_pending = true;
+      return;
+    }
+    if (_state_handler == &WiFiContext::handlePassword)
+      return;
+  }
+
+  if (_state_handler != &WiFiContext::handleMain)
   {
     showMainTmpl();
     return;
   }
 
-  ToggleItem* wifi_state_item = _main_menu->getWidgetByID(ID_ITEM_WIFI_STATE)->castTo<ToggleItem>();
-  ToggleItem* temp_toggle = wifi_state_item->clone(ID_ITEM_WIFI_STATE);
-  _main_menu->delWidgets();
-  _main_menu->addItem(temp_toggle);
+  clearSSIDList();
 
   addCurrSSIDItem();
 
-  bool is_connected = _wifi.isConnected();
-  bool curr_scipped = false;
-  String cur_ssid = _wifi.getSSID();
+  const bool is_connected = _wifi.isConnected();
+  bool current_skipped = false;
+  const String current_ssid = _wifi.getSSID();
 
-  if (!without_scanning)
-    _ssids = _wifi.getScanResult();
-
-  uint16_t i = ID_ITEM_CUR_NET + 1;
-  for (auto i_b = _ssids.begin(), i_e = _ssids.end(); i_b < i_e; ++i_b)
+  uint16_t item_id = ID_ITEM_CUR_NET + 1;
+  for (const String& ssid : _ssids)
   {
-    if (!curr_scipped && is_connected && (i_b)->equals(cur_ssid))
+    if (!current_skipped && is_connected && ssid.equals(current_ssid))
     {
-      curr_scipped = true;
+      current_skipped = true;
       continue;
     }
 
-    MenuItem* item = WidgetCreator::getMenuItem(i);
+    MenuItem* item = WidgetCreator::getMenuItem(item_id);
     _main_menu->addItem(item);
 
-    Label* item_lbl = WidgetCreator::getItemLabel((i_b)->c_str(), font_10x20);
+    Label* item_lbl = WidgetCreator::getItemLabel(ssid.c_str(), font_10x20);
     item->setLabel(item_lbl);
-    ++i;
+    ++item_id;
   }
 }
 
 void WiFiContext::scanCompleteHandler(void* arg)
 {
   WiFiContext* self = static_cast<WiFiContext*>(arg);
-  self->post([self]()
-             { self->updateSSIDList(); });
+  if (!self->post([self]()
+                  { self->updateSSIDList(); }))
+    log_e("%s", STR_POST_FAILED);
 }
 
 void WiFiContext::connectToSSID(const String& ssid)
 {
+  // TODO: SSID з ефіру використовується WiFiManager як ім'я файла без перевірки компонентів шляху.
+  // Мережа з "/" або "../" у назві може залежно від файлової системи спрямувати читання,
+  // запис чи видалення за межі каталогу Wi-Fi і пошкодити інші дані.
+  // Потрібна безпечна схема кодування SSID та міграція збережених записів у WiFiManager;
+  // локальна заборона змінить підтримувані назви й не захистить інших його користувачів.
+  if (_wifi.isBusy())
+  {
+    showToast(STR_WIFI_BUSY, TOAST_LENGTH_SHORT);
+    return;
+  }
+
   if (!_wifi.hasKnownSSID(ssid))
   {
-    _sel_ssid = _main_menu->getCurrItemText();
+    _sel_ssid = ssid;
     showEnterPwdTmpl();
   }
   else
   {
     _wifi.onConnectComplete(connDoneHandler, this);
-
-    String wifi_autoconn = SettingsManager::get(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR);
-    if (wifi_autoconn.equals("1"))
-      SettingsManager::set(STR_PREF_WIFI_LAST_SSID, ssid, STR_WIFI_SUBDIR);
 
     if (!_wifi.tryConnectToKnown(ssid))
       showToast(STR_FAIL, TOAST_LENGTH_SHORT);
@@ -502,15 +533,31 @@ void WiFiContext::connectToSSID(const String& ssid)
 void WiFiContext::connDoneHandler(void* arg, const String& ssid, wl_status_t conn_status)
 {
   WiFiContext* self = static_cast<WiFiContext*>(arg);
-  if (conn_status != WL_CONNECTED)
+  if (!self->post([self, ssid, conn_status]()
+                  { self->handleConnectionResult(ssid, conn_status, nullptr); }))
+    log_e("%s", STR_POST_FAILED);
+}
+
+void WiFiContext::handleConnectionResult(const String& ssid, wl_status_t status, const String* password)
+{
+  if (status != WL_CONNECTED)
   {
-    self->showToast(STR_CONNECT_ERR, TOAST_LENGTH_LONG);
-    _wifi.forgetSSID(ssid);
+    showToast(STR_CONNECT_ERR, TOAST_LENGTH_LONG);
+    return;
   }
+
+  // TODO: WiFiManager не відрізняє відкриту мережу від відсутнього запису та не записує порожній пароль.
+  // Потрібен узгоджений формат збереження; інакше після перезапуску мережа не буде відомою.
+  if (password && (password->isEmpty() || !_wifi.saveSSID(ssid, *password)))
+    showToast(STR_SAVE_PASSWORD_ERR, TOAST_LENGTH_LONG);
   else
   {
-    self->showToast(STR_SUCCESS, TOAST_LENGTH_SHORT);
-    self->post([self]()
-               { self->updateSSIDList(true); });
+    if (SettingsManager::get(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR).equals(STR_SETTING_ENABLED) &&
+        !SettingsManager::set(STR_PREF_WIFI_LAST_SSID, ssid, STR_WIFI_SUBDIR))
+      log_e("%s", STR_SAVE_LAST_SSID_FAILED);
+
+    showToast(STR_SUCCESS, TOAST_LENGTH_SHORT);
   }
+
+  updateSSIDList(true);
 }
