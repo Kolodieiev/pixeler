@@ -16,6 +16,9 @@
 static constexpr BaseType_t AUDIO_TASK_CORE = 1;
 static constexpr unsigned long UPD_TRACK_INF_INTERVAL = 1000UL;
 static constexpr uint8_t TRACKS_ITEMS_NUM = 7;
+static constexpr uint32_t MINUTE_MS = 60000UL;
+static constexpr uint16_t STOP_TIMER_MIN = 5;
+static constexpr uint16_t STOP_TIMER_MAX = 180;
 
 static const char STR_PLAYLIST_PREF[] = "playlist";
 static const char STR_TRACK_NAME_PREF[] = "trackname";
@@ -25,6 +28,8 @@ static const char STR_TRACK_TIME_PREF[] = "tracktime";
 static const char STR_EQ_ENABLED_PREF[] = "eqenabled";
 static const char STR_EQ_GAINS_PREF[] = "eqgains";
 static const char STR_VISUALIZER_PREF[] = "visualizer";
+static const char STR_STOP_TIMER_ENABLED_PREF[] = "stoptimer";
+static const char STR_STOP_TIMER_MINUTES_PREF[] = "stoptimemin";
 
 static constexpr uint8_t LED_DATA_PIN = 40;
 static constexpr uint8_t LED_EN_PIN = 41;
@@ -55,6 +60,9 @@ static constexpr char MP3_LED_RESTORE_ERROR[] = "Не вдалося відно�
 static constexpr char MP3_EQUALIZER_LABEL[] = "Налаштування еквалайзера";
 static constexpr char MP3_VISUALIZER_LABEL[] = "Візуалізатор";
 static constexpr char MP3_SAVE_HINT[] = "Утримуйте OK для збереження";
+static constexpr char MP3_STOP_TIMER_LABEL[] = "Таймер зупинки";
+static constexpr char MP3_STOP_TIMER_TIME_LABEL[] = "Час до вимкнення:";
+static constexpr char MP3_STOP_TIMER_FORMAT[] = "Таймер: %lu хв";
 static constexpr char MP3_AUDIO_ERROR[] = "Помилка аудіо";
 static constexpr char MP3_PLAYLIST_NOT_FOUND[] = "Плейлист не знайдено";
 static constexpr char MP3_FILES_NOT_FOUND[] = "Аудіофайли не знайдено";
@@ -64,8 +72,8 @@ static constexpr char MP3_SETTINGS_LABEL[] = "Налаштування";
 static constexpr char MP3_RESUME_UNAVAILABLE[] = "Відновлення позиції недоступне";
 static constexpr char MP3_SEEK_UNAVAILABLE[] = "Перемотування недоступне";
 static constexpr char MP3_SAVED_TRACK_NOT_FOUND[] = "Збережений трек не знайдено";
-static constexpr const char* MP3_SETTINGS_LABELS[] = {"Монозвук", "Підсилювач звуку", "Увімкнути еквалайзер"};
-static constexpr const char* MP3_SETTINGS_KEYS[] = {STR_PREF_MONO_AUDIO, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF};
+static constexpr const char* MP3_SETTINGS_LABELS[] = {"Монозвук", "Підсилювач звуку", "Увімкнути еквалайзер", MP3_STOP_TIMER_LABEL};
+static constexpr const char* MP3_SETTINGS_KEYS[] = {STR_PREF_MONO_AUDIO, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF, STR_STOP_TIMER_ENABLED_PREF};
 static constexpr const char* MP3_VISUALIZER_TOGGLE_LABELS[] = {"Екран", "Світлодіоди"};
 static constexpr const char* MP3_VISUALIZER_SPIN_LABELS[] = {"Чутливість", "Спадання", "Різкість", "Високі", "Низькі", "Середні", "Яскравість LED", "Стовпчик LED"};
 static constexpr const char* MP3_EQUALIZER_LABELS[] = {"Низькі, дБ", "Середні, дБ", "Високі, дБ"};
@@ -102,6 +110,12 @@ void Mp3Context::loadPlayerSettings()
     _track_time = atoi(SettingsManager::get(STR_TRACK_TIME_PREF).c_str());
     _playlist_name = SettingsManager::get(STR_PLAYLIST_PREF);
     _track_name = SettingsManager::get(STR_TRACK_NAME_PREF);
+    _stop_timer_enabled = SettingsManager::get(STR_STOP_TIMER_ENABLED_PREF).equals(MP3_VALUE_ONE);
+    const int timer_minutes = atoi(SettingsManager::get(STR_STOP_TIMER_MINUTES_PREF).c_str());
+    if (timer_minutes >= STOP_TIMER_MIN && timer_minutes <= STOP_TIMER_MAX)
+      _stop_timer_minutes = timer_minutes;
+    resetStopTimer();
+    _stop_timer_tick = millis();
     _player_state_loaded = true;
   }
 
@@ -190,7 +204,7 @@ void Mp3Context::showSettingsTmpl()
   _settings_menu->setHeight(UI_HEIGHT);
   _settings_menu->setItemHeight((UI_HEIGHT - 2) / 5);
 
-  for (uint8_t i = 0; i < 3; i++)
+  for (uint8_t i = 0; i < 4; i++)
   {
     ToggleItem* item = new ToggleItem(ID_SETTINGS_MONO + i);
     item->setBackColor(COLOR_MENU_ITEM);
@@ -209,6 +223,9 @@ void Mp3Context::showSettingsTmpl()
     item->setOn(SettingsManager::get(MP3_SETTINGS_KEYS[i]).equals(MP3_VALUE_ONE));
   }
 
+  MenuItem* timer = WidgetCreator::getMenuItem(ID_SETTINGS_TIMER_TIME);
+  timer->setLabel(WidgetCreator::getItemLabel(String(MP3_STOP_TIMER_TIME_LABEL) + " " + String(_stop_timer_minutes) + " хв", font_9x15));
+  _settings_menu->addItem(timer);
   MenuItem* equalizer = WidgetCreator::getMenuItem(ID_SETTINGS_EQ);
   equalizer->setLabel(WidgetCreator::getItemLabel(MP3_EQUALIZER_LABEL, font_10x20));
   _settings_menu->addItem(equalizer);
@@ -218,6 +235,43 @@ void Mp3Context::showSettingsTmpl()
   addSettingsScrollbar(layout);
   _state_handler = &Mp3Context::handleSettings;
   setLayout(layout);
+}
+
+void Mp3Context::showStopTimerTmpl()
+{
+  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+  _settings_menu = new FixedMenu(ID_F_MENU);
+  layout->addWidget(_settings_menu);
+  _settings_menu->setBackColor(COLOR_MENU_ITEM);
+  _settings_menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - 2);
+  _settings_menu->setHeight(UI_HEIGHT);
+  _settings_menu->setItemHeight((UI_HEIGHT - 2) / 5);
+
+  _stop_timer_item = new SpinItem(ID_SETTINGS_TIMER_TIME);
+  _stop_timer_item->setBackColor(COLOR_MENU_ITEM);
+  _settings_menu->addItem(_stop_timer_item);
+  _stop_timer_item->setFocusBorderColor(THEME_FOCUS_BORDER);
+  _stop_timer_item->setFocusBackColor(COLOR_FOCUS_BACK);
+  _stop_timer_item->setChangingBorder(true);
+  _stop_timer_item->setChangingBack(true);
+  _stop_timer_item->setLabel(WidgetCreator::getItemLabel(MP3_STOP_TIMER_TIME_LABEL, font_9x15));
+  _stop_timer_item->getSpin()->setFont(font_10x20);
+  _stop_timer_item->getSpin()->setWidth(50);
+  _stop_timer_item->getSpin()->setBackColor(COLOR_MENU_ITEM);
+  _stop_timer_item->getSpin()->setTextColor(THEME_TEXT);
+  _stop_timer_item->getSpin()->setStep(1.0f);
+  _stop_timer_item->setMin(STOP_TIMER_MIN);
+  _stop_timer_item->setMax(STOP_TIMER_MAX);
+  _stop_timer_item->setValue(_stop_timer_minutes);
+  addSettingsScrollbar(layout);
+  _state_handler = &Mp3Context::handleStopTimer;
+  setLayout(layout);
+  showToast(MP3_SAVE_HINT);
+}
+
+void Mp3Context::resetStopTimer()
+{
+  _stop_timer_remaining = static_cast<uint32_t>(_stop_timer_minutes) * MINUTE_MS;
 }
 
 bool Mp3Context::setVisualizerLedEnabled(bool enabled, uint8_t band)
@@ -549,7 +603,7 @@ void Mp3Context::showPlaying(bool refresh)
 
   _track_name_lbl = new Label(ID_TRACK_NAME);
   layout->addWidget(_track_name_lbl);
-  _track_name_lbl->setText(_track_name);
+  _track_name_lbl->setText(_track_name.isEmpty() ? String(STR_STOPPED) : _track_name);
   _track_name_lbl->setAlign(IWidget::ALIGN_CENTER);
   _track_name_lbl->setGravity(IWidget::GRAVITY_CENTER);
   _track_name_lbl->setBackColor(COLOR_MAIN_BACK);
@@ -601,13 +655,29 @@ void Mp3Context::showPlaying(bool refresh)
     _stream_title_lbl->setAutoscroll(true);
     _stream_title_lbl->setFullAutoscroll(false);
 
-    if (_is_woken_up || refresh)
+    if ((_is_woken_up || refresh) && !_track_name.isEmpty())
     {
       _is_woken_up = false;
       _stream_title_lbl->setText(_audio.getStreamTitle());
     }
   }
   //
+
+  if (_stop_timer_enabled)
+  {
+    _stop_timer_lbl = new Label(ID_STOP_TIMER);
+    layout->addWidget(_stop_timer_lbl);
+    _stop_timer_lbl->setBackColor(COLOR_MAIN_BACK);
+    _stop_timer_lbl->setTextColor(THEME_TEXT_ACCENT);
+    _stop_timer_lbl->setWidth(UI_WIDTH);
+    _stop_timer_lbl->setHeight(20);
+    _stop_timer_lbl->setAlign(IWidget::ALIGN_CENTER);
+    _stop_timer_lbl->setPos(0, 90);
+    char text[32];
+    snprintf(text, sizeof(text), MP3_STOP_TIMER_FORMAT, static_cast<unsigned long>((_stop_timer_remaining + MINUTE_MS - 1) / MINUTE_MS));
+    _stop_timer_lbl->setText(text);
+    _stop_timer_display_time = millis();
+  }
 
   _play_btn = new Image(ID_PLAY_BTN);
   layout->addWidget(_play_btn);
@@ -895,6 +965,7 @@ void Mp3Context::togglePlayback()
       _play_btn->setSrc(PLAY_IMG);
       _is_playing = false;
     }
+    _stop_timer_tick = millis();
   }
 }
 
@@ -966,11 +1037,22 @@ void Mp3Context::selectSetting()
     showVisualizerSettings();
     return;
   }
+  if (id == ID_SETTINGS_TIMER_TIME)
+  {
+    showStopTimerTmpl();
+    return;
+  }
   ToggleItem* item = _settings_menu->getCurrItem()->castTo<ToggleItem>();
   const bool enabled = !item->isOn();
   if (SettingsManager::set(MP3_SETTINGS_KEYS[id - ID_SETTINGS_MONO], enabled ? MP3_VALUE_ONE : MP3_VALUE_ZERO))
   {
     item->setOn(enabled);
+    if (id == ID_SETTINGS_TIMER_ENABLED)
+    {
+      _stop_timer_enabled = enabled;
+      resetStopTimer();
+      _stop_timer_tick = millis();
+    }
     loadPlayerSettings();
   }
   else
@@ -1038,6 +1120,7 @@ void Mp3Context::leavePlayback()
     _track_time = 0;
   _audio.stopSong();
   _is_playing = false;
+  resetStopTimer();
   _is_radio_mode = false;
   updateCpuFrequency(false);
   savePref();
@@ -1237,6 +1320,38 @@ void Mp3Context::handleVisualizer()
   }
 }
 
+void Mp3Context::handleStopTimer()
+{
+  const Action action = readAction();
+  if (action == Action::UP && _stop_timer_item->getValue() < STOP_TIMER_MAX)
+  {
+    _stop_timer_item->up();
+  }
+  else if (action == Action::DOWN && _stop_timer_item->getValue() > STOP_TIMER_MIN)
+  {
+    _stop_timer_item->down();
+  }
+  else if (action == Action::CONFIRM)
+  {
+    const uint16_t minutes = _stop_timer_item->getValue();
+    if (SettingsManager::set(STR_STOP_TIMER_MINUTES_PREF, String(minutes)))
+    {
+      _stop_timer_minutes = minutes;
+      resetStopTimer();
+      _stop_timer_tick = millis();
+      showToast(STR_SUCCESS);
+    }
+    else
+    {
+      showToast(STR_FAIL);
+    }
+  }
+  else if (action == Action::BACK)
+  {
+    showSettingsTmpl();
+  }
+}
+
 void Mp3Context::handleStorageError()
 {
   if (_input.isReleased(BtnID::BTN_BACK))
@@ -1245,6 +1360,17 @@ void Mp3Context::handleStorageError()
 
 void Mp3Context::update()
 {
+  const uint32_t now = millis();
+  const uint32_t elapsed = now - _stop_timer_tick;
+  _stop_timer_tick = now;
+  if (_stop_timer_enabled && _is_playing)
+  {
+    if (elapsed >= _stop_timer_remaining)
+      setStopState();
+    else
+      _stop_timer_remaining -= elapsed;
+  }
+
   if (_state_handler != &Mp3Context::handlePlaying)
     _seek_direction = 0;
 
@@ -1275,6 +1401,14 @@ void Mp3Context::update()
 
   if (_state_handler != &Mp3Context::handlePlaying)
     return;
+
+  if (_stop_timer_enabled && now - _stop_timer_display_time >= UPD_TRACK_INF_INTERVAL)
+  {
+    char text[32];
+    snprintf(text, sizeof(text), MP3_STOP_TIMER_FORMAT, static_cast<unsigned long>((_stop_timer_remaining + MINUTE_MS - 1) / MINUTE_MS));
+    _stop_timer_lbl->setText(text);
+    _stop_timer_display_time = now;
+  }
 
   if (!_audio.isRunning())
   {
@@ -1342,6 +1476,7 @@ bool Mp3Context::handleSeekInput()
     _seek_time = millis();
     if (short_press && !direction)
     {
+      resetStopTimer();
       if (previous_direction < 0)
         playPrev();
       else
@@ -1441,7 +1576,8 @@ bool Mp3Context::playTrack(bool contn)
   if (!result)
   {
     // TODO: Узгодити автоматичний перехід із помилкою відкриття: setStopState скидає стан до повторної спроби.
-    setStopState();
+    if (_state_handler == &Mp3Context::handlePlaying)
+      setStopState();
     updateCpuFrequency(false);
 
     showToast(STR_FAIL);
@@ -1451,6 +1587,7 @@ bool Mp3Context::playTrack(bool contn)
   _is_radio_mode = radio_mode;
   _is_new_track = true;
   _is_playing = true;
+  _stop_timer_tick = millis();
   _try_next_counter = 0;
   showPlaying();
   return true;
@@ -1488,14 +1625,18 @@ void Mp3Context::volumeDown()
 
 void Mp3Context::setStopState()
 {
-  if (_state_handler != &Mp3Context::handlePlaying)
-    return;
-
   _audio.stopSong();
 
   _is_playing = false;
+  resetStopTimer();
   _track_pos = 0;
   _track_name = MP3_EMPTY_TEXT;
+
+  if (_state_handler != &Mp3Context::handlePlaying)
+  {
+    updateCpuFrequency(false);
+    return;
+  }
 
   _play_btn->setSrc(PLAY_IMG);
   _track_name_lbl->setText(STR_STOPPED);
@@ -1504,6 +1645,10 @@ void Mp3Context::setStopState()
     _cur_track_time_lbl->setText(STR_ZERO_TRACK_TIME);
     _gen_track_time_lbl->setText(STR_ZERO_TRACK_TIME);
     _progress->reset();
+  }
+  else
+  {
+    _stream_title_lbl->setText(MP3_EMPTY_TEXT);
   }
 
   updateCpuFrequency(false);

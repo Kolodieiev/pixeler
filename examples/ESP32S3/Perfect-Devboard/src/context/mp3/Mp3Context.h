@@ -77,6 +77,9 @@ private:
   /** @brief Обробляє налаштування візуалізатора. */
   void handleVisualizer();
 
+  /** @brief Обробляє налаштування часу таймера зупинки. */
+  void handleStopTimer();
+
   /** @brief Обробляє вихід з екрана помилки. */
   void handleStorageError();
 
@@ -86,6 +89,8 @@ private:
     ID_SETTINGS_MONO = 1,
     ID_SETTINGS_AMP,
     ID_SETTINGS_EQ_ENABLED,
+    ID_SETTINGS_TIMER_ENABLED,
+    ID_SETTINGS_TIMER_TIME,
     ID_SETTINGS_EQ,
     ID_SETTINGS_VISUALIZER,
     ID_EQ_LOW,
@@ -119,6 +124,7 @@ private:
     ID_STREAM_TITLE,
     ID_CUR_TRACK_TIME,
     ID_GEN_TRACK_TIME,
+    ID_STOP_TIMER,
     ID_PLAY_BTN,
     ID_VOLUME_LBL,
     ID_VOLUME_IMG,
@@ -162,6 +168,12 @@ private:
   /** @brief Показує меню налаштувань звуку. */
   void showSettingsTmpl();
 
+  /** @brief Показує налаштування часу таймера зупинки. */
+  void showStopTimerTmpl();
+
+  /** @brief Скидає таймер зупинки до встановленої тривалості. */
+  void resetStopTimer();
+
   /**
    * @brief Додає скролбар меню налаштувань.
    *
@@ -202,7 +214,6 @@ private:
 
   /** @brief Показує початковий каталог аудіофайлів. */
   void showPlaylistsTmpl();
-
 
   /** @brief Створює екран вибору треків. */
   void showTracksTmpl();
@@ -375,6 +386,7 @@ private:
   Label* _cur_track_time_lbl{nullptr};
   Label* _gen_track_time_lbl{nullptr};
   Label* _volume_lbl{nullptr};
+  Label* _stop_timer_lbl{nullptr};
   ProgressBar* _progress{nullptr};
   Label* _msg_lbl{nullptr};
   ScrollBar* _scrollbar{nullptr};
@@ -383,6 +395,7 @@ private:
   FixedMenu* _settings_menu{nullptr};
   SpinItem* _eq_items[3]{};
   SpinItem* _visualizer_items[8]{};
+  SpinItem* _stop_timer_item{nullptr};
   ToggleItem* _visualizer_screen_toggle{nullptr};
   ToggleItem* _visualizer_led_toggle{nullptr};
   //
@@ -390,7 +403,11 @@ private:
   unsigned long _seek_time{0};
   uint32_t _track_time{0};
   uint32_t _resume_time{0};
+  uint32_t _stop_timer_remaining{0};
+  uint32_t _stop_timer_tick{0};
+  uint32_t _stop_timer_display_time{0};
   uint16_t _track_pos{0};
+  uint16_t _stop_timer_minutes{10};
 
   StateHandler _state_handler{&Mp3Context::handleTracks};
 
@@ -425,4 +442,5 @@ private:
   bool _player_state_loaded{false};
   bool _settings_from_playing{false};
   bool _eq_editing{false};
+  bool _stop_timer_enabled{false};
 };
