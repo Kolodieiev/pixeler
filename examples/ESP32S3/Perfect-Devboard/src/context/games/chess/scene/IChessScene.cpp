@@ -17,14 +17,6 @@
 #include "../obj/rook/rook_img.h"
 #include "../res/board_img.h"
 
-static constexpr char STR_WHITE_TURN[] = "Хід білих";
-static constexpr char STR_BLACK_TURN[] = "Хід чорних";
-static constexpr char STR_BLACK_WIN[] = "Чорні перемогли!";
-static constexpr char STR_WHITE_WIN[] = "Білі перемогли!";
-static constexpr char STR_STALEMATE[] = "Нічия!";
-
-static constexpr uint16_t ID_MESSAGE{1};
-static constexpr uint16_t MESSAGE_Y{10};
 static constexpr uint16_t BOARD_TOP = (UI_HEIGHT - chess::SPRITE_CHESS_BOARD_SZ) / 2;
 static constexpr uint16_t BOARD_BORDER{8};
 static constexpr uint16_t SQUARE_SIZE{28};
@@ -56,19 +48,11 @@ namespace chess
                PIECE_SIZE,
                is_singleplayer,
                is_white},
-        _message_label{new Label(ID_MESSAGE)},
+        _scene_ui{_board},
         _cur_y{BOARD_TOP},
         _IS_WHITE{is_white},
         _IS_SINGLEPLAYER{is_singleplayer}
   {
-    _message_label->setTextColor(THEME_TEXT);
-    _message_label->setWidth(UI_WIDTH);
-    _message_label->setAlign(IWidget::ALIGN_CENTER);
-    _message_label->setGravity(IWidget::GRAVITY_CENTER);
-    _message_label->setFont(font_10x20);
-    _message_label->setBackColor(THEME_CHESS_BOARD_BACK);
-    _message_label->setPos(0, MESSAGE_Y);
-
     createSpriteTemplates();
     buildTerrain();
     _main_obj = createObject<CameraObj>();
@@ -77,7 +61,6 @@ namespace chess
 
   IChessScene::~IChessScene()
   {
-    delete _message_label;
     delete _main_obj;
   }
 
@@ -96,23 +79,7 @@ namespace chess
     if (!_IS_WHITE || (_IS_SINGLEPLAYER && !white_turn))
       _display.rotateDisplaySquare(0, BOARD_TOP, SPRITE_CHESS_BOARD_SZ, DisplayWrapper::ROTATE_ANGLE_180);
 
-    // TODO: Якщо переносити підпис у SceneUI, зберегти малювання після повороту
-    // дошки: IGameScene2D::update зараз викликає інтерфейс до повороту.
-    const char* message;
-    if (_board.isCheckmate())
-      message = white_turn ? STR_BLACK_WIN : STR_WHITE_WIN;
-    else if (_board.isStalemate())
-      message = STR_STALEMATE;
-    else
-      message = white_turn ? STR_WHITE_TURN : STR_BLACK_TURN;
-
-    if (message != _last_message)
-    {
-      _message_label->setText(message);
-      _last_message = message;
-    }
-
-    _message_label->drawForced();
+    _scene_ui.onDraw();
   }
 
   void IChessScene::buildTerrain()
