@@ -1,6 +1,7 @@
 #pragma once
 #include <AsyncUDP.h>
 
+#include <atomic>
 #include <unordered_map>
 #include <vector>
 
@@ -378,7 +379,7 @@ namespace pixeler
     uint8_t _accepted_sessions_num{0};
 
     bool _is_open{false};
-    bool _is_freed{true};
+    std::atomic<bool> _is_freed{true};
     bool _is_busy{false};
     bool _wifi_was_enabled{false};
   };

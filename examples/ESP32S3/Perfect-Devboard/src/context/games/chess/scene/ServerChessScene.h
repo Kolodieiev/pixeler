@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include "IChessScene.h"
 #include "game/online/GameServer.h"
 
@@ -20,7 +22,7 @@ namespace chess
     /** @brief Завершує активну партію перед знищенням сцени. */
     ~ServerChessScene() override;
 
-    /** @brief Оновлює дошку, перевіряє підтвердження пакетів і обробляє стан партії. */
+    /** @brief Оновлює дошку, перевіряє готовність суперника та обробляє стан партії. */
     void update() override;
 
   protected:
@@ -70,7 +72,7 @@ namespace chess
     GameServer& _server;
     const IPAddress _MAIN_CLIENT_IP;
     StateHandler _state_handler{&ServerChessScene::waitForOpponent};
-    bool _opponent_ready{false};
-    bool _opponent_disconnected{false};
+    std::atomic<bool> _opponent_ready{false};
+    std::atomic<bool> _opponent_disconnected{false};
   };
 }  // namespace chess

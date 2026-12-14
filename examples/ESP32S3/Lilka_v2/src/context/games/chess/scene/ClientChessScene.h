@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+
 #include "IChessScene.h"
 #include "game/online/GameClient.h"
 
@@ -24,10 +26,14 @@ namespace chess
     void startGame();
     void stopGame();
 
-    static void onDisconnectHandler(void* arg);
+    /**
+     * @brief Передає завершення партії задачі сцени для синхронної відписки.
+     *
+     * @param arg Вказівник на сцену.
+     */
+    static void requestStop(void* arg);
     static void onDataHandler(const UdpPacket& packet, void* arg);
     static void onGameStartHandler(void* arg);
-    static void onGameStopHandler(void* arg);
 
     void handleGameInput();
     void sendAction(uint8_t subtype);
@@ -38,5 +44,6 @@ namespace chess
     StateHandler _state_handler{nullptr};
 
     bool _is_observer{true};
+    std::atomic<bool> _stop_requested{false};
   };
 }  // namespace chess

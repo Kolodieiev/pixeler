@@ -42,7 +42,7 @@ namespace pixeler
 
   bool GameServer::begin(const String& game_ID, const String& server_name, const String& pwd, uint8_t max_connection, bool is_local, uint8_t wifi_chan)
   {
-    if (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
+    if (!_is_freed)
     {
       log_e("Сервер вже запущено");
       return false;
@@ -108,7 +108,7 @@ namespace pixeler
       esp_restart();
     }
 
-    __atomic_store_n(&_is_freed, false, __ATOMIC_RELEASE);
+    _is_freed = false;
 
     _server.onPacket(onPacket, this);
     if (!_server.listen(GAME_SERVER_PORT))
@@ -169,8 +169,8 @@ namespace pixeler
     }
 
     portENTER_CRITICAL(&_lifecycle_lock);
-    const bool was_freed = __atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE);
-    __atomic_store_n(&_is_freed, true, __ATOMIC_RELEASE);
+    const bool was_freed = _is_freed;
+    _is_freed = true;
     portEXIT_CRITICAL(&_lifecycle_lock);
 
     if (!was_freed)
@@ -337,7 +337,7 @@ namespace pixeler
 
   bool GameServer::broadcastGameEvent(uint8_t subtype)
   {
-    while (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
+    while (!_is_freed)
     {
       if (broadcast(UdpPacket::TYPE_SERVICE_DATA, subtype))
         return true;
@@ -921,14 +921,14 @@ namespace pixeler
     UdpPacket* packet{nullptr};
     uint32_t processed_count{0};
 
-    while (!__atomic_load_n(&self->_is_freed, __ATOMIC_ACQUIRE))
+    while (!self->_is_freed)
     {
       if (xQueueReceive(self->_packet_queue, &packet, portMAX_DELAY) == pdPASS)
       {
         if (!packet)
           break;
 
-        if (__atomic_load_n(&self->_is_freed, __ATOMIC_ACQUIRE))
+        if (self->_is_freed)
         {
           delete packet;
           break;
@@ -950,7 +950,7 @@ namespace pixeler
       : server{server}, handler{handler}, task{xTaskGetCurrentTaskHandle()}
   {
     portENTER_CRITICAL(&server._lifecycle_lock);
-    if (__atomic_load_n(&server._is_freed, __ATOMIC_ACQUIRE) || (handler && handler == server._changing_handler))
+    if (server._is_freed || (handler && handler == server._changing_handler))
     {
       task = nullptr;
     }
@@ -1064,7 +1064,7 @@ namespace pixeler
   {
     GameServer* self = static_cast<GameServer*>(arg);
 
-    while (!__atomic_load_n(&self->_is_freed, __ATOMIC_ACQUIRE))
+    while (!self->_is_freed)
     {
       self->pingClients();
       delay(1000);

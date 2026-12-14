@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+
 #include "IChessScene.h"
 #include "game/online/GameServer.h"
 
@@ -47,6 +49,7 @@ namespace chess
     StateHandler _state_handler{nullptr};
 
     bool _have_main_connect{false};
+    std::atomic<bool> _opponent_disconnected{false};
   };
 
 }  // namespace chess

@@ -8,6 +8,8 @@
 
 #include <SPI.h>
 
+#include <atomic>
+
 #include "ILoRa.h"
 
 namespace pixeler
@@ -277,7 +279,7 @@ namespace pixeler
     uint8_t _rx_buf_offset{0};
     uint8_t _rx_ready_len{0};
     uint8_t _configured_payload_len{255u};
-    volatile bool _dio1_triggered{false};
+    std::atomic<bool> _dio1_triggered{false};
     bool _rx_ready{false};
     bool _crc_enabled{true};
     bool _use_custom_rf_params{false};

@@ -102,7 +102,7 @@ namespace pixeler
   void IRAM_ATTR LRE22M::onDio1Isr(void* arg)
   {
     LRE22M* self = static_cast<LRE22M*>(arg);
-    __atomic_store_n(&self->_dio1_triggered, true, __ATOMIC_RELAXED);
+    self->_dio1_triggered.store(true, std::memory_order_relaxed);
   }
 
   bool LRE22M::init()
@@ -153,7 +153,7 @@ namespace pixeler
 
     if (_pins.pin_dio1 >= 0)
     {
-      __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
+      _dio1_triggered.store(false, std::memory_order_relaxed);
       attachInterruptArg(static_cast<uint8_t>(_pins.pin_dio1), onDio1Isr, this, RISING);
     }
 
@@ -267,7 +267,7 @@ namespace pixeler
     _rx_ready = false;
     _rx_ready_len = 0;
     _rx_active = false;
-    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
+    _dio1_triggered.store(false, std::memory_order_relaxed);
     _mode = MODE_SLEEP;
     _is_inited = false;
   }
@@ -308,7 +308,7 @@ namespace pixeler
     writeRegister(REG_RX_GAIN, &rx_gain, 1u);
 
     clearIrqStatus(IRQ_ALL);
-    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
+    _dio1_triggered.store(false, std::memory_order_relaxed);
     _rx_ready = false;
     _rx_ready_len = 0;
 
@@ -346,7 +346,7 @@ namespace pixeler
       setStandby(STDBY_RC);
       _rx_active = false;
       clearIrqStatus(IRQ_ALL);
-      __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
+      _dio1_triggered.store(false, std::memory_order_relaxed);
       _rx_ready = false;
       _rx_ready_len = 0;
 
@@ -398,7 +398,7 @@ namespace pixeler
 
     writeBuffer(0x00u, data, len);
     clearIrqStatus(IRQ_ALL);
-    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
+    _dio1_triggered.store(false, std::memory_order_relaxed);
 
     setRfSwitch(true, false);
 
@@ -420,7 +420,7 @@ namespace pixeler
     while (_io_ok && millis() - start_ms < sw_limit_ms)
     {
       if (_pins.pin_dio1 < 0 ||
-          __atomic_exchange_n(&_dio1_triggered, false, __ATOMIC_RELAXED) ||
+          _dio1_triggered.exchange(false, std::memory_order_relaxed) ||
           digitalRead(_pins.pin_dio1) == HIGH)
       {
         const uint16_t irq = getIrqStatus();
@@ -452,7 +452,7 @@ namespace pixeler
       log_e("Не вдалося завершити передачу пакета E22-400M30S");
     }
 
-    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
+    _dio1_triggered.store(false, std::memory_order_relaxed);
 
     if (_configured_payload_len != LRE22M_MAX_PACK_LEN)
       applyPacketParams(LRE22M_MAX_PACK_LEN);
@@ -487,7 +487,7 @@ namespace pixeler
   bool LRE22M::capturePacket()
   {
     if (_pins.pin_dio1 >= 0 &&
-        !__atomic_exchange_n(&_dio1_triggered, false, __ATOMIC_RELAXED) &&
+        !_dio1_triggered.exchange(false, std::memory_order_relaxed) &&
         digitalRead(_pins.pin_dio1) == LOW)
       return false;
 
@@ -561,7 +561,7 @@ namespace pixeler
 
     _io_ok = true;
     clearIrqStatus(IRQ_ALL);
-    __atomic_store_n(&_dio1_triggered, false, __ATOMIC_RELAXED);
+    _dio1_triggered.store(false, std::memory_order_relaxed);
     if (_rx_ready)
       enterRx();
     _rx_ready = false;

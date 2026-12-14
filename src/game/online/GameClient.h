@@ -1,6 +1,8 @@
 #pragma once
 #include <AsyncUDP.h>
 
+#include <atomic>
+
 #include "UdpPacket.h"
 #include "defines.h"
 
@@ -289,12 +291,12 @@ namespace pixeler
     int16_t _last_packet_id{-1};
     bool _defer_ack{false};
 
-    Status _status{STATUS_DISCONNECTED};
+    std::atomic<Status> _status{STATUS_DISCONNECTED};
     uint8_t _active_handlers{0};
     uint8_t _changing_handlers{0};
 
-    bool _is_freed{true};
-    bool _stop_requested{true};
+    std::atomic<bool> _is_freed{true};
+    std::atomic<bool> _stop_requested{true};
     bool _wifi_was_enabled{false};
   };
 }  // namespace pixeler

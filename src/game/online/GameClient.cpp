@@ -94,11 +94,11 @@ namespace pixeler
       return false;
     }
 
-    if (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
+    if (!_is_freed)
       finishDisconnect();
 
     xSemaphoreTake(_disconnect_mutex, portMAX_DELAY);
-    if (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
+    if (!_is_freed)
     {
       xSemaphoreGive(_disconnect_mutex);
       log_e("Клієнт ще не завершив відключення");
@@ -111,7 +111,7 @@ namespace pixeler
     _last_packet_id = -1;
 
     log_i("Приєднання до сервера...");
-    __atomic_store_n(&_status, STATUS_IDLE, __ATOMIC_RELEASE);
+    _status = STATUS_IDLE;
     portENTER_CRITICAL(&_activity_lock);
     _last_act_time = millis();
     portEXIT_CRITICAL(&_activity_lock);
@@ -131,9 +131,9 @@ namespace pixeler
       esp_restart();
     }
 
-    __atomic_store_n(&_is_freed, false, __ATOMIC_RELEASE);
+    _is_freed = false;
     portENTER_CRITICAL(&_lifecycle_lock);
-    __atomic_store_n(&_stop_requested, false, __ATOMIC_RELEASE);
+    _stop_requested = false;
     portEXIT_CRITICAL(&_lifecycle_lock);
 
     if (!_client.listen(GAME_CLIENT_PORT))
@@ -168,8 +168,8 @@ namespace pixeler
   void GameClient::requestStop()
   {
     portENTER_CRITICAL(&_lifecycle_lock);
-    __atomic_store_n(&_stop_requested, true, __ATOMIC_RELEASE);
-    __atomic_store_n(&_status, STATUS_DISCONNECTED, __ATOMIC_RELEASE);
+    _stop_requested = true;
+    _status = STATUS_DISCONNECTED;
     portEXIT_CRITICAL(&_lifecycle_lock);
   }
 
@@ -199,7 +199,7 @@ namespace pixeler
   void GameClient::finishDisconnect()
   {
     xSemaphoreTake(_disconnect_mutex, portMAX_DELAY);
-    if (__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
+    if (_is_freed)
     {
       xSemaphoreGive(_disconnect_mutex);
       return;
@@ -256,7 +256,7 @@ namespace pixeler
     _check_stopped = nullptr;
     vSemaphoreDelete(_packet_stopped);
     _packet_stopped = nullptr;
-    __atomic_store_n(&_is_freed, true, __ATOMIC_RELEASE);
+    _is_freed = true;
     xSemaphoreGive(_disconnect_mutex);
   }
   // ------------------------------------------------------------------------------------------------------------------------------
@@ -264,7 +264,7 @@ namespace pixeler
   void GameClient::send(const UdpPacket& packet)
   {
     xSemaphoreTake(_udp_mutex, portMAX_DELAY);
-    if (__atomic_load_n(&_stop_requested, __ATOMIC_ACQUIRE)) [[unlikely]]
+    if (_stop_requested) [[unlikely]]
     {
       xSemaphoreGive(_udp_mutex);
       log_e("Відсутнє з'єднання з сервером");
@@ -297,7 +297,7 @@ namespace pixeler
 
   GameClient::Status GameClient::getStatus() const
   {
-    return __atomic_load_n(&_status, __ATOMIC_ACQUIRE);
+    return _status;
   }
 
   void GameClient::deferPacket()
@@ -371,14 +371,14 @@ namespace pixeler
     UdpPacket* packet{nullptr};
     uint32_t processed_count{0};
 
-    while (!__atomic_load_n(&self->_stop_requested, __ATOMIC_ACQUIRE))
+    while (!self->_stop_requested)
     {
       if (xQueueReceive(self->_packet_queue, &packet, portMAX_DELAY) == pdPASS)
       {
         if (!packet)
           break;
 
-        if (__atomic_load_n(&self->_stop_requested, __ATOMIC_ACQUIRE))
+        if (self->_stop_requested)
         {
           delete packet;
           break;
@@ -400,7 +400,7 @@ namespace pixeler
   {
     GameClient& self = *static_cast<GameClient*>(arg);
     portENTER_CRITICAL(&self._lifecycle_lock);
-    if (__atomic_load_n(&self._stop_requested, __ATOMIC_ACQUIRE))
+    if (self._stop_requested)
     {
       portEXIT_CRITICAL(&self._lifecycle_lock);
       return;
@@ -441,12 +441,12 @@ namespace pixeler
     if (subtype == UdpPacket::SUBTYPE_HANDSHAKE)
     {
       portENTER_CRITICAL(&_lifecycle_lock);
-      if (__atomic_load_n(&_stop_requested, __ATOMIC_ACQUIRE))
+      if (_stop_requested)
       {
         portEXIT_CRITICAL(&_lifecycle_lock);
         return;
       }
-      __atomic_store_n(&_status, STATUS_IDLE, __ATOMIC_RELEASE);
+      _status = STATUS_IDLE;
       portEXIT_CRITICAL(&_lifecycle_lock);
       sendLogin();
       log_i("Сервер гри розпізнано");
@@ -456,12 +456,12 @@ namespace pixeler
     if (subtype == UdpPacket::SUBTYPE_ACCESS_GRANTED)
     {
       portENTER_CRITICAL(&_lifecycle_lock);
-      if (__atomic_load_n(&_stop_requested, __ATOMIC_ACQUIRE))
+      if (_stop_requested)
       {
         portEXIT_CRITICAL(&_lifecycle_lock);
         return;
       }
-      __atomic_store_n(&_status, STATUS_CONNECTED, __ATOMIC_RELEASE);
+      _status = STATUS_CONNECTED;
       portEXIT_CRITICAL(&_lifecycle_lock);
       invokeConnectHandler();
       log_i("Приєднано до сервера");
@@ -545,10 +545,10 @@ namespace pixeler
   {
     GameClient* self = static_cast<GameClient*>(arg);
 
-    while (!__atomic_load_n(&self->_stop_requested, __ATOMIC_ACQUIRE))
+    while (!self->_stop_requested)
     {
       self->handleCheckConnect();
-      if (__atomic_load_n(&self->_stop_requested, __ATOMIC_ACQUIRE))
+      if (self->_stop_requested)
         break;
 
       delay(2000);
@@ -564,7 +564,7 @@ namespace pixeler
       : client{client}, mask{mask}
   {
     portENTER_CRITICAL(&client._lifecycle_lock);
-    if (__atomic_load_n(&client._stop_requested, __ATOMIC_ACQUIRE) || (client._changing_handlers & mask))
+    if (client._stop_requested || (client._changing_handlers & mask))
       this->mask = 0;
     else
       client._active_handlers |= mask;
