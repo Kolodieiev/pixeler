@@ -136,7 +136,7 @@ namespace pixeler
     return true;
   }
 
-  void GameServer::stop()
+  void GameServer::ensureOutsideCallback()
   {
     TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
     bool in_callback = false;
@@ -151,21 +151,30 @@ namespace pixeler
     }
     portEXIT_CRITICAL(&_lifecycle_lock);
 
-    if (in_callback || current_task == _ping_task_handler || current_task == _packet_task_handler)
+    if (in_callback)
     {
-      log_e("Не можна зупинити сервер із його задачі або UDP callback");
+      log_e("Не можна змінювати підписки або зупиняти сервер із його обробника");
       esp_restart();
-      return;
+    }
+  }
+
+  void GameServer::stop()
+  {
+    ensureOutsideCallback();
+    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
+    if (current_task == _ping_task_handler || current_task == _packet_task_handler)
+    {
+      log_e("Не можна зупинити сервер із його задачі");
+      esp_restart();
     }
 
-    if (__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
-      return;
-
     portENTER_CRITICAL(&_lifecycle_lock);
+    const bool was_freed = __atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE);
     __atomic_store_n(&_is_freed, true, __ATOMIC_RELEASE);
     portEXIT_CRITICAL(&_lifecycle_lock);
 
-    _server.onPacket([](AsyncUDPPacket& packet) {});
+    if (!was_freed)
+      _server.onPacket([](AsyncUDPPacket& packet) {});
 
     while (true)
     {
@@ -174,8 +183,18 @@ namespace pixeler
       portEXIT_CRITICAL(&_lifecycle_lock);
       if (callbacks_finished)
         break;
+
       delay(1);
     }
+
+    _accept_handler = nullptr;
+    _disconnect_handler = nullptr;
+    _data_handler = nullptr;
+    _accept_arg = nullptr;
+    _disconnect_arg = nullptr;
+    _data_arg = nullptr;
+    if (was_freed)
+      return;
 
     if (_ping_task_handler)
     {
@@ -231,17 +250,26 @@ namespace pixeler
 
   void GameServer::open()
   {
+    if (!_sessions_mutex)
+      return;
+
+    MutexGuard sess_lock(_sessions_mutex);
     _is_open = true;
     log_i("Сервер відкрито");
   }
 
   void GameServer::close()
   {
-    if (!_is_open)
+    if (!_sessions_mutex)
       return;
 
     MutexGuard sess_lock(_sessions_mutex);
+    if (_is_open)
+      closeUnsafe();
+  }
 
+  void GameServer::closeUnsafe()
+  {
     _is_open = false;
     _is_busy = false;
 
@@ -264,19 +292,31 @@ namespace pixeler
 
   void GameServer::toggle()
   {
+    if (!_sessions_mutex)
+      return;
+
+    MutexGuard sess_lock(_sessions_mutex);
     if (_is_open)
-      close();
+      closeUnsafe();
     else
-      open();
+      _is_open = true;
   }
 
   bool GameServer::isOpen() const
   {
+    if (!_sessions_mutex)
+      return false;
+
+    MutexGuard sess_lock(_sessions_mutex);
     return _is_open;
   }
 
   bool GameServer::isFull() const
   {
+    if (!_sessions_mutex)
+      return false;
+
+    MutexGuard sess_lock(_sessions_mutex);
     return _accepted_sessions_num >= _max_clients;
   }
 
@@ -329,6 +369,7 @@ namespace pixeler
     _last_packet = std::move(packet);
     _last_packet.setID(++_last_packet_id);
     _resend_counter = 0;
+    _last_send_ms = millis();
 
     _ack_tracker.resetAllAcks();
 
@@ -376,6 +417,7 @@ namespace pixeler
     _last_packet = std::move(packet);
     _last_packet.setID(++_last_packet_id);
     _resend_counter = 0;
+    _last_send_ms = millis();
 
     _ack_tracker.resetAck(remote_ip);
 
@@ -398,6 +440,7 @@ namespace pixeler
     _last_packet = std::move(packet);
     _last_packet.setID(++_last_packet_id);
     _resend_counter = 0;
+    _last_send_ms = millis();
 
     _ack_tracker.resetAck(session.getIP());
 
@@ -415,15 +458,14 @@ namespace pixeler
     {
       MutexGuard sess_lock(_sessions_mutex);
 
-      clients = _ack_tracker.getUnackedClients();
-      if (clients.empty())
-      {
-        _resend_counter = 0;
+      const uint32_t now = millis();
+      if (_ack_tracker.isAllAcked() || now - _last_send_ms < ACK_RETRY_INTERVAL)
         return;
-      }
 
+      clients = _ack_tracker.getUnackedClients();
       if (_resend_counter < MAX_RESEND_COUNT)
       {
+        _last_send_ms = now;
         ++_resend_counter;
 
         MutexGuard udp_lock(_udp_mutex);
@@ -646,13 +688,6 @@ namespace pixeler
   {
     if (packet.getSubtype() != UdpPacket::SUBTYPE_HANDSHAKE)
       return;
-
-    if (!_is_open || _accepted_sessions_num >= _max_clients)
-    {
-      sendBusy(packet);
-      log_i("Підключення відхилено через заповнений/закритий сервер");
-      return;
-    }
 
     UdpPacket resp_packet;
     resp_packet.setType(UdpPacket::TYPE_CONNECT);
@@ -911,29 +946,42 @@ namespace pixeler
     vTaskDelete(nullptr);
   }
 
+  GameServer::CallbackContext::CallbackContext(GameServer& server, const void* handler)
+      : server{server}, handler{handler}, task{xTaskGetCurrentTaskHandle()}
+  {
+    portENTER_CRITICAL(&server._lifecycle_lock);
+    if (__atomic_load_n(&server._is_freed, __ATOMIC_ACQUIRE) || (handler && handler == server._changing_handler))
+    {
+      task = nullptr;
+    }
+    else
+    {
+      next = server._callbacks;
+      server._callbacks = this;
+    }
+    portEXIT_CRITICAL(&server._lifecycle_lock);
+  }
+
+  GameServer::CallbackContext::~CallbackContext()
+  {
+    if (!task)
+      return;
+
+    portENTER_CRITICAL(&server._lifecycle_lock);
+    CallbackContext** current = &server._callbacks;
+    while (*current != this)
+      current = &(*current)->next;
+
+    *current = next;
+    portEXIT_CRITICAL(&server._lifecycle_lock);
+  }
+
   void GameServer::onPacket(void* arg, AsyncUDPPacket& packet)
   {
     GameServer& self = *static_cast<GameServer*>(arg);
-    CallbackContext context{xTaskGetCurrentTaskHandle(), nullptr};
-
-    portENTER_CRITICAL(&self._lifecycle_lock);
-    if (__atomic_load_n(&self._is_freed, __ATOMIC_ACQUIRE))
-    {
-      portEXIT_CRITICAL(&self._lifecycle_lock);
-      return;
-    }
-    context.next = self._callbacks;
-    self._callbacks = &context;
-    portEXIT_CRITICAL(&self._lifecycle_lock);
-
-    self.handleIncomingPacket(packet);
-
-    portENTER_CRITICAL(&self._lifecycle_lock);
-    CallbackContext** current = &self._callbacks;
-    while (*current != &context)
-      current = &(*current)->next;
-    *current = context.next;
-    portEXIT_CRITICAL(&self._lifecycle_lock);
+    CallbackContext context(self, nullptr);
+    if (context.task)
+      self.handleIncomingPacket(packet);
   }
 
   void GameServer::handleIncomingPacket(AsyncUDPPacket& packet)
@@ -1084,12 +1132,12 @@ namespace pixeler
 
   void GameServer::invokeAcceptHandler(const IPAddress& remote_ip, uint16_t port, const String& client_name)
   {
-    if (!_accept_handler)
+    CallbackContext context(*this, &_accept_handler);
+    if (!context.task || !_accept_handler)
     {
       log_e("Не додано обробник підключення клієнтів");
       sendNameRespMsg(remote_ip, port, client_name, false);
       removeSession(remote_ip);
-      _is_busy = false;
       return;
     }
 
@@ -1098,7 +1146,8 @@ namespace pixeler
 
   void GameServer::invokeDisconnectHandler(const IPAddress& remote_ip)
   {
-    if (!_disconnect_handler)
+    CallbackContext context(*this, &_disconnect_handler);
+    if (!context.task || !_disconnect_handler)
     {
       log_e("Не встановлено обробник відключення клієнтів");
       return;
@@ -1109,7 +1158,8 @@ namespace pixeler
 
   void GameServer::invokeDataHandler(const ClientSession& session, const UdpPacket& packet)
   {
-    if (!_data_handler) [[unlikely]]
+    CallbackContext context(*this, &_data_handler);
+    if (!context.task || !_data_handler) [[unlikely]]
     {
       log_e("Не встановлено обробник клієнтських даних");
       return;
@@ -1148,22 +1198,71 @@ namespace pixeler
 
   // ------------------------------------------------------------------------------------------------------------------------------
 
+  template <typename Handler>
+  void GameServer::replaceHandler(Handler& slot, void*& slot_arg, Handler& handler, void* arg)
+  {
+    ensureOutsideCallback();
+    bool reserved = false;
+    while (true)
+    {
+      portENTER_CRITICAL(&_lifecycle_lock);
+      if (!_changing_handler)
+      {
+        _changing_handler = &slot;
+        reserved = true;
+      }
+
+      CallbackContext* active = _callbacks;
+      while (active && active->handler != &slot)
+        active = active->next;
+
+      const bool ready = reserved && !active;
+      portEXIT_CRITICAL(&_lifecycle_lock);
+      if (ready)
+        break;
+
+      delay(1);
+    }
+
+    slot.swap(handler);
+    slot_arg = slot ? arg : nullptr;
+
+    portENTER_CRITICAL(&_lifecycle_lock);
+    _changing_handler = nullptr;
+    portEXIT_CRITICAL(&_lifecycle_lock);
+  }
+
   void GameServer::onAccept(AcceptHandler handler, void* arg)
   {
-    _accept_handler = handler;
-    _accept_arg = arg;
+    replaceHandler(_accept_handler, _accept_arg, handler, arg);
   }
 
   void GameServer::onDisconnect(DisconnectHandler handler, void* arg)
   {
-    _disconnect_handler = handler;
-    _disconnect_arg = arg;
+    replaceHandler(_disconnect_handler, _disconnect_arg, handler, arg);
   }
 
   void GameServer::onGameData(DataHandler handler, void* arg)
   {
-    _data_handler = handler;
-    _data_arg = arg;
+    replaceHandler(_data_handler, _data_arg, handler, arg);
+  }
+
+  std::vector<String> GameServer::getClientNames() const
+  {
+    std::vector<String> names;
+    if (!_sessions_mutex)
+      return names;
+
+    MutexGuard sess_lock(_sessions_mutex);
+    names.reserve(_accepted_sessions_num);
+    for (const auto& entry : _sessions)
+    {
+      const ClientSession& session = entry.second;
+      if (!session._is_removed && session.isAccepted() && session.isConnected())
+        names.push_back(session.getName());
+    }
+
+    return names;
   }
 
   const std::unordered_map<uint32_t, ClientSession>* GameServer::getClients() const

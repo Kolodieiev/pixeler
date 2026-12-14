@@ -2,6 +2,7 @@
 #include <AsyncUDP.h>
 
 #include <unordered_map>
+#include <vector>
 
 #include "AckTracker.h"
 #include "ClientSession.h"
@@ -50,7 +51,10 @@ namespace pixeler
     bool begin(const String& game_ID, const String& server_name, const String& pwd, uint8_t max_clients = 1, bool is_local = true, uint8_t wifi_chan = 6);
 
     /**
-     * @brief Скидає всі обробники подій, зупиняє сервер, звільняє ресурси та вимикає WiFi модуль.
+     * @brief Зупиняє сервер, чекає завершення обробників і скидає всі підписки.
+     * Скидає підписки навіть до begin(). Перед повторним запуском встановіть їх заново.
+     * Зупиняйте сервер із задачі власника, коли інші зовнішні задачі вже не викликають
+     * його методи. Виклик stop() або знищення сервера з його обробника перезапускає пристрій.
      *
      */
     void stop();
@@ -167,6 +171,7 @@ namespace pixeler
 
     /**
      * @brief Повторно надсилає останній пакет клієнтам, які не надіслали ACK-пакет.
+     * Можна викликати щокадру: повтори обмежено інтервалом у 50 мс.
      * Видаляє всіх клієнтів, які не надіслали ACK, за відповідну кількість запитів.
      * Якщо клієнт був підтверджений, після його видалення буде викликано onDisconnect.
      *
@@ -182,33 +187,55 @@ namespace pixeler
     bool isAllAcked() const;
 
     /**
-     * @brief Встановлює обробник, який буде викликано коли з'явиться новий запит на авторизацію клієнта.
+     * @brief Встановлює обробник запиту на авторизацію. Без обробника сервер відхиляє запит.
      *
-     * @param handler Обробник, що буде викликано у разі настання події
-     * @param arg Аргумент, який буде передано обробнику
+     * Правила для onAccept(), onDisconnect() та onGameData():
+     * - Підписку можна встановити до begin(). Для відписки передайте (nullptr, nullptr).
+     * - Заміна або відписка чекає завершення всіх викликів попереднього обробника
+     *   цієї події. Під час заміни нові події цього типу обробляються як без підписки.
+     * - Перед знищенням отримувача скиньте всі його підписки. Відписка не скасовує
+     *   роботу, яку обробник сам передав в іншу чергу, наприклад через post().
+     * - Обробники можуть виконуватися паралельно або вкладено. Не чекайте в них
+     *   задачу, яка відписується. Зміна будь-якої підписки цього сервера або stop()
+     *   з його обробника призведе до перезапуску пристрою.
+     * - Посилання на дані події дійсні лише під час виклику. Для відкладеної
+     *   обробки скопіюйте потрібні дані.
+     *
+     * @param handler Обробник у задачі пакетів або nullptr для синхронної відписки.
+     * @param arg Аргумент обробника. Сервер не володіє об'єктом за цим вказівником.
      */
     void onAccept(AcceptHandler handler, void* arg);
 
     /**
-     * @brief Встановлює обробник, який буде викликано після втрати з'єднання
-     * з будь-яким із авторизованих клієнтів.
+     * @brief Встановлює обробник відключення авторизованого клієнта.
+     * Виконується в задачі, яка видалила сесію, зокрема всередині removeSession()
+     * або requestAcks(). Навіть post() може виконатися одразу в цій самій задачі.
+     * Перед знищенням отримувача відпишіться поза обробником. Правила див. onAccept().
      *
-     * @param handler Обробник, що буде викликано у разі настання події
-     * @param arg Аргумент, який буде передано обробнику
+     * @param handler Обробник або nullptr для синхронної відписки.
+     * @param arg Аргумент обробника без передачі права власності.
      */
     void onDisconnect(DisconnectHandler handler, void* arg);
 
     /**
-     * @brief Встановлює обробник, який буде викликано після отримання пакета ігрових даних
-     * від будь-якого із авторизованих клієнтів.
+     * @brief Встановлює обробник ігрових даних авторизованого клієнта.
+     * Не зберігайте посилання на сесію та пакет після повернення з обробника.
+     * Перед знищенням отримувача відпишіться поза обробником. Правила див. onAccept().
      *
-     * @param handler Обробник, що буде викликано у разі отримання ігрових даних
-     * @param arg Аргумент, який буде передано обробнику
+     * @param handler Обробник у задачі пакетів або nullptr для синхронної відписки.
+     * @param arg Аргумент обробника без передачі права власності.
      */
     void onGameData(DataHandler handler, void* arg);
 
     /**
-     * @brief Повертає вказівник на список клієнтів.
+     * @brief Копіює імена авторизованих клієнтів під м'ютексом сесій.
+     *
+     * @return Незалежний знімок імен активних клієнтів або порожній список до запуску сервера.
+     */
+    std::vector<String> getClientNames() const;
+
+    /**
+     * @brief Повертає вказівник на список клієнтів. Для побудови меню використовуйте getClientNames().
      * Під час взаємодії зі списком, асинхронність не забезпечується.
      *
      * @return const std::unordered_map<uint32_t, ClientSession>*
@@ -230,6 +257,9 @@ namespace pixeler
     String getName() const;
 
   protected:
+    /** @brief Закриває лобі й видаляє непідтверджені сесії під уже взятим м'ютексом сесій. */
+    void closeUnsafe();
+
     ClientSession* findSession(const IPAddress& remote_ip);
     ClientSession* findSession(const String& name);
 
@@ -275,9 +305,40 @@ namespace pixeler
   protected:
     struct CallbackContext
     {
+      /**
+       * @brief Реєструє виклик до виходу з області видимості. Якщо task == nullptr,
+       * сервер зупиняється або підписка змінюється і читати обробник не можна.
+       *
+       * @param[in,out] server Сервер, який відстежує виклик.
+       * @param handler Адреса поля обробника або nullptr для вхідного UDP-пакета.
+       */
+      CallbackContext(GameServer& server, const void* handler);
+
+      /** @brief Вилучає активний виклик зі списку сервера. */
+      ~CallbackContext();
+
+      CallbackContext(const CallbackContext&) = delete;
+      CallbackContext& operator=(const CallbackContext&) = delete;
+
+      GameServer& server;
+      const void* handler;
       TaskHandle_t task;
-      CallbackContext* next;
+      CallbackContext* next{nullptr};
     };
+
+    /** @brief Перезапускає пристрій, якщо задача збирається чекати завершення власного виклику. */
+    void ensureOutsideCallback();
+
+    /**
+     * @brief Закриває доступ до підписки, чекає її активні виклики та замінює пару обробник–аргумент.
+     *
+     * @param[in,out] slot Поле обробника, адреса якого визначає підписку.
+     * @param[out] slot_arg Поле аргументу підписки.
+     * @param[in,out] handler Новий обробник, який отримає попереднє значення після обміну.
+     * @param arg Аргумент нового обробника.
+     */
+    template <typename Handler>
+    void replaceHandler(Handler& slot, void*& slot_arg, Handler& handler, void* arg);
 
     AsyncUDP _server;
     UdpPacket _last_packet;
@@ -303,11 +364,13 @@ namespace pixeler
     QueueHandle_t _packet_queue{nullptr};
     portMUX_TYPE _lifecycle_lock = portMUX_INITIALIZER_UNLOCKED;
     CallbackContext* _callbacks{nullptr};
+    const void* _changing_handler{nullptr};
 
     void* _accept_arg{nullptr};
     void* _disconnect_arg{nullptr};
     void* _data_arg{nullptr};
 
+    uint32_t _last_send_ms{0};
     uint8_t _last_packet_id{0};
     uint8_t _resend_counter{0};
 

@@ -17,6 +17,12 @@ namespace pixeler
 #endif  // #ifndef GAME_CLIENT_PORT
 
   static constexpr uint32_t MAX_PING_TIME{4000U};
+  static constexpr uint8_t DATA_HANDLER{1U << 0};
+  static constexpr uint8_t START_HANDLER{1U << 1};
+  static constexpr uint8_t STOP_HANDLER{1U << 2};
+  static constexpr uint8_t CONNECT_HANDLER{1U << 3};
+  static constexpr uint8_t ERROR_HANDLER{1U << 4};
+  static constexpr uint8_t DISCONNECT_HANDLER{1U << 5};
 
   GameClient::GameClient()
   {
@@ -89,7 +95,7 @@ namespace pixeler
     }
 
     if (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
-      disconnect();
+      finishDisconnect();
 
     xSemaphoreTake(_disconnect_mutex, portMAX_DELAY);
     if (!__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
@@ -134,7 +140,7 @@ namespace pixeler
     {
       log_e("Не вдалося запустити UDP-клієнт");
       xSemaphoreGive(_disconnect_mutex);
-      disconnect();
+      finishDisconnect();
       return false;
     }
 
@@ -181,6 +187,17 @@ namespace pixeler
       return;
     }
 
+    finishDisconnect();
+    onGameData(nullptr, nullptr);
+    onGameStart(nullptr, nullptr);
+    onGameStop(nullptr, nullptr);
+    onConnect(nullptr, nullptr);
+    onError(nullptr, nullptr);
+    onDisconnect(nullptr, nullptr);
+  }
+
+  void GameClient::finishDisconnect()
+  {
     xSemaphoreTake(_disconnect_mutex, portMAX_DELAY);
     if (__atomic_load_n(&_is_freed, __ATOMIC_ACQUIRE))
     {
@@ -283,6 +300,12 @@ namespace pixeler
     return __atomic_load_n(&_status, __ATOMIC_ACQUIRE);
   }
 
+  void GameClient::deferPacket()
+  {
+    if (xTaskGetCurrentTaskHandle() == _packet_task_handler)
+      _defer_ack = true;
+  }
+
   // ------------------------------------------------------------------------------------------------------------------------------
 
   void GameClient::sendHandshake()
@@ -305,6 +328,13 @@ namespace pixeler
     _last_act_time = millis();
     portEXIT_CRITICAL(&_activity_lock);
 
+    if (packet.hasID() && _last_packet_id == packet.getID())
+    {
+      sendAck(packet.getID());
+      return;
+    }
+
+    _defer_ack = false;
     switch (packet.getType())
     {
       case UdpPacket::TYPE_GAME_DATA:
@@ -325,7 +355,13 @@ namespace pixeler
 #if CORE_DEBUG_LEVEL > 0
         packet.printToLog();
 #endif  // CORE_DEBUG_LEVEL > 0
-        break;
+        return;
+    }
+
+    if (packet.hasID() && !_defer_ack)
+    {
+      _last_packet_id = packet.getID();
+      sendAck(packet.getID());
     }
   }
 
@@ -389,28 +425,6 @@ namespace pixeler
     }
 
     UdpPacket* pack = new UdpPacket(packet);
-
-    if (pack->hasID())
-    {
-      uint8_t packet_id = pack->getID();
-
-      if (_last_packet_id == packet_id)
-      {
-        sendAck(packet_id);
-        delete pack;
-        return;
-      }
-
-      if (uxQueueSpacesAvailable(_packet_queue) == 0) [[unlikely]]
-      {
-        log_e("Черга packet_queue переповнена");
-        delete pack;
-        return;
-      }
-
-      _last_packet_id = packet_id;
-      sendAck(packet_id);
-    }
 
     if (xQueueSend(_packet_queue, &pack, 0) != pdPASS) [[unlikely]]
     {
@@ -546,11 +560,33 @@ namespace pixeler
 
   // ------------------------------------------------------------------------------------------------------------------------------
 
+  GameClient::HandlerGuard::HandlerGuard(GameClient& client, uint8_t mask)
+      : client{client}, mask{mask}
+  {
+    portENTER_CRITICAL(&client._lifecycle_lock);
+    if (__atomic_load_n(&client._stop_requested, __ATOMIC_ACQUIRE) || (client._changing_handlers & mask))
+      this->mask = 0;
+    else
+      client._active_handlers |= mask;
+    portEXIT_CRITICAL(&client._lifecycle_lock);
+  }
+
+  GameClient::HandlerGuard::~HandlerGuard()
+  {
+    if (!mask)
+      return;
+
+    portENTER_CRITICAL(&client._lifecycle_lock);
+    client._active_handlers &= ~mask;
+    portEXIT_CRITICAL(&client._lifecycle_lock);
+  }
+
   void GameClient::invokeDataHandler(const UdpPacket& packet)
   {
-    if (!_data_handler)
+    HandlerGuard guard(*this, DATA_HANDLER);
+    if (!guard.mask || !_data_handler)
     {
-      log_e("Не встановлено обробник ігрових даних");
+      _defer_ack = true;
       return;
     }
 
@@ -559,6 +595,10 @@ namespace pixeler
 
   void GameClient::invokeConnectHandler()
   {
+    HandlerGuard guard(*this, CONNECT_HANDLER);
+    if (!guard.mask)
+      return;
+
     if (!_connect_handler)
     {
       log_e("Не встановлено обробник підключення до сервера");
@@ -571,6 +611,10 @@ namespace pixeler
 
   void GameClient::invokeDisconnectHandler()
   {
+    HandlerGuard guard(*this, DISCONNECT_HANDLER);
+    if (!guard.mask)
+      return;
+
     if (!_disconnect_handler)
     {
       log_e("Не встановлено обробник відключення від сервера");
@@ -583,6 +627,10 @@ namespace pixeler
 
   void GameClient::invokeErrorHandler(Error error)
   {
+    HandlerGuard guard(*this, ERROR_HANDLER);
+    if (!guard.mask)
+      return;
+
     if (!_error_handler)
     {
       log_e("Не встановлено обробник помилок клієнта");
@@ -597,6 +645,10 @@ namespace pixeler
 
   void GameClient::handleGameStart(const UdpPacket& packet)
   {
+    HandlerGuard guard(*this, START_HANDLER);
+    if (!guard.mask)
+      return;
+
     if (!_start_handler)
     {
       log_e("Не встановлено обробник запуску гри");
@@ -609,6 +661,10 @@ namespace pixeler
 
   void GameClient::handleGameStop(const UdpPacket& packet)
   {
+    HandlerGuard guard(*this, STOP_HANDLER);
+    if (!guard.mask)
+      return;
+
     if (!_stop_handler)
     {
       log_e("Не встановлено обробник зупинки гри");
@@ -621,39 +677,68 @@ namespace pixeler
 
   // ------------------------------------------------------------------------------------------------------------------------------
 
+  template <typename Handler>
+  void GameClient::replaceHandler(uint8_t mask, Handler& slot, void*& slot_arg, Handler& handler, void* arg)
+  {
+    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
+    if (current_task == _check_task_handler || current_task == _packet_task_handler)
+    {
+      log_e("Не можна змінювати підписки із задачі клієнта");
+      esp_restart();
+    }
+
+    bool reserved = false;
+    while (true)
+    {
+      portENTER_CRITICAL(&_lifecycle_lock);
+      if (!(_changing_handlers & mask))
+      {
+        _changing_handlers |= mask;
+        reserved = true;
+      }
+      const bool ready = reserved && !(_active_handlers & mask);
+      portEXIT_CRITICAL(&_lifecycle_lock);
+      if (ready)
+        break;
+
+      delay(1);
+    }
+
+    slot.swap(handler);
+    slot_arg = slot ? arg : nullptr;
+
+    portENTER_CRITICAL(&_lifecycle_lock);
+    _changing_handlers &= ~mask;
+    portEXIT_CRITICAL(&_lifecycle_lock);
+  }
+
   void GameClient::onGameData(DataHandler handler, void* arg)
   {
-    _data_handler = handler;
-    _data_arg = arg;
+    replaceHandler(DATA_HANDLER, _data_handler, _data_arg, handler, arg);
   }
 
   void GameClient::onGameStart(GameStartHandler handler, void* arg)
   {
-    _start_handler = handler;
-    _start_arg = arg;
+    replaceHandler(START_HANDLER, _start_handler, _start_arg, handler, arg);
   }
 
   void GameClient::onGameStop(GameStopHandler handler, void* arg)
   {
-    _stop_handler = handler;
-    _stop_arg = arg;
+    replaceHandler(STOP_HANDLER, _stop_handler, _stop_arg, handler, arg);
   }
 
   void GameClient::onConnect(ConnectHandler handler, void* arg)
   {
-    _connect_handler = handler;
-    _connect_arg = arg;
+    replaceHandler(CONNECT_HANDLER, _connect_handler, _connect_arg, handler, arg);
   }
 
   void GameClient::onError(ErrorHandler handler, void* arg)
   {
-    _error_handler = handler;
-    _error_arg = arg;
+    replaceHandler(ERROR_HANDLER, _error_handler, _error_arg, handler, arg);
   }
 
   void GameClient::onDisconnect(DisconnectHandler handler, void* arg)
   {
-    _disconnect_handler = handler;
-    _disconnect_arg = arg;
+    replaceHandler(DISCONNECT_HANDLER, _disconnect_handler, _disconnect_arg, handler, arg);
   }
 }  // namespace pixeler
