@@ -252,8 +252,7 @@ void WiFiContext::ok()
     }
     else if (ctx_item_id == ID_ITEM_FORGET)
     {
-      String path_to_pwd = SettingsManager::getSettingsFilePath(_main_menu->getCurrItemText(), STR_WIFI_SUBDIR);
-      if (!_fs.rmFile(path_to_pwd.c_str()))
+      if (!_wifi.forgetSSID(_main_menu->getCurrItemText()))
         showToast(STR_FAIL);
       else
         showToast(STR_SUCCESS);
@@ -310,9 +309,7 @@ void WiFiContext::showContextMenuTmpl()
     disconn_item->setLabel(disconn_lbl);
   }
 
-  String wifi_pass = SettingsManager::get(_main_menu->getCurrItemText(), STR_WIFI_SUBDIR);
-
-  if (!wifi_pass.isEmpty())
+  if (_wifi.hasKnownSSID(_main_menu->getCurrItemText()))
   {
     MenuItem* forget_item = WidgetCreator::getMenuItem(ID_ITEM_FORGET);
     _context_menu->addItem(forget_item);
@@ -367,7 +364,7 @@ void WiFiContext::changeKbCaps()
 
 void WiFiContext::savePressed()
 {
-  if (SettingsManager::set(_sel_ssid, _pwd_txt->getText(), STR_WIFI_SUBDIR))
+  if (_wifi.saveSSID(_sel_ssid, _pwd_txt->getText()))
     connectToNet(_sel_ssid);
   else
     showToast(STR_FAIL, TOAST_LENGTH_LONG);
@@ -437,14 +434,14 @@ void WiFiContext::updateNetList(bool no_scan)
 void WiFiContext::scanCompleteHandler(void* arg)
 {
   WiFiContext* self = static_cast<WiFiContext*>(arg);
-  self->updateNetList();
+  if (!self->post([self]()
+                  { self->updateNetList(); }))
+    log_e("Не вдалося передати результати сканування в інтерфейс");
 }
 
 void WiFiContext::connectToNet(const String& ssid)
 {
-  String wifi_pass = SettingsManager::get(ssid, STR_WIFI_SUBDIR);
-
-  if (wifi_pass.isEmpty())
+  if (!_wifi.hasKnownSSID(ssid))
   {
     _sel_ssid = _main_menu->getCurrItemText();
     showEnterPwdTmpl();
@@ -457,7 +454,7 @@ void WiFiContext::connectToNet(const String& ssid)
     if (wifi_autoconn.equals("1"))
       SettingsManager::set(STR_PREF_WIFI_LAST_SSID, ssid, STR_WIFI_SUBDIR);
 
-    if (!_wifi.tryConnectTo(ssid, wifi_pass))
+    if (!_wifi.tryConnectToKnown(ssid))
       showToast(STR_FAIL, TOAST_LENGTH_SHORT);
     else
       showToast(STR_CONNECTING, TOAST_LENGTH_SHORT);
