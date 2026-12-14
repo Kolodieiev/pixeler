@@ -4,6 +4,7 @@
 
 #include <cstring>
 
+#include "../FileServerSettings.h"
 #include "../WidgetCreator.h"
 #include "./res/ico_audio.h"
 #include "./res/ico_img.h"
@@ -1109,10 +1110,10 @@ void FilesContext::fillFilesTmpl(uint16_t file_pos)
 
 void FilesContext::startFileServer(FileServer::ServerMode mode, bool in_back)
 {
-  const String ssid = SettingsManager::get(STR_PREF_FS_AP_SSID);
-  const String pwd = SettingsManager::get(STR_PREF_FS_AP_PWD);
-  _server.setSSID(ssid.isEmpty() ? STR_DEF_SSID : ssid.c_str());
-  _server.setPWD(pwd.isEmpty() ? STR_DEF_PWD : pwd.c_str());
+  FileServerSettings settings;
+  const bool loaded = settings.load();
+  _server.setSSID(loaded ? settings.ssid.c_str() : nullptr);
+  _server.setPWD(loaded ? settings.pwd.c_str() : nullptr);
 
   const String& directory = _explorer.getPath();
   const char* server_path = directory == STR_ROOT ? STR_EMPTY : directory.c_str();

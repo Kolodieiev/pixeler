@@ -266,6 +266,7 @@ namespace pixeler
     /**
      * @brief Створює або перезаписує бінарний файл, та записує до нього вказану кількість байтів із буфера.
      * Байти записуються блоками, якщо це можливо, для більш швидкого виконання операції.
+     * Якщо len == 0, не створює та не змінює файл.
      *
      * @param path Шлях до бінарного файлу, вказаний без точки монтування
      * @param buffer Буфер, з якого байти будуть записані до бінарного файлу
@@ -274,6 +275,17 @@ namespace pixeler
      * @return 0 - якщо операція завершилася невдачею
      */
     size_t writeFile(const char* path, const void* buffer, size_t len);
+
+    /**
+     * @brief Перезаписує файл непорожнім буфером і перевіряє повноту запису.
+     *
+     * @param path Шлях до файлу без точки монтування.
+     * @param buffer Буфер із даними.
+     * @param len Кількість байтів для запису.
+     * @return true, якщо записано всі байти й файл успішно синхронізовано та закрито.
+     * false для нульової довжини, неповного запису або помилки.
+     */
+    bool writeFileExact(const char* path, const void* buffer, size_t len);
 
     /**
      * @brief Записує вказану кількість байтів до відкритого бінарного файлу.
@@ -298,11 +310,12 @@ namespace pixeler
     FILE* openFile(const char* path, const char* mode);
 
     /**
-     * @brief Закриває відкритий бінарний файл.
+     * @brief Скидає буфер, синхронізує файл із носієм і закриває його навіть у разі помилки.
      *
-     * @param file Посилання на вказівник на відкритий бінарний файл
+     * @param[in,out] file Вказівник на відкритий файл. Після виклику дорівнює nullptr.
+     * @return true, якщо всі операції успішні, false для nullptr або за помилки будь-якої операції.
      */
-    void closeFile(FILE*& file);
+    bool closeFile(FILE*& file);
 
     /**
      * @brief Переміщує каретку у відкритому бінарному файлі.
@@ -441,7 +454,6 @@ namespace pixeler
     size_t getFileSizeUnlocked(const char* path);
     size_t availableUnlocked(FILE* file, size_t file_size);
     bool createFileCopy(const String& from, const String& to);
-    void closeFileUnlocked(FILE*& file);
     bool isMountedUnlocked() const;
 
     void enableSdPower();

@@ -332,12 +332,21 @@ namespace pixeler
       return 0;
     }
 
-    size_t written = writeOptimalUnlocked(fd, buffer, len);
-
-    fsync(fd);
-    close(fd);
+    const size_t written = writeOptimalUnlocked(fd, buffer, len);
+    const bool synced = fsync(fd) == 0;
+    const bool closed = close(fd) == 0;
+    if (!synced || !closed)
+    {
+      log_e("Помилка завершення запису файлу: %s", path);
+      return 0;
+    }
 
     return written;
+  }
+
+  bool FileManager::writeFileExact(const char* path, const void* buffer, size_t len)
+  {
+    return len != 0 && writeFile(path, buffer, len) == len;
   }
 
   size_t FileManager::writeToFile(FILE* file, const void* buffer, size_t len)
@@ -399,21 +408,17 @@ namespace pixeler
     return f;
   }
 
-  void FileManager::closeFile(FILE*& file)
+  bool FileManager::closeFile(FILE*& file)
   {
-    if (file)
-    {
-      MutexGuard lock(_sd_mutex);
-      closeFileUnlocked(file);
-    }
-  }
+    if (!file)
+      return false;
 
-  void FileManager::closeFileUnlocked(FILE*& file)
-  {
-    int fd = fileno(file);
-    fsync(fd);
-    fclose(file);
+    MutexGuard lock(_sd_mutex);
+    const bool flushed = fflush(file) == 0;
+    const bool synced = fsync(fileno(file)) == 0;
+    const bool closed = fclose(file) == 0;
     file = nullptr;
+    return flushed && synced && closed;
   }
 
   bool FileManager::seekPos(FILE* file, int32_t pos, uint8_t mode)

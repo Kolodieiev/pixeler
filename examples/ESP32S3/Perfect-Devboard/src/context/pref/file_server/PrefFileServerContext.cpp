@@ -2,7 +2,6 @@
 
 #include "../../WidgetCreator.h"
 #include "../PrefSelectContext.h"
-#include "manager/SettingsManager.h"
 
 static constexpr uint8_t PREF_SERVER_LEFT_PADDING{5};
 static constexpr uint8_t PREF_SERVER_TOP_PADDING{5};
@@ -13,18 +12,12 @@ bool PrefFileServerContext::loop()
   return true;
 }
 
-// cppcheck-suppress useInitializationList
 PrefFileServerContext::PrefFileServerContext()
 {
-  _ssid_str = SettingsManager::get(STR_PREF_FS_AP_SSID);
-  if (_ssid_str.isEmpty())
-    _ssid_str = STR_DEF_SSID;
-
-  _pwd_str = SettingsManager::get(STR_PREF_FS_AP_PWD);
-  if (_pwd_str.isEmpty())
-    _pwd_str = STR_DEF_PWD;
-
+  const bool loaded = _settings.load();
   showMainTmpl();
+  if (!loaded)
+    showToast(STR_FAIL);
 }
 
 void PrefFileServerContext::showMainTmpl()
@@ -46,7 +39,7 @@ void PrefFileServerContext::showMainTmpl()
   _ssid_txt->setBackColor(COLOR_MAIN_BACK);
   _ssid_txt->setTextColor(THEME_TEXT);
   layout->addWidget(_ssid_txt);
-  _ssid_txt->setText(_ssid_str);
+  _ssid_txt->setText(_settings.ssid);
   _ssid_txt->setHPadding(5);
   _ssid_txt->setFocusBorderColor(THEME_CONTEXT_BORDER);
   _ssid_txt->setChangingBorder(true);
@@ -66,7 +59,7 @@ void PrefFileServerContext::showMainTmpl()
   _pwd_txt = _ssid_txt->clone(ID_TXT_PWD);
   layout->addWidget(_pwd_txt);
   _pwd_txt->setType(TextBox::TYPE_PASSWORD);
-  _pwd_txt->setText(_pwd_str);
+  _pwd_txt->setText(_settings.pwd);
   _pwd_txt->setPos(PREF_SERVER_LEFT_PADDING, _pwd_lbl->getBottomYPos() + 1);
 
   if (_is_ssid_edit)
@@ -108,10 +101,7 @@ void PrefFileServerContext::showDialogTmpl()
   _dialog_txt->setPos(5, 5);
   _dialog_txt->setCornerRadius(3);
 
-  if (_is_ssid_edit)
-    _dialog_txt->setText(_ssid_str);
-  else
-    _dialog_txt->setText(_pwd_str);
+  _dialog_txt->setText(_is_ssid_edit ? _settings.ssid : _settings.pwd);
 
   _keyboard = _input_keyboard.createDialog(ID_KEYBOARD);
   layout->addWidget(_keyboard);
@@ -126,19 +116,11 @@ void PrefFileServerContext::hideDialog()
   const String dialog_res_str = _dialog_txt->getText();
 
   if (_is_ssid_edit)
-    _ssid_str = dialog_res_str.isEmpty() ? STR_DEF_SSID : dialog_res_str;
+    _settings.ssid = dialog_res_str.isEmpty() ? STR_DEF_SSID : dialog_res_str;
   else
-    _pwd_str = dialog_res_str.isEmpty() ? STR_DEF_PWD : dialog_res_str;
+    _settings.pwd = dialog_res_str.isEmpty() ? STR_DEF_PWD : dialog_res_str;
 
   showMainTmpl();
-}
-
-bool PrefFileServerContext::saveSettings()
-{
-  // TODO: Зберігати пару SSID і пароля атомарно, щоб часткова помилка не залишала змішані налаштування.
-  const bool ssid_saved = SettingsManager::set(STR_PREF_FS_AP_SSID, _ssid_str);
-  const bool pwd_saved = SettingsManager::set(STR_PREF_FS_AP_PWD, _pwd_str);
-  return ssid_saved && pwd_saved;
 }
 
 void PrefFileServerContext::up()
@@ -173,7 +155,7 @@ void PrefFileServerContext::okPressed()
 {
   if (_mode == MODE_MAIN)
   {
-    if (!saveSettings())
+    if (!_settings.save())
     {
       showToast(STR_FAIL);
       return;

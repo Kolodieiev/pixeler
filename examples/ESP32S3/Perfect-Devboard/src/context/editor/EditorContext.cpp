@@ -736,11 +736,8 @@ bool EditorContext::save()
   }
 
   const bool written = writeText(file);
-  // TODO: Якщо SD поверне помилку лише під час fsync або fclose, редактор може замінити
-  // оригінал неповним файлом. Потрібен результат обох операцій з FileManager::closeFile,
-  // який зараз повертає void; локально обійти його без порушення блокування SD не можна.
-  _fs.closeFile(file);
-  if (!written || !_fs.rename(_PATH.c_str(), backup_path.c_str()))
+  const bool closed = _fs.closeFile(file);
+  if (!written || !closed || !_fs.rename(_PATH.c_str(), backup_path.c_str()))
   {
     if (!_fs.rmFile(temp_path.c_str()))
       log_e("%s%s", TEMP_REMOVE_ERROR, temp_path.c_str());

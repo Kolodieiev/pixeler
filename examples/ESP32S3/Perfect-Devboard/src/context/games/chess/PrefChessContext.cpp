@@ -145,9 +145,6 @@ namespace chess
     }
     else if (_input.isPressed(BtnID::BTN_OK))
     {
-      // TODO: Для порожнього рядка FileManager::writeFile повертає 0 без очищення файлу,
-      // а SettingsManager::set повідомляє про успіх. Треба узгодити відхилення порожнього
-      // вводу або SettingsManager::remove: видалення поверне стандартний пароль сервера.
       const bool saved = SettingsManager::set(_setting_key, _field->getText(), STR_CHESS_GAME_DIR);
       showMainMenu();
       showToast(saved ? STR_SUCCESS : STR_FAIL);

@@ -26,7 +26,7 @@ namespace pixeler
     if (path.isEmpty())
       return false;
 
-    return _fs.writeFile(path.c_str(), value.c_str(), value.length()) == value.length();
+    return _fs.writeFileExact(path.c_str(), value.c_str(), value.length());
   }
 
   String SettingsManager::get(const String& pref_name, const String& subdir)
@@ -119,7 +119,7 @@ namespace pixeler
     if (sets_path.isEmpty())
       return false;
 
-    return _fs.writeFile(sets_path.c_str(), data_struct, data_struct_size) == data_struct_size;
+    return _fs.writeFileExact(sets_path.c_str(), data_struct, data_struct_size);
   }
 
   bool SettingsManager::remove(const String& pref_name, const String& subdir)

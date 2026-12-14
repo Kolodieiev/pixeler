@@ -67,7 +67,6 @@ void PrefWiFiPowerContext::update()
   {
     const uint16_t power = _menu->getCurrItemID() - 1;
 
-    //TODO: WiFiManager::savePower не повідомляє про помилку застосування потужності до увімкненого модуля.
     if (!_wifi.savePower(static_cast<WiFiManager::WiFiPowerLevel>(power)))
     {
       showToast(STR_FAIL);

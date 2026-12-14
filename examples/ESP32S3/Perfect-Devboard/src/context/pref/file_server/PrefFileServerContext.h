@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../FileServerSettings.h"
 #include "../../InputKeyboard.h"
 #include "context/IContext.h"
 #include "widget/text/TextBox.h"
@@ -34,8 +35,7 @@ private:
     MODE_DIALOG
   };
 
-  String _ssid_str;
-  String _pwd_str;
+  FileServerSettings _settings;
   Label* _ssid_lbl{nullptr};
   TextBox* _ssid_txt{nullptr};
   Label* _pwd_lbl{nullptr};
@@ -56,13 +56,6 @@ private:
 
   /** @brief Зберігає введене значення та повертає до полів. */
   void hideDialog();
-
-  /**
-   * @brief Зберігає назву й пароль точки доступу.
-   *
-   * @return true Якщо обидва значення збережено; false якщо хоча б один запис не вдався.
-   */
-  bool saveSettings();
 
   /** @brief Обробляє переміщення вгору. */
   void up();
