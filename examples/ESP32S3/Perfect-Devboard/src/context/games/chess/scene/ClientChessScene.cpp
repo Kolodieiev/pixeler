@@ -7,15 +7,11 @@ namespace chess
   static constexpr bool ROTATE_EACH_TURN{false};
   static constexpr bool WHITE_SIDE{false};
   static constexpr char UNKNOWN_PACKET[] = "Невідомий підтип пакета: ";
-  static constexpr char ACTION_LOST[] = "Не вдалося передати команду сервера шаховій сцені";
 
   ClientChessScene::ClientChessScene(DataStream& stored_objs, GameClient& client)
       : IChessScene(stored_objs, ROTATE_EACH_TURN, WHITE_SIDE),
         _client{client}
   {
-    // TODO: GameClient змінює обробник та аргумент окремо від виклику. При переході
-    // між лобі й партією задача може отримати чужий аргумент або знищену сцену.
-    // Синхронізувати заміну пари в GameClient і чекати завершення активних викликів.
     _client.onDisconnect(requestStop, this);
     _client.onGameData(onGameData, this);
     // Повторний старт уже активної партії не потребує дій: GameClient сам надсилає ACK.
@@ -30,14 +26,22 @@ namespace chess
 
   void ClientChessScene::update()
   {
-    if (__atomic_load_n(&_stop_requested, __ATOMIC_ACQUIRE))
+    if (_stop_requested)
     {
       stopGame();
       return;
     }
 
+    if (_input.isPressed(BtnID::BTN_BACK))
+    {
+      stopGame();
+      _client.disconnect();
+      return;
+    }
+
     IChessScene::update();
-    (this->*_state_handler)();
+    if (_is_player)
+      handlePlayerInput();
   }
 
   void ClientChessScene::onTriggered(uint16_t)
@@ -47,7 +51,7 @@ namespace chess
   void ClientChessScene::requestStop(void* arg)
   {
     ClientChessScene* self = static_cast<ClientChessScene*>(arg);
-    __atomic_store_n(&self->_stop_requested, true, __ATOMIC_RELEASE);
+    self->_stop_requested = true;
   }
 
   void ClientChessScene::stopGame()
@@ -72,13 +76,10 @@ namespace chess
     }
 
     ClientChessScene* self = static_cast<ClientChessScene*>(arg);
-    // TODO: GameClient підтверджує пакет до передачі в чергу сцени. Якщо черга
-    // переповнена, сервер не повторить хід і дошки розійдуться. Потрібне
-    // підтвердження після прийняття команди або повторна синхронізація дошки.
     const bool posted = self->post([self, subtype]()
                                    { self->applyServerAction(subtype); });
     if (!posted)
-      log_e("%s", ACTION_LOST);
+      self->_client.deferPacket();
   }
 
   void ClientChessScene::applyServerAction(uint8_t subtype)
@@ -104,29 +105,14 @@ namespace chess
         clearCurrSelect();
         break;
       case SUBTYPE_MAIN_CLIENT:
-        _state_handler = &ClientChessScene::handlePlayerInput;
+        _is_player = true;
         sendAction(SUBTYPE_MAIN_CLIENT);
         break;
     }
   }
 
-  void ClientChessScene::handleObserverInput()
-  {
-    if (_input.isPressed(BtnID::BTN_BACK))
-      stopGame();
-  }
-
   void ClientChessScene::handlePlayerInput()
   {
-    if (_input.isPressed(BtnID::BTN_BACK))
-    {
-      // TODO: Ручний вихід повертає клієнта в лобі без розриву з'єднання.
-      // Сервер продовжує чекати ходу чорних. Узгодити окрему команду виходу
-      // з партії або повне відключення клієнта з подальшим перепідключенням.
-      stopGame();
-      return;
-    }
-
     if (_board.isWhiteTurn())
       return;
 

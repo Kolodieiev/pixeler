@@ -26,6 +26,12 @@ namespace chess
   {
     IChessScene::update();
     _server.requestAcks();
+    if (_opponent_disconnected)
+    {
+      stopGame();
+      return;
+    }
+
     (this->*_state_handler)();
   }
 
@@ -75,13 +81,7 @@ namespace chess
     ServerChessScene* self = static_cast<ServerChessScene*>(arg);
 
     if (client_ip == self->MAIN_CLIENT_IP)
-    {
-      self->post(
-          [self]()
-          {
-            self->stopGame();
-          });
-    }
+      self->_opponent_disconnected = true;
   }
 
   void ServerChessScene::onDataHandler(const ClientSession& session, const UdpPacket& packet, void* arg)

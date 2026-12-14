@@ -1,8 +1,8 @@
 #pragma once
 
 #include "../obj/Board.h"
+#include "../ui/SceneUI.h"
 #include "game/2D/IGameScene2D.h"
-#include "widget/text/Label.h"
 
 namespace chess
 {
@@ -20,7 +20,7 @@ namespace chess
      */
     explicit IChessScene(DataStream& stored_objs, bool is_singleplayer, bool is_white);
 
-    /** @brief Звільняє підпис партії та камеру, якими не володіє базова сцена. */
+    /** @brief Звільняє камеру, якою не володіє базова сцена. */
     ~IChessScene() override;
 
     /** @brief Оновлює сцену й малює ходи, курсор та стан партії. */
@@ -62,6 +62,7 @@ namespace chess
     void clearCurrSelect();
 
     Board _board;
+    SceneUI _scene_ui;
 
   private:
     /**
@@ -74,8 +75,6 @@ namespace chess
     void addPieces(uint8_t count);
 
     std::vector<Position> _possible_moves;
-    Label* _message_label;
-    const char* _last_message{nullptr};
     uint16_t _cur_x{0};
     uint16_t _cur_y;
     uint16_t _selected_x{0};

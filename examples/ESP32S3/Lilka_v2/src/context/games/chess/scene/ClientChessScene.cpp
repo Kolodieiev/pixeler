@@ -18,6 +18,12 @@ namespace chess
 
   void ClientChessScene::update()
   {
+    if (_stop_requested)
+    {
+      stopGame();
+      return;
+    }
+
     IChessScene::update();
     (this->*_state_handler)();
   }
@@ -28,29 +34,16 @@ namespace chess
 
   //----------------------------------------------------------------------------------------------------------
 
-  void ClientChessScene::onDisconnectHandler(void* arg)
+  void ClientChessScene::requestStop(void* arg)
   {
     ClientChessScene* self = static_cast<ClientChessScene*>(arg);
-
-    self->post(
-        [self]()
-        {
-          self->stopGame();
-        });
+    self->_stop_requested = true;
   }
 
   void ClientChessScene::onGameStartHandler(void* arg)
   {
     // Якщо сервер не отримав пакет підтвердження, він повторно надішле команду запуску гри
     // Клієнт надішле ACK у відповідь повторно автоматично
-  }
-
-  void ClientChessScene::onGameStopHandler(void* arg)
-  {
-    // Відписуємось на місці від прослуховування,
-    // щоб сервер не міг викликати підписники в закритій сцені
-    ClientChessScene* self = static_cast<ClientChessScene*>(arg);
-    self->stopGame();
   }
 
   void ClientChessScene::onDataHandler(const UdpPacket& packet, void* arg)
@@ -129,10 +122,10 @@ namespace chess
 
   void ClientChessScene::subscribeClientHandlers()
   {
-    _client.onDisconnect(onDisconnectHandler, this);
+    _client.onDisconnect(requestStop, this);
     _client.onGameData(onDataHandler, this);
     _client.onGameStart(onGameStartHandler, this);
-    _client.onGameStop(onGameStopHandler, this);
+    _client.onGameStop(requestStop, this);
   }
 
   void ClientChessScene::unsubscribeClientHandlers()

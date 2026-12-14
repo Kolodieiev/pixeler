@@ -15,9 +15,7 @@ namespace chess
         _server{server},
         _MAIN_CLIENT_IP{main_client_ip}
   {
-    // TODO: GameServer змінює обробник та аргумент окремо від виклику. При переході
-    // між лобі й партією задача може отримати чужий аргумент або знищену сцену.
-    // Синхронізувати заміну пари в GameServer і чекати завершення активних викликів.
+    _scene_ui.setWaitingForOpponent(true);
     _server.onGameData(onGameData, this);
     _server.onDisconnect(onDisconnect, this);
     _server.broadcastStartGame();
@@ -31,8 +29,7 @@ namespace chess
   void ServerChessScene::update()
   {
     IChessScene::update();
-    _server.requestAcks();
-    if (__atomic_load_n(&_opponent_disconnected, __ATOMIC_ACQUIRE) || _input.isPressed(BtnID::BTN_BACK))
+    if (_opponent_disconnected || _input.isPressed(BtnID::BTN_BACK))
     {
       stopGame();
       return;
@@ -60,7 +57,7 @@ namespace chess
   {
     ServerChessScene* self = static_cast<ServerChessScene*>(arg);
     if (client_ip == self->_MAIN_CLIENT_IP)
-      __atomic_store_n(&self->_opponent_disconnected, true, __ATOMIC_RELEASE);
+      self->_opponent_disconnected = true;
   }
 
   void ServerChessScene::onGameData(const ClientSession& session, const UdpPacket& packet, void* arg)
@@ -80,7 +77,7 @@ namespace chess
     const uint8_t subtype = packet.getSubtype();
     if (subtype == SUBTYPE_MAIN_CLIENT)
     {
-      __atomic_store_n(&self->_opponent_ready, true, __ATOMIC_RELEASE);
+      self->_opponent_ready = true;
       return;
     }
 
@@ -102,21 +99,19 @@ namespace chess
 
   void ServerChessScene::waitForOpponent()
   {
-    // TODO: Поки клієнт завантажує сцену, дошка вже видима, але хід заблоковано.
-    // Узгодити показ індикатора очікування в SceneUI до переходу в handleGameInput.
     if (!_server.isAllAcked())
       return;
 
     // ACK підтверджує доставку пакета, але лише відповідь суперника означає готовність сцени.
-    if (!__atomic_load_n(&_opponent_ready, __ATOMIC_ACQUIRE))
+    if (_opponent_ready)
     {
-      if (!_server.send(_MAIN_CLIENT_IP, UdpPacket::TYPE_GAME_DATA, SUBTYPE_MAIN_CLIENT))
-        stopGame();
-
+      _scene_ui.setWaitingForOpponent(false);
+      _state_handler = &ServerChessScene::handleGameInput;
       return;
     }
 
-    _state_handler = &ServerChessScene::handleGameInput;
+    if (!_server.send(_MAIN_CLIENT_IP, UdpPacket::TYPE_GAME_DATA, SUBTYPE_MAIN_CLIENT))
+      stopGame();
   }
 
   void ServerChessScene::handleGameInput()

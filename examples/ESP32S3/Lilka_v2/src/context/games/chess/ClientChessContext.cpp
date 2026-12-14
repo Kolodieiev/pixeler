@@ -19,6 +19,7 @@ namespace chess
   ClientChessContext::~ClientChessContext()
   {
     _client.disconnect();
+    delete _scene;
 
     _wifi.onScanComplete(nullptr, nullptr);
     _wifi.onConnectComplete(nullptr, nullptr);
@@ -317,7 +318,6 @@ namespace chess
 
   void ClientChessContext::cancelClientConnect()
   {
-    unsubscribeClientHandlers();
     _client.disconnect();
     showAPScanTmpl();
   }
@@ -358,6 +358,7 @@ namespace chess
     else
     {
       delete _scene;
+      _scene = nullptr;
 
       if (_client.getStatus() == GameClient::STATUS_CONNECTED)
       {

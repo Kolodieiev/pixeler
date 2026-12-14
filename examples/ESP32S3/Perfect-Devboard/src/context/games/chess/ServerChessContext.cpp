@@ -48,14 +48,13 @@ namespace chess
       return;
     }
 
-    // TODO: GameServer::open змінює _is_open, поки задача обробки пакетів читає
-    // його в handleHandshake. Щоб уникнути гонки під час входу, синхронізувати
-    // всі читання й записи стану лобі в GameServer одним м'ютексом або атомарно.
     _server.open();
   }
 
   ServerChessContext::~ServerChessContext()
   {
+    _server.onGameData(nullptr, nullptr);
+    _server.onDisconnect(nullptr, nullptr);
     delete _scene;
     _server.stop();
   }
@@ -67,6 +66,10 @@ namespace chess
 
   void ServerChessContext::update()
   {
+    // Підтвердження завершення партії може надійти вже після повернення в лобі.
+    if (_state_handler != &ServerChessContext::handleServerError)
+      _server.requestAcks();
+
     (this->*_state_handler)();
   }
 
@@ -85,11 +88,7 @@ namespace chess
     _joining_player = nullptr;
     _state_handler = &ServerChessContext::handleLobbyInput;
 
-    // TODO: getClients повертає живий контейнер. Під час обходу задачі сервера
-    // можуть видалити сесію або змінити таблицю, зробивши ітератор недійсним.
-    // Додати в GameServer знімок імен прийнятих активних клієнтів під _sessions_mutex
-    // та будувати меню зі знімка після звільнення м'ютекса.
-    const auto& clients = *_server.getClients();
+    const auto clients = _server.getClientNames();
     if (clients.empty())
     {
       Label* message = WidgetCreator::getWindowHeader(ID_EMPTY_MESSAGE, STR_MISSING_CLIENTS);
@@ -109,11 +108,11 @@ namespace chess
     _clients_menu->setLooped(true);
 
     uint16_t id = 1;
-    for (const auto& client : clients)
+    for (const String& name : clients)
     {
       MenuItem* item = WidgetCreator::getMenuItem(id++);
       _clients_menu->addItem(item);
-      item->setLabel(WidgetCreator::getItemLabel(client.second.getName()));
+      item->setLabel(WidgetCreator::getItemLabel(name));
     }
   }
 
@@ -289,10 +288,6 @@ namespace chess
 
   void ServerChessContext::subscribeServerHandlers()
   {
-    // TODO: Під час переходу між сценою та лобі задачі GameServer можуть викликати
-    // обробник з аргументом іншої підписки або звернутися до вже видаленої сцени.
-    // Синхронізувати заміну пари в GameServer і дочекатися активних викликів
-    // перед знищенням отримувача без зупинки сервера.
     _server.onAccept(onJoinRequest, this);
     _server.onDisconnect(onDisconnect, this);
   }

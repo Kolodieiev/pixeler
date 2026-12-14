@@ -31,9 +31,6 @@ namespace chess
 
   ClientChessContext::~ClientChessContext()
   {
-    // TODO: WiFiManager копіює обробник і this під м'ютексом, але викликає їх після
-    // розблокування. Відписка не зупиняє вже скопійований виклик post на знищеному
-    // контексті. У WiFiManager потрібна відписка з очікуванням активних викликів.
     _wifi.onScanComplete(nullptr, nullptr);
     _wifi.onConnectComplete(nullptr, nullptr);
     _client.disconnect();
@@ -263,16 +260,11 @@ namespace chess
       return;
 
     _client.disconnect();
-    unsubscribeClientHandlers();
     startScan();
   }
 
   void ClientChessContext::subscribeClientHandlers()
   {
-    // TODO: Під час переходу між лобі та сценою задачі GameClient можуть прочитати
-    // обробник і аргумент з різних підписок або звернутися до вже видаленої сцени.
-    // У GameClient слід синхронізувати заміну пари й очікувати завершення активних
-    // викликів перед знищенням їхнього отримувача без розриву з'єднання.
     _client.onConnect(onClientConnect, this);
     _client.onDisconnect(onClientDisconnect, this);
     _client.onGameStart(onGameStart, this);
@@ -368,9 +360,12 @@ namespace chess
                                    {
       if (self->_state_handler == &ClientChessContext::handleServerInput &&
           self->_client.getStatus() == GameClient::STATUS_CONNECTED)
-        self->startGame(); });
+          self->startGame(); });
     if (!posted)
+    {
+      self->_client.deferPacket();
       log_e("%s", POST_ERROR);
+    }
   }
 
   void ClientChessContext::onScanComplete(void* arg)

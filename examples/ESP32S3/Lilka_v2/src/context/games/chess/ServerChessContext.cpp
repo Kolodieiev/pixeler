@@ -21,6 +21,11 @@ namespace chess
 
   ServerChessContext::~ServerChessContext()
   {
+    _server.onGameData(nullptr, nullptr);
+    _server.onDisconnect(nullptr, nullptr);
+    delete _scene;
+    _server.stop();
+
     if (!_wifi_was_enabled)
       _wifi.disable();
   }
@@ -61,9 +66,9 @@ namespace chess
     EmptyLayout* layout = WidgetCreator::getEmptyLayout();
     setLayout(layout);
 
-    const std::unordered_map<uint32_t, pixeler::ClientSession>* clients = _server.getClients();
+    const auto clients = _server.getClientNames();
 
-    if (clients->empty())
+    if (clients.empty())
     {
       Label* empty_lobby_msg = new Label(ID_EMPTY_MSG);
       empty_lobby_msg->setTextColor(THEME_TEXT);
@@ -91,12 +96,12 @@ namespace chess
 
     uint16_t item_id_counter = 1;
 
-    for (auto it_b = clients->begin(), it_e = clients->end(); it_b != it_e; ++it_b)
+    for (const String& name : clients)
     {
       MenuItem* item = WidgetCreator::getMenuItem(item_id_counter);
       clients_menu->addItem(item);
 
-      Label* item_lbl = WidgetCreator::getItemLabel(it_b->second.getName());
+      Label* item_lbl = WidgetCreator::getItemLabel(name);
       item->setLabel(item_lbl);
 
       ++item_id_counter;

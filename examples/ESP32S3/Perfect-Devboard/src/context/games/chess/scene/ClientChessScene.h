@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include "IChessScene.h"
 #include "game/online/GameClient.h"
 
@@ -19,7 +21,7 @@ namespace chess
     /** @brief Відписує сцену від подій клієнта. */
     ~ClientChessScene() override;
 
-    /** @brief Обробляє завершення партії, оновлює дошку та приймає ввід. */
+    /** @brief Оновлює дошку. Ручний вихід відключає клієнта, завершення сервером повертає в лобі. */
     void update() override;
 
   protected:
@@ -31,8 +33,6 @@ namespace chess
     void onTriggered(uint16_t id) override;
 
   private:
-    using StateHandler = void (ClientChessScene::*)();
-
     /** @brief Відписує клієнта від подій партії та завершує сцену. */
     void stopGame();
 
@@ -58,9 +58,6 @@ namespace chess
      */
     void applyServerAction(uint8_t subtype);
 
-    /** @brief Обробляє вихід спостерігача з партії. */
-    void handleObserverInput();
-
     /** @brief Передає команди гравця з урахуванням повороту дошки. */
     void handlePlayerInput();
 
@@ -72,7 +69,7 @@ namespace chess
     void sendAction(uint8_t subtype);
 
     GameClient& _client;
-    StateHandler _state_handler{&ClientChessScene::handleObserverInput};
-    bool _stop_requested{false};
+    bool _is_player{false};
+    std::atomic<bool> _stop_requested{false};
   };
 }  // namespace chess
