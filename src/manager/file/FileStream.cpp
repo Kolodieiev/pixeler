@@ -5,6 +5,8 @@
 namespace pixeler
 {
   static constexpr size_t MAX_CACHE_SIZE = 16 * 1024;
+  static constexpr unsigned long YIELD_INTERVAL_MS = 200;
+  static constexpr unsigned long YIELD_DELAY_MS = 1;
 
   FileStream::FileStream(FILE* file, const char* name, size_t size)
   {
@@ -32,12 +34,17 @@ namespace pixeler
     _file = file;
     _name = name ? name : emptyString;
     _size = size;
+    _last_yield_ms = millis();
 
     return true;
   }
 
   void FileStream::close()
   {
+    // TODO: FileServer може викликати close() з іншої задачі під час readBytes(). М'ютекс
+    // сервера не охоплює читання, тому FILE* може стати недійсним перед зверненням до карти.
+    // Передавати запит скасування задачі передачі й закривати файл у ній. Це потребує
+    // зміни протоколу зупинки FileServer, тому не змінюємо його в межах виправлення WDT.
     if (_file)
     {
       _fs.closeFile(_file);
@@ -69,13 +76,19 @@ namespace pixeler
 
   bool FileStream::fillCache()
   {
-    size_t remaining_in_file = _size - _consumed_total;
-    if (remaining_in_file == 0)
+    // NetworkClient::write(Stream&) може передати весь файл без блокування задачі.
+    if (millis() - _last_yield_ms > YIELD_INTERVAL_MS)
+    {
+      delay(YIELD_DELAY_MS);
+      _last_yield_ms = millis();
+    }
+
+    if (!_file || _consumed_total >= _size)
       return false;
 
-    size_t to_read = (remaining_in_file > MAX_CACHE_SIZE) ? MAX_CACHE_SIZE : remaining_in_file;
-
-    size_t actually_read = _fs.readFromFile(_file, _cache, to_read);
+    const size_t remaining_in_file = _size - _consumed_total;
+    const size_t to_read = (remaining_in_file > MAX_CACHE_SIZE) ? MAX_CACHE_SIZE : remaining_in_file;
+    const size_t actually_read = _fs.readFromFile(_file, _cache, to_read);
 
     if (actually_read > 0)
     {

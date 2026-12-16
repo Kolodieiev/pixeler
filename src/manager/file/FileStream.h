@@ -47,5 +47,6 @@ namespace pixeler
     size_t _cache_pos{0};
     size_t _cache_available{0};
     size_t _consumed_total{0};
+    unsigned long _last_yield_ms{0};
   };
 }  // namespace pixeler
