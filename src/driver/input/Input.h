@@ -189,23 +189,26 @@ namespace pixeler
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
     /**
      * @brief Встановлює обробник для події натискання клавіші на фізичній клавіатурі.
+     * Заміна або відписка чекає завершення обробника. Не змінюйте підписки
+     * з обробників клавіатури й не очікуйте в них задачу, що відписується.
      * Якщо в USB-host для клавіатури не матиме жодного підписника,
      * відбудеться автоматичне звільнення ресурсів, та деініціалізація USB-Host.
      *
      * @param handler Обробник події
      * @param arg Аргумент, який буде передано обробнику
      */
-    void onKeyPressed(const KeyPressedHandler handler, void* arg = nullptr);
+    void onKeyPressed(KeyPressedHandler handler, void* arg = nullptr);
 
     /**
      * @brief Встановлює обробник для події відтискання клавіші на фізичній клавіатурі.
+     * Заміна або відписка чекає завершення обробника. Діють правила onKeyPressed().
      * Якщо в USB-host для клавіатури не матиме жодного підписника,
      * відбудеться автоматичне звільнення ресурсів, та деініціалізація USB-Host.
      *
      * @param handler Обробник події
      * @param arg Аргумент, який буде передано обробнику
      */
-    void onKeyReleased(const KeyReleasedHandler handler, void* arg = nullptr);
+    void onKeyReleased(KeyReleasedHandler handler, void* arg = nullptr);
 
     /**
      * @brief Встановлює розкладку клавіатури.
@@ -219,6 +222,16 @@ namespace pixeler
     void reset();
 
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+    /**
+     * @brief Змінює підписку після завершення поточного виклику обробника.
+     *
+     * @param[in,out] slot Поточний обробник.
+     * @param[out] slot_arg Аргумент поточної підписки.
+     * @param[in,out] handler Новий обробник, який обмінюється місцями з поточним.
+     * @param arg Аргумент нового обробника.
+     */
+    void replaceKeyHandler(KeyPressedHandler& slot, void*& slot_arg, KeyPressedHandler& handler, void* arg);
+
     static void keyEventHandler(const EspUsbHostKeyboardEvent& event, void* arg);
 #endif  // #if defined(KEYBOARD_SUPPORT)
 

@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "../../util/MutexGuard.h"
 #include "soc/gpio_periph.h"
 #include "soc/gpio_sig_map.h"
 #include "soc/gpio_struct.h"
@@ -245,22 +246,29 @@ namespace pixeler
 
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
 
-  void Input::onKeyPressed(const KeyPressedHandler handler, void* arg)
+  void Input::onKeyPressed(KeyPressedHandler handler, void* arg)
   {
-    xSemaphoreTake(_key_handler_mtx, portMAX_DELAY);
-    _key_pressed_handler = handler;
-    _key_pressed_arg = handler ? arg : nullptr;
-    xSemaphoreGive(_key_handler_mtx);
-
-    updateUsbHostState();
+    replaceKeyHandler(_key_pressed_handler, _key_pressed_arg, handler, arg);
   }
 
-  void Input::onKeyReleased(const KeyReleasedHandler handler, void* arg)
+  void Input::onKeyReleased(KeyReleasedHandler handler, void* arg)
   {
-    xSemaphoreTake(_key_handler_mtx, portMAX_DELAY);
-    _key_released_handler = handler;
-    _key_released_arg = handler ? arg : nullptr;
-    xSemaphoreGive(_key_handler_mtx);
+    replaceKeyHandler(_key_released_handler, _key_released_arg, handler, arg);
+  }
+
+  void Input::replaceKeyHandler(KeyPressedHandler& slot, void*& slot_arg, KeyPressedHandler& handler, void* arg)
+  {
+    if (_key_handler_mtx && xSemaphoreGetMutexHolder(_key_handler_mtx) == xTaskGetCurrentTaskHandle())
+    {
+      log_e("Не можна змінювати підписки клавіатури з її обробника");
+      esp_restart();
+    }
+
+    {
+      MutexGuard lock(_key_handler_mtx);
+      slot.swap(handler);
+      slot_arg = slot ? arg : nullptr;
+    }
 
     updateUsbHostState();
   }
@@ -341,28 +349,22 @@ namespace pixeler
   void Input::keyEventHandler(const EspUsbHostKeyboardEvent& event, void* arg)
   {
     Input* self = static_cast<Input*>(arg);
-    KeyPressedHandler handler{nullptr};
-    void* handler_arg{nullptr};
 
-    xSemaphoreTake(self->_key_handler_mtx, portMAX_DELAY);
+    MutexGuard lock(self->_key_handler_mtx);
     if (event.pressed)
     {
-      handler = self->_key_pressed_handler;
-      handler_arg = self->_key_pressed_arg;
+      if (self->_key_pressed_handler)
+        self->_key_pressed_handler(event, self->_key_pressed_arg);
     }
     else if (event.released)
     {
-      handler = self->_key_released_handler;
-      handler_arg = self->_key_released_arg;
+      if (self->_key_released_handler)
+        self->_key_released_handler(event, self->_key_released_arg);
     }
     else
     {
       log_e("Unknown usb-event");
     }
-    xSemaphoreGive(self->_key_handler_mtx);
-
-    if (handler)
-      handler(event, handler_arg);
   }
 
   void Input::setKeyboardLayout(EspUsbHostKeyboardLayout layout)

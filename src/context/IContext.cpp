@@ -99,8 +99,6 @@ namespace pixeler
 
   IContext::~IContext()
   {
-    _is_alive = false;
-
     std::function<void()>* task = nullptr;
     while (xQueueReceive(_task_queue, &task, 0) == pdTRUE)
       delete task;
@@ -113,12 +111,6 @@ namespace pixeler
 
   bool IContext::post(std::function<void()> task, unsigned long timeout_ms)
   {
-    if (!_is_alive)
-    {
-      log_e("Спроба виконати post в мертвому контексті");
-      esp_restart();
-    }
-
     if (xTaskGetCurrentTaskHandle() == _owner_task_handle)
     {
       task();

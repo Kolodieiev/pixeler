@@ -1,4 +1,5 @@
 #include "IGameScene2D.h"
+
 #include <algorithm>
 
 namespace pixeler
@@ -21,8 +22,6 @@ namespace pixeler
 
   IGameScene2D::~IGameScene2D()
   {
-    _is_alive = false;
-
     for (auto const& obj : _game_objs)
       delete obj;
 
@@ -127,12 +126,6 @@ namespace pixeler
 
   bool IGameScene2D::post(std::function<void()> task, unsigned long timeout_ms)
   {
-    if (!_is_alive)
-    {
-      log_e("Спроба виконати post в мертвій сцені");
-      esp_restart();
-    }
-
     if (xTaskGetCurrentTaskHandle() == _owner_task_handle)
     {
       task();
