@@ -285,34 +285,20 @@ bool startCopyingFile(const char* from, const char* to);
 Повернення `true` з виклику `startCopyingFile()` означає лише успішний **запуск задачі копіювання**, а не її завершення. Одночасно може працювати лише одна фонова задача файлового менеджера.
 :::
 
-Приклад копіювання файлу з неблокуючим оновленням смуги прогресу (`ProgressBar`) через механізм `post()`:
+Для оновлення смуги прогресу достатньо читати стан операції в задачі UI. Так фонова задача не зберігає вказівник на контекст.
 
 ```cpp
-// Обробник зворотного виклику прогресу копіювання (0..100%)
-void FilesContext::copyProgressHandler(uint8_t progress, void* arg)
-{
-  FilesContext* self = static_cast<FilesContext*>(arg);
-  self->post([self, progress]()
-             { self->updCopyProgress(progress); }, 0);
-}
-
-// Обробник зворотного виклику завершення фонової задачі
-void FilesContext::taskDoneHandler(bool result, void* arg)
-{
-  FilesContext* self = static_cast<FilesContext*>(arg);
-  self->post([self, result]()
-             { self->handleTaskDone(result); }, 500);
-}
-
-// Підписуємося на події прогресу та завершення
-_fs.onCopyProgress(copyProgressHandler, this);
-_fs.onTaskDone(taskDoneHandler, this);
-
 // Запускаємо фонове копіювання
 if (!_fs.startCopyingFile(old_file_path.c_str(), new_file_path.c_str()))
   showToast(STR_FAIL, TOAST_LENGTH_SHORT); // Повідомлення у разі помилки старту
 else
   showCopyingTmpl(); // Відображаємо вікно з прогрес-баром
+
+// У кожному update(), поки відкрите вікно копіювання
+if (!_fs.isWorking())
+  finishTaskState(_fs.lastTaskResult());
+else if (_task_progress_bar)
+  _task_progress_bar->setProgress(_fs.getCopyProgress());
 ```
 
 У цьому прикладі смуга прогресу плавно оновлюється під час копіювання, кнопки пристрою залишаються чутливими, а користувач може в будь-який момент скасувати копіювання (при скасуванні неповну копію файлу буде автоматично видалено).
