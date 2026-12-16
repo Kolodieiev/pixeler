@@ -5,7 +5,7 @@
 #include <memory>
 
 #include "ImageFile.h"
-#include "lib/jpeg/JPEGDEC/JPEGDEC.h"
+#include "jpeg/JPEGDEC/JPEGDEC.h"
 
 namespace pixeler
 {

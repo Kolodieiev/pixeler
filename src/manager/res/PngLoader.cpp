@@ -3,8 +3,8 @@
 #include <memory>
 
 #include "ImageFile.h"
+#include "PNGdec/PNGdec.h"
 #include "driver/graphics/Arduino_GFX/Arduino_GFX.h"
-#include "lib/PNGdec/PNGdec.h"
 
 namespace pixeler
 {
@@ -113,8 +113,7 @@ namespace pixeler
 
     ImageFile source{file, static_cast<int32_t>(offset)};
     const std::unique_ptr<PNG> decoder(new (std::nothrow) PNG);
-    if (!decoder || decoder->open(&source, static_cast<int32_t>(length), ImageFile::read<PNGFILE>,
-                                  ImageFile::seek<PNGFILE>, drawRow) != PNG_SUCCESS || source.failed)
+    if (!decoder || decoder->open(&source, static_cast<int32_t>(length), ImageFile::read<PNGFILE>, ImageFile::seek<PNGFILE>, drawRow) != PNG_SUCCESS || source.failed)
       return nullptr;
 
     const uint32_t w = decoder->getWidth();
