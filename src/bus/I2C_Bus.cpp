@@ -342,39 +342,67 @@ namespace pixeler
     return true;
   }
 
-  void I2C_Bus::scanBus() const
+  /**
+   * @brief Опитує адреси на вже захопленій шині.
+   *
+   * @param[out] addresses Адреси пристроїв, що відповіли.
+   * @return true Якщо опитування завершено, false у разі помилки шини.
+   */
+  static bool scanWire(std::vector<uint8_t>& addresses)
   {
-    RecursiveMutexGuard lock(_mutex);
-    if (!lock)
-      return;
-
-    if (!isInited())
-      return;
-
-    log_i("Розпочато сканування шини I2C");
-
-    int devices_num{0};
-
     for (uint8_t address{1u}; address < 127u; ++address)
     {
       Wire.beginTransmission(address);
       const uint8_t error = Wire.endTransmission();
-
       if (error == 0u)
-      {
-        log_i("Виявлено пристрій за адресою: 0x%02X", address);
-        ++devices_num;
-      }
-      else if (error == 4u)
-      {
-        log_i("Невідома помилка за адресою: 0x%02X", address);
-      }
+        addresses.push_back(address);
+      else if (error != 2u)
+        return false;
+    }
+    return true;
+  }
+
+  std::vector<uint8_t> I2C_Bus::scanBus() const
+  {
+    RecursiveMutexGuard lock(_mutex);
+    if (!lock || !_is_inited || _mode != I2C_MODE_MASTER || _transaction_owner)
+      return {};
+
+    std::vector<uint8_t> addresses;
+    if (!scanWire(addresses))
+      return {};
+
+    return addresses;
+  }
+
+  bool I2C_Bus::scanBus(int sda, int scl, uint32_t frequency, std::vector<uint8_t>& addresses)
+  {
+    addresses.clear();
+    RecursiveMutexGuard lock(_mutex);
+    if (!lock || _transaction_owner || (_is_inited && _mode != I2C_MODE_MASTER) ||
+        sda < 0 || scl < 0 || sda == scl || !frequency)
+      return false;
+
+    const bool restore = _is_inited;
+    if (restore || _needs_cleanup)
+    {
+      if (!Wire.end())
+        return false;
+
+      _is_inited = false;
+      _needs_cleanup = false;
     }
 
-    if (devices_num == 0)
-      log_i("I2C-пристроїв не виявлено");
-    else
-      log_i("Сканування завершено");
+    const bool started = Wire.begin(sda, scl, frequency);
+    const bool scanned = started && scanWire(addresses);
+    if (!Wire.end())
+      _needs_cleanup = true;
+
+    const bool restored = restore ? begin() : !_needs_cleanup;
+    if (!scanned || !restored)
+      addresses.clear();
+
+    return scanned && restored;
   }
 
   void I2C_Bus::setBufferSize(size_t buffer_size)

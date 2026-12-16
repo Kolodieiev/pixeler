@@ -23,8 +23,15 @@ int lua_i2c_has_connect(lua_State* L)
 
 int lua_i2c_scan_bus(lua_State* L)
 {
-  pixeler::_i2c.scanBus();
-  return 0;
+  const auto addresses = pixeler::_i2c.scanBus();
+  lua_createtable(L, addresses.size(), 0);
+  int index = 1;
+  for (const uint8_t address : addresses)
+  {
+    lua_pushinteger(L, address);
+    lua_rawseti(L, -2, index++);
+  }
+  return 1;
 }
 
 int lua_i2c_write(lua_State* L)

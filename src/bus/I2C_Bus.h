@@ -10,6 +10,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <vector>
 
 namespace pixeler
 {
@@ -175,11 +176,22 @@ namespace pixeler
     bool isInited() const;
 
     /**
-     * @brief Запускає сканування пристроїв на шині I2C.
-     * Адреси виявлених пристроїв буде виведено до терміналу.
+     * @brief Сканує активну шину I2C у режимі master.
      *
+     * @return Адреси пристроїв, що відповіли, або порожній список, якщо шина недоступна.
      */
-    void scanBus() const;
+    std::vector<uint8_t> scanBus() const;
+
+    /**
+     * @brief Сканує шину з тимчасовими параметрами та відновлює її попередній стан.
+     *
+     * @param sda Пін даних.
+     * @param scl Пін тактування.
+     * @param frequency Частота в герцах.
+     * @param[out] addresses Адреси пристроїв, що відповіли.
+     * @return true Якщо сканування та відновлення успішні, false у разі помилки.
+     */
+    bool scanBus(int sda, int scl, uint32_t frequency, std::vector<uint8_t>& addresses);
 
     /**
      * @brief Збільшує буфери до вказаного мінімального розміру.
