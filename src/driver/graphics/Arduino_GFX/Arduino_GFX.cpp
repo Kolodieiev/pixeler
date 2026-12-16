@@ -1590,6 +1590,26 @@ void Arduino_GFX::resetTextBound()
   _max_text_y = _max_y;
 }
 
+uint8_t Arduino_GFX::nextTextByte(const char*& text, const char* end) const
+{
+  const uint8_t byte = *text++;
+  if (!_enableUTF8Print || _utf8_state != 1 || (end && end - text < 2) ||
+      static_cast<uint8_t>(text[0]) != 0xcc || (byte & 0xc0) != 0x80)
+    return byte;
+
+  const uint16_t base = (_encoding << 6) | (byte & 0x3f);
+  const uint8_t mark = text[1];
+  // И/и + U+0306 → Й/й, І/і + U+0308 → Ї/ї. Only the final UTF-8 byte changes.
+  if ((mark == 0x86 && (base == U'И' || base == U'и')) ||
+      (mark == 0x88 && (base == U'І' || base == U'і')))
+  {
+    text += 2;
+    return byte + 1;
+  }
+
+  return byte;
+}
+
 bool Arduino_GFX::loadGlyph(uint8_t c)
 {
   if (u8g2Font)
@@ -1771,6 +1791,22 @@ size_t Arduino_GFX::write(uint8_t c)
   return 1;
 }
 
+size_t Arduino_GFX::write(const uint8_t* buffer, size_t size)
+{
+  if (!buffer || !size)
+    return 0;
+
+  if (!u8g2Font || !_enableUTF8Print)
+    return Print::write(buffer, size);
+
+  const char* text = reinterpret_cast<const char*>(buffer);
+  const char* end = text + size;
+  while (text < end)
+    write(nextTextByte(text, end));
+
+  return size;
+}
+
 uint32_t Arduino_GFX::drawCircularText(const char* str, uint16_t radius, int16_t angle, float anchor, uint32_t scroll_px)
 {
   if (!u8g2Font || !radius)
@@ -1781,12 +1817,12 @@ uint32_t Arduino_GFX::drawCircularText(const char* str, uint16_t radius, int16_t
   int32_t max_pixels = 0;
   const char* end = str;
   _utf8_state = 0;
-  for (const char* p = str; *p && *p != '\n'; ++p)
+  for (const char* p = str; *p && *p != '\n';)
   {
-    if (!loadGlyph(*p))
+    if (!loadGlyph(nextTextByte(p)))
       continue;
 
-    end = p + 1;
+    end = p;
     length += textsize_x * _u8g2_delta_x;
     const int32_t pixels = _u8g2_char_width * _u8g2_char_height;
     max_pixels = max(max_pixels, pixels);
@@ -1811,7 +1847,7 @@ uint32_t Arduino_GFX::drawCircularText(const char* str, uint16_t radius, int16_t
   startWrite();
   while (str < end)
   {
-    if (!loadGlyph(*str++))
+    if (!loadGlyph(nextTextByte(str, end)))
       continue;
 
     const int32_t advance = textsize_x * _u8g2_delta_x;
@@ -2013,8 +2049,9 @@ void Arduino_GFX::getTextBounds(const char* str, int16_t x, int16_t y, int16_t& 
   int16_t minx = _max_text_x, miny = _max_text_y, maxx = _min_text_x, maxy = _min_text_y;
   int16_t curr_x = x, curr_y = y;
 
-  while ((c = *str++))
+  while (*str)
   {
+    c = u8g2Font ? nextTextByte(str) : *str++;
     if (u8g2Font)
     {
       _u8g2_decode_ptr = 0;

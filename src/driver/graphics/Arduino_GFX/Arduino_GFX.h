@@ -260,6 +260,15 @@ public:
 
   virtual size_t write(uint8_t);
 
+  /**
+   * @brief Render a buffer, composing supported UTF-8 sequences before glyph lookup.
+   *
+   * @param buffer Input bytes, not necessarily null-terminated.
+   * @param size Number of bytes available.
+   * @return Number of input bytes consumed.
+   */
+  size_t write(const uint8_t* buffer, size_t size) override;
+
   /************************************************************************/
   /*!
     @brief      Get width of the display, accounting for current rotation
@@ -368,6 +377,15 @@ public:
       int16_t framebuffer_h);
 
 protected:
+  /**
+   * @brief Read a text byte, combining Cyrillic letters with a following breve or diaeresis.
+   *
+   * @param[in,out] text Current position, advanced past the consumed bytes.
+   * @param end End of the buffer, or nullptr for a null-terminated string.
+   * @return Next byte for the glyph decoder.
+   */
+  uint8_t nextTextByte(const char*& text, const char* end = nullptr) const;
+
   /**
    * @brief Consume a byte and prepare the U8g2 decoder for a complete glyph.
    *
