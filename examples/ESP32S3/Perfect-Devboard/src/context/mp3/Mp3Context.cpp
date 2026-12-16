@@ -1445,7 +1445,6 @@ void Mp3Context::update()
     _resume_time = 0;
   }
 
-  _track_name_lbl->setText(_track_name);
   _is_new_track = false;
 }
 
