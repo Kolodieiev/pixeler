@@ -664,7 +664,7 @@ namespace pixeler
     const bool force_refresh = _server->hasArg("refresh");
     if (force_refresh || !_is_dir_cached || !_cached_dir.equals(rel_dir))
     {
-      if (!_fs.indexAll(full_dir.c_str(), &_dir_entries))
+      if (!_fs.indexAll(full_dir.c_str(), _dir_entries))
       {
         _is_dir_cached = false;
         _server->send(500, "text/plain", "Directory read error");
