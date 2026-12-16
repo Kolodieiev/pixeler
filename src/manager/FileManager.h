@@ -11,6 +11,8 @@
 #include <sys/stat.h>
 
 #include <atomic>
+#include <functional>
+#include <vector>
 
 #include "defines.h"
 #include "manager/file/FileInfo.h"
@@ -31,12 +33,12 @@ namespace pixeler
      * @brief Формує повний шлях до path, з урахуванням точки монтування.
      *
      * @param path Шлях, вказаний без точки монтування
-     * @return String
+     * @return Повний шлях або порожній рядок у разі помилки.
      */
     String makeFullPath(const char* path);
 
     /**
-     * @brief Перевіряє чи існує двійковий файл на карті пам'яті.
+     * @brief Перевіряє, чи існує файл на карті пам'яті.
      * Виводить повідомлення в журнал, якщо файл відсутній.
      *
      * @param path Шлях до файлу, вказаний без точки монтування
@@ -46,18 +48,18 @@ namespace pixeler
     bool fileExist(const char* path);
 
     /**
-     * @brief Перевіряє чи існує двійковий файл на карті пам'яті.
+     * @brief Перевіряє, чи існує файл на карті пам'яті.
      * Не виводить повідомлення в журнал, якщо файл відсутній.
      *
-     * @param path
+     * @param path Шлях до файлу без точки монтування.
      * @return true - якщо файл існує.
      * @return false - якщо файл не існує або за вказаним шляхом знаходиться директорія
      */
     bool fileExistSilently(const char* path);
 
     /**
-     * @brief Перевіряє чи існує папка на карті пам'яті.
-     * Виводить повідомлення в журнал, якщо папака не існує.
+     * @brief Перевіряє, чи існує папка на карті пам'яті.
+     * Виводить повідомлення в журнал, якщо папка не існує.
      *
      * @param path Шлях, вказаний без точки монтування.
      * @return true - якщо папка існує.
@@ -66,8 +68,8 @@ namespace pixeler
     bool dirExist(const char* path);
 
     /**
-     * @brief Перевіряє чи існує папка на карті пам'яті.
-     * Не виводить повідомлення в журнал, якщо папака не існує.
+     * @brief Перевіряє, чи існує папка на карті пам'яті.
+     * Не виводить повідомлення в журнал, якщо папка не існує.
      *
      * @param path Шлях, вказаний без точки монтування.
      * @return true - якщо папка існує.
@@ -76,22 +78,18 @@ namespace pixeler
     bool dirExistSilently(const char* path);
 
     /**
-     * @brief Перевіряє чи існує ВказівникНаФайл на карті пам'яті за вказаним шляхом.
-     * Виводить повідомлення в журнал, якщо ВказівникНаФайл не існує.
+     * @brief Перевіряє наявність файлу або каталогу й журналює невдачу.
      *
      * @param path Шлях, вказаний без точки монтування.
-     * @return true - якщо ВказівникНаФайл існує.
-     * @return false - якщо ВказівникНаФайл не існує
+     * @return true, якщо файл або каталог знайдено, інакше false.
      */
     bool exists(const char* path);
 
     /**
-     * @brief Перевіряє чи існує ВказівникНаФайл на карті пам'яті за вказаним шляхом.
-     * Не виводить повідомлення в журнал, якщо ВказівникНаФайл не існує.
+     * @brief Перевіряє наявність файлу або каталогу без запису в журнал.
      *
      * @param path Шлях, вказаний без точки монтування.
-     * @return true - якщо ВказівникНаФайл існує.
-     * @return false - якщо ВказівникНаФайл не існує
+     * @return true, якщо файл або каталог знайдено, інакше false.
      */
     bool existsSilently(const char* path);
 
@@ -104,12 +102,11 @@ namespace pixeler
     size_t getFileSize(const char* path);
 
     /**
-     * @brief Читає метадані ВказівникаНаФайл, що знаходиться за вказаним шляхом.
+     * @brief Читає метадані файлу або каталогу.
      *
-     * @param out_stat Адреса об'єкта, в який будуть записані метадані про ВказівникНаФайл, якщо він існує.
-     * @param path  Шлях до ВказівникаНаФайл, вказаний без точки монтування
-     * @return true - Якщо ВказівникНаФайл існує за вказаним шляхом та метадані було прочитано.
-     * @return false - Якщо ВказівникНаФайл не існує або не вдалося прочитати його метадані
+     * @param[out] out_stat Метадані, дійсні в разі успіху.
+     * @param path Шлях без точки монтування.
+     * @return true, якщо метадані прочитано, інакше false.
      */
     bool readStat(struct stat& out_stat, const char* path);
 
@@ -118,73 +115,72 @@ namespace pixeler
      *
      * @param dir_path Шлях до папки, в якій повинна бути виконана індексація, вказаний без точки монтування
      * @param file_ext Розширення бінарних файлів, які повинні бути проіндексовані
-     * @param[out] out_entries Адреса вектора результатів, не nullptr; очищується перед індексацією та у разі помилки.
+     * @param[out] out_entries Вектор результатів. Очищується перед індексацією та в разі помилки.
      * @return true Якщо каталог прочитано, зокрема якщо він порожній.
      * @return false Якщо каталог недоступний або сталася помилка читання.
      */
-    bool indexFilesByExt(const char* dir_path, const std::vector<String>& file_ext, std::vector<FileInfo>* out_entries);
+    bool indexFilesByExt(const char* dir_path, const std::vector<String>& file_ext, std::vector<FileInfo>& out_entries);
 
     /**
      * @brief Індексує усі бінарні файли у вказаній папці без обходу вкладених директорій.
      *
      * @param dir_path  Шлях до папки, в якій повинна бути виконана індексація, вказаний без точки монтування
-     * @param[out] out_entries Адреса вектора результатів, не nullptr; очищується перед індексацією та у разі помилки.
+     * @param[out] out_entries Вектор результатів. Очищується перед індексацією та в разі помилки.
      * @return true Якщо каталог прочитано, зокрема якщо він порожній.
      * @return false Якщо каталог недоступний або сталася помилка читання.
      */
-    bool indexFiles(const char* dir_path, std::vector<FileInfo>* out_entries);
+    bool indexFiles(const char* dir_path, std::vector<FileInfo>& out_entries);
 
     /**
      * @brief Індексує усі папки у вказаній папці без обходу вкладених директорій.
      *
      * @param dir_path Шлях до папки, в якій повинна бути виконана індексація, вказаний без точки монтування
-     * @param[out] out_entries Адреса вектора результатів, не nullptr; очищується перед індексацією та у разі помилки.
+     * @param[out] out_entries Вектор результатів. Очищується перед індексацією та в разі помилки.
      * @return true Якщо каталог прочитано, зокрема якщо він порожній.
      * @return false Якщо каталог недоступний або сталася помилка читання.
      */
-    bool indexDirs(const char* dir_path, std::vector<FileInfo>* out_entries);
+    bool indexDirs(const char* dir_path, std::vector<FileInfo>& out_entries);
 
     /**
      * @brief Індексує усі папки та бінарні файли у вказаній папці без обходу вкладених директорій.
      *
      * @param dir_path Шлях до папки, в якій повинна бути виконана індексація, вказаний без точки монтування
-     * @param[out] out_entries Адреса вектора результатів, не nullptr; очищується перед індексацією та у разі помилки.
+     * @param[out] out_entries Вектор результатів. Очищується перед індексацією та в разі помилки.
      * @return true Якщо каталог успішно прочитано, навіть якщо він порожній.
      * @return false Якщо каталог недоступний або сталася помилка читання.
      */
-    bool indexAll(const char* dir_path, std::vector<FileInfo>* out_entries);
+    bool indexAll(const char* dir_path, std::vector<FileInfo>& out_entries);
 
     /**
-     * @brief Намагається створити та запустити задачу FreeRTOS, в процесі роботи якої, буде виконана спроба
-     * видалити бінарний файл або папку за вказаним шляхом.
+     * @brief Запускає фонове видалення файлу або дерева каталогів.
+     * Видалення кореня карти й переходи до батьківського каталогу заборонено.
      *
-     * @param path Шлях до ВказівникаНаФайл, вказаний без точки монтування
+     * @param path Шлях до файлу або каталогу без точки монтування.
      * @return true - якщо задачу було успішно створено та запущено.
      * @return false - якщо вже працює будь-яка інша задача файлового менеджера або не вдалося створити нову задачу за будь-якої причини
      */
     bool startRemoving(const char* path);
 
     /**
-     * @brief Намагається створити та запустити задачу FreeRTOS, в процесі роботи якої буде виконана спроба створити копію вказаного бінарного файлу.
+     * @brief Запускає фонове копіювання файлу.
      *
-     * @param from Шлях до вказівника на бінарний файл, вказаний без точки монтування, з якого буде виконана спроба створити копію
-     * @param to Шлях до бінарного файлу, вказаний без точки монтування, куди буде виконана спроба створити копію
+     * @param from Шлях до джерела без точки монтування.
+     * @param to Бажаний шлях копії без точки монтування.
      * @return true - якщо задачу було успішно створено та запущено.
      * @return false - якщо вже працює будь-яка інша задача файлового менеджера або не вдалося створити нову задачу за будь-якої причини
      */
     bool startCopyingFile(const char* from, const char* to);
 
     /**
-     * @brief Відміняє будь-яку запущену поточну задачу файлового менеджера.
-     *
+     * @brief Запитує скасування поточної операції копіювання або видалення.
      */
     void cancel();
 
     /**
-     * @brief Перейменовує ВказівникНаФайл.
+     * @brief Перейменовує файл або каталог.
      *
-     * @param old_name Старий шлях до ВказівникНаФайл, вказаний без точки монтування
-     * @param new_name Новий шлях до ВказівникНаФайл, вказаний без точки монтування
+     * @param old_name Поточний шлях без точки монтування.
+     * @param new_name Новий шлях без точки монтування.
      * @return true - якщо операція виконана успішно.
      * @return false - якщо операція завершилася невдачею
      */
@@ -209,7 +205,8 @@ namespace pixeler
     bool rmFile(const char* path);
 
     /**
-     * @brief Видаляє папку в контексті поточної задачі.
+     * @brief Рекурсивно видаляє каталог разом із вмістом у поточній задачі.
+     * Видалення кореня карти й переходи до батьківського каталогу заборонено.
      *
      * @param path Шлях до папки, вказаний без точки монтування
      * @return true - якщо операція виконана успішно.
@@ -221,7 +218,7 @@ namespace pixeler
      * @brief Читає бінарний файл за вказаним шляхом.
      *
      * @param path Шлях до бінарного файлу, вказаний без точки монтування
-     * @param out_buffer Вихідний буфер, куди будуть записані прочитані байти
+     * @param[out] out_buffer Буфер для прочитаних байтів.
      * @param len Кількість байтів, які повинні бути прочитані
      * @param seek_pos Позиція від початку бінарного файлу у байтах, з якої необхідно розпочати читання
      * @return size_t - кількість успішно прочитаних байтів.
@@ -232,8 +229,8 @@ namespace pixeler
     /**
      * @brief Читає вказану кількість байтів з відкритого бінарного файлу.
      *
-     * @param file Вказівник на відкритий бінарний файл
-     * @param out_buffer Вихідний буфер, куди будуть записані прочитані байти
+     * @param[in,out] file Відкритий файл, позиція якого змінюється під час читання.
+     * @param[out] out_buffer Буфер для прочитаних байтів.
      * @param len Кількість байтів, які повинні бути прочитані
      * @param seek_pos Позиція від початку бінарного файлу у байтах, з якої необхідно розпочати читання.
      * Якщо 0 - читає з поточної
@@ -245,21 +242,19 @@ namespace pixeler
     /**
      * @brief Читає вказану кількість байтів з відкритого бінарного файлу.
      *
-     * @param file Вказівник на відкритий бінарний файл
-     * @param out_buffer Вихідний буфер, куди будуть записані прочитані байти
+     * @param[in,out] file Відкритий файл, позиція якого змінюється під час читання.
+     * @param[out] out_buffer Буфер для прочитаних байтів.
      * @param len Кількість байтів, які повинні бути прочитані
-     * @param seek_pos Позиція від початку бінарного файлу у байтах, з якої необхідно розпочати читання
+     * @param seek_pos Зміщення в байтах від початку файлу або 0 для читання з поточної позиції.
      * @return size_t - Кількість успішно прочитаних байтів
      */
     size_t readFromFile(FILE* file, void* out_buffer, size_t len = 1, size_t seek_pos = 0);
 
     /**
-     * @brief Читає вміст файлу до рядка.
+     * @brief Читає текст до першого нульового байта або кінця файлу.
      *
      * @param path Шлях до бінарного файлу, вказаний без точки монтування
-     * @return String - Вміст файлу, якщо читання відбулось успішно.
-     * @return Порожній рядок - інакше
-     *
+     * @return Прочитаний текст або порожній рядок, якщо даних немає чи читання не вдалося.
      */
     String readFileToStr(const String& path);
 
@@ -291,7 +286,7 @@ namespace pixeler
      * @brief Записує вказану кількість байтів до відкритого бінарного файлу.
      * Байти записуються блоками, якщо це можливо, для більш швидкого виконання операції.
      *
-     * @param file Вказівник на відкритий бінарний файл
+     * @param[in,out] file Відкритий файл, до якого записуються дані.
      * @param buffer Буфер, з якого байти будуть записані до бінарного файлу
      * @param len Кількість байтів, які повинні бути записані до файлу
      * @return size_t - кількість успішно записаних байтів.
@@ -301,6 +296,7 @@ namespace pixeler
 
     /**
      * @brief Повертає вказівник на бінарний файл, який було відкрито у вказаному режимі.
+     * Закривайте файл через closeFile(), щоб дозволити відмонтування карти.
      *
      * @param path Шлях до бінарного файлу, вказаний без точки монтування
      * @param mode Режим відкриття бінарного файлу
@@ -320,7 +316,7 @@ namespace pixeler
     /**
      * @brief Переміщує каретку у відкритому бінарному файлі.
      *
-     * @param file Вказівник на відкритий бінарний файл
+     * @param[in,out] file Відкритий файл, позицію якого потрібно змінити.
      * @param pos Позиція у бінарному файлі, куди повинна бути переміщена каретка
      * @param mode Режим у якому буде переміщена каретка. SEEK_SET; SEEK_CUR; SEEK_END
      * @return true - якщо операція виконана успішно.
@@ -356,6 +352,7 @@ namespace pixeler
 
     /**
      * @brief Встановлює обробник події завершення будь-якої задачі.
+     * Виклик під час фонової задачі спричиняє її скасування, відмонтування та перезапуск ESP32.
      *
      * @param handler Обробник події завершення операції
      * @param arg Аргумент, який буде повернуто обробнику
@@ -364,6 +361,7 @@ namespace pixeler
 
     /**
      * @brief Встановлює обробник події оновлення прогресу копіювання файлу.
+     * Виклик під час фонової задачі спричиняє її скасування, відмонтування та перезапуск ESP32.
      *
      * @param handler Обробник події оновлення прогресу копіювання файлу
      * @param arg Аргумент, який буде повернуто обробнику
@@ -371,7 +369,7 @@ namespace pixeler
     void onCopyProgress(CopyProgressHandler handler, void* arg);
 
     /**
-     * @brief Повертає стан прапора, який вказує на те, чи запущена в даний момент будь-яка із задач файлового менеджера.
+     * @brief Перевіряє, чи зайнятий менеджер фоновою операцією.
      *
      * @return true - якщо будь-яка із задач файлового менеджера запущена на даний момент.
      * @return false - якщо жодна із задач файлового менеджера наразі не запущена
@@ -379,7 +377,7 @@ namespace pixeler
     bool isWorking() const;
 
     /**
-     * @brief Повертає значення прапора, який вказує чи була успішно завершена остання запущена задача.
+     * @brief Повертає результат останньої завершеної фонової операції.
      *
      * @return true - Якщо задача завершена успішно.
      * @return false - Інакше
@@ -387,26 +385,26 @@ namespace pixeler
     bool lastTaskResult() const;
 
     /**
-     * @brief Генерує унікальне ім'я файлу на основі переданого імені, якщо вказаний файл вже інсує.
+     * @brief Додає числовий суфікс до імені, якщо файл уже існує.
      * Інакше повертає передане ім'я.
      *
      * @param file_path Ім'я файлу, для якого необхідно створити унікальне для каталогу ім'я
-     * @return String
+     * @return Вільний шлях або порожній рядок, якщо підібрати ім'я не вдалося.
      */
     String makeUniqueFilename(const String& file_path);
 
     /**
-     * @brief  Монтує карту пам'яті до, вказаної в налаштуваннях Pixeler, шини SPI.
+     * @brief Монтує карту пам'яті через налаштований інтерфейс SPI або SDMMC.
      *
-     * @param bus_mutex Мютекс шини SPI, якщо потрібно
+     * @param bus_mutex Спільний м'ютекс шини або nullptr для власного м'ютекса.
      * @return true - Якщо карту пам'яті було успішно примонтовано зараз або раніше.
      * @return false - Якщо під час монтування виникла помилка
      */
     bool mount(SemaphoreHandle_t bus_mutex = nullptr);
 
     /**
-     * @brief Відмонтовує примонтовану раніше карту пам'яті.
-     *
+     * @brief Відмонтовує карту, якщо немає активних операцій, задач і відкритих файлів.
+     * У разі відмови записує причину в журнал.
      */
     void unmount();
 
@@ -418,6 +416,7 @@ namespace pixeler
      */
     bool isMounted() const;
 
+    /** @brief Створює менеджер без примонтованої карти. */
     FileManager();
     FileManager(const FileManager&) = delete;
     FileManager& operator=(const FileManager&) = delete;
@@ -426,41 +425,216 @@ namespace pixeler
     FileManager& operator=(FileManager&&) = delete;
 
   private:
-    enum IndexMode : uint8_t
+    enum class CardState : uint8_t
     {
-      INDX_MODE_DIR = 0,
-      INDX_MODE_FILES,
-      INDX_MODE_FILES_EXT,
-      INDX_MODE_ALL
+      UNMOUNTED,
+      READY,
+      UNMOUNTING,
+      RESTARTING
     };
 
-    uint8_t getEntryTypeUnlocked(const char* path, dirent* entry = nullptr);
-    //
-    bool index(const char* dir_path, IndexMode mode, const std::vector<String>& file_ext, std::vector<FileInfo>* out_entries);
-    //
-    void rm();
-    void copyFile();
-    //
-    void invokeTaskDone(bool result);
-    void invokeCopyProgressUpd(uint8_t progress);
+    enum class Task : uint8_t
+    {
+      IDLE,
+      COPY,
+      REMOVE
+    };
 
-    //
-    static void rmTask(void* params);
-    static void copyFileTask(void* params);
-    //
-    size_t writeOptimalUnlocked(int file_desc, const void* buffer, size_t len);
-    bool rmFileUnlocked(const char* path, bool make_full = false);
-    bool rmDirRecursively(const char* path, bool& was_mutex_taken);
-    size_t getFileSizeUnlocked(const char* path);
-    size_t availableUnlocked(FILE* file, size_t file_size);
-    bool createFileCopy(const String& from, const String& to);
+    enum IndexMode : uint8_t
+    {
+      DIRECTORIES,
+      FILES,
+      FILES_BY_EXTENSION,
+      ALL_ENTRIES
+    };
+
+    /**
+     * @brief Визначає тип запису за метаданими під захопленим м'ютексом.
+     *
+     * @param path Повний шлях.
+     * @return DT_REG, DT_DIR або DT_UNKNOWN, якщо тип не визначено.
+     */
+    static uint8_t getEntryTypeUnlocked(const char* path);
+
+    /**
+     * @brief Збирає та сортує записи одного каталогу.
+     *
+     * @param dir_path Шлях без точки монтування.
+     * @param mode Види записів для відбору.
+     * @param file_ext Суфікси для режиму FILES_BY_EXTENSION.
+     * @param[out] out_entries Відібрані записи або порожній вектор у разі помилки.
+     * @return true після повного обходу, false у разі помилки.
+     */
+    bool index(const char* dir_path, IndexMode mode, const std::vector<String>& file_ext, std::vector<FileInfo>& out_entries);
+
+    /**
+     * @brief Читає з дескриптора під захопленим м'ютексом.
+     *
+     * @param fd Дескриптор джерела.
+     * @param[out] buffer Буфер для прочитаних даних.
+     * @param len Максимальна кількість байтів.
+     * @param offset Зміщення від початку або 0 для поточної позиції.
+     * @return Кількість прочитаних байтів або 0 у разі помилки.
+     */
+    static size_t readUnlocked(int fd, void* buffer, size_t len, size_t offset);
+
+    /**
+     * @brief Записує дані блоками під захопленим м'ютексом.
+     *
+     * @param fd Дескриптор призначення.
+     * @param buffer Дані для запису.
+     * @param len Кількість байтів.
+     * @return Фактична кількість записаних байтів.
+     */
+    static size_t writeBlocksUnlocked(int fd, const void* buffer, size_t len);
+
+    /**
+     * @brief Синхронізує і закриває дескриптор запису.
+     *
+     * @param fd Відкритий дескриптор.
+     * @param path Шлях для діагностики.
+     * @return true, якщо обидві операції успішні, інакше false.
+     */
+    static bool finishWriteUnlocked(int fd, const char* path);
+
+    /**
+     * @brief Синхронізує та закриває потік під захопленим м'ютексом.
+     *
+     * @param[in,out] file Відкритий потік, недійсний після виклику.
+     * @return true, якщо всі операції успішні, інакше false.
+     */
+    static bool closeStreamUnlocked(FILE* file);
+
+    /**
+     * @brief Читає позицію, зберігаючи відмінність між початком файлу й помилкою.
+     *
+     * @param file Відкритий файл.
+     * @return Позиція в байтах або -1 у разі помилки.
+     */
+    off_t currentPosition(FILE* file) const;
+
+    /**
+     * @brief Резервує менеджер і запускає фонову операцію.
+     *
+     * @param task Операція копіювання або видалення.
+     * @param source Шлях до джерела без точки монтування.
+     * @param destination Шлях копії або nullptr для видалення.
+     * @return true, якщо задачу запущено, false у разі зайнятості або помилки.
+     */
+    bool startTask(Task task, const char* source, const char* destination);
+
+    /**
+     * @brief Виконує фонову операцію, повідомляє результат і завершує задачу.
+     *
+     * @param params Адреса менеджера, що створив задачу.
+     */
+    static void runTask(void* params);
+
+    /**
+     * @brief Звільняє менеджер після завершення задачі або невдалого запуску.
+     * Якщо запитано аварійну зупинку, завершує доступ до карти й перезапускає ESP32.
+     */
+    void finishTask();
+
+    /**
+     * @brief Замінює обробник лише у стані спокою, інакше запитує аварійну зупинку.
+     *
+     * @param[in,out] current Поточний обробник.
+     * @param[in,out] current_arg Аргумент поточного обробника.
+     * @param[in,out] handler Новий обробник, який обмінюється з поточним.
+     * @param arg Новий аргумент.
+     */
+    template <typename Handler>
+    void setHandler(Handler& current, void*& current_arg, Handler& handler, void* arg);
+
+    /**
+     * @brief Видаляє файл або дерево каталогів у фоновій задачі.
+     *
+     * @return true після видалення, false у разі помилки або скасування.
+     */
+    bool removeEntry();
+
+    /**
+     * @brief Видаляє файл під захопленим м'ютексом.
+     *
+     * @param path Повний шлях.
+     * @return true після видалення, false у разі помилки.
+     */
+    static bool rmFileUnlocked(const char* path);
+
+    /**
+     * @brief Видаляє дерево каталогів, повертаючи керування із захопленим м'ютексом.
+     *
+     * @param path Повний шлях до каталогу.
+     * @param[in,out] last_yield_ms Час останньої поступки процесором для всього дерева.
+     * @return true після видалення, false у разі помилки або скасування.
+     */
+    bool rmDirRecursively(const char* path, unsigned long& last_yield_ms);
+
+    /**
+     * @brief Підбирає ім'я копії та обробляє результат фонової операції.
+     *
+     * @return true після копіювання, false у разі помилки або скасування.
+     */
+    bool copyFile();
+
+    /**
+     * @brief Відкриває джерело копії та визначає розмір за його дескриптором.
+     *
+     * @param path Повний шлях до джерела.
+     * @param[out] file_size Розмір джерела в байтах.
+     * @return Дескриптор джерела або -1 у разі помилки.
+     */
+    static int openCopySourceUnlocked(const char* path, size_t& file_size);
+
+    /**
+     * @brief Копіює дані та видаляє створену копію в разі скасування.
+     *
+     * @param from Повний шлях до джерела.
+     * @param to Повний шлях до копії.
+     * @return true після успішного запису, false у разі помилки або скасування.
+     */
+    bool createFileCopy(const char* from, const char* to);
+
+    /**
+     * @brief Повідомляє про зміну прогресу поза м'ютексом карти.
+     *
+     * @param progress Відсоток скопійованих даних.
+     */
+    void notifyCopyProgress(uint8_t progress);
+
+    /**
+     * @brief Після захоплення м'ютекса менеджера додатково блокує спільну шину SPI.
+     *
+     * @return Блокування зовнішньої шини або порожнє значення для власного м'ютекса.
+     */
+    auto lockBus() const;
+
+    /**
+     * @brief Ініціалізує налаштований інтерфейс і монтує файлову систему.
+     *
+     * @return true після монтування, false у разі помилки.
+     */
+    bool mountCardUnlocked();
+
+    /** @brief Закриває потоки й відмонтовує карту під захопленим м'ютексом менеджера. */
+    void releaseCardUnlocked();
+
+    /** @brief Звільняє ресурси файлової системи та карти під захопленим м'ютексом. */
+    void unmountCardUnlocked();
+
+    /**
+     * @brief Перевіряє доступність кореневого каталогу під захопленим м'ютексом.
+     *
+     * @return true, якщо кореневий каталог доступний, інакше false.
+     */
     bool isMountedUnlocked() const;
 
-    void enableSdPower();
+    /** @brief Виконує цикл живлення карти, якщо налаштовано керування живленням. */
+    static void enableSdPower();
 
   private:
-    String _rm_path;
-    String _copy_from_path;
+    String _source_path;
     String _copy_to_path;
 
     TaskDoneHandler _done_handler{nullptr};
@@ -469,22 +643,23 @@ namespace pixeler
     CopyProgressHandler _copy_progress_handler{nullptr};
     void* _copy_progress_arg{nullptr};
 
-    SemaphoreHandle_t _sd_mutex{nullptr};
+    StaticSemaphore_t _mutex_storage;
+    const SemaphoreHandle_t _ACCESS_MUTEX;
+    SemaphoreHandle_t _sd_mutex;
+    std::vector<FILE*> _open_files;
+    portMUX_TYPE _state_lock = portMUX_INITIALIZER_UNLOCKED;
+    uint32_t _active_removals{0};
 
 #ifdef SD_TYPE_MMC
     sdmmc_card_t* _card{nullptr};
 #endif  // #ifdef SD_TYPE_MMC
 
-    unsigned long _ts{0};
-
     std::atomic<uint8_t> _copy_progress{0};
-
-    uint8_t _pdrv{0xFF};
-
-    std::atomic<bool> _is_working{false};
+    uint8_t _pdrv;
+    std::atomic<CardState> _card_state{CardState::UNMOUNTED};
+    std::atomic<Task> _active_task{Task::IDLE};
     std::atomic<bool> _is_canceled{false};
     std::atomic<bool> _last_task_result{true};
-    bool _is_ext_lock{false};
   };
 
   /**

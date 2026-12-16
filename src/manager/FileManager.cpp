@@ -1,12 +1,13 @@
 #include "FileManager.h"
 
 #include <errno.h>
-#include <esp_task_wdt.h>
+#include <fcntl.h>
 #include <sd_diskio.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cstring>
-#include <vector>
+#include <optional>
 
 #include "bus/SPI_Bus.h"
 #include "util/MutexGuard.h"
@@ -27,18 +28,165 @@
 #include <sd_pwr_ctrl.h>
 #include <sd_pwr_ctrl_by_on_chip_ldo.h>
 #endif
-#endif  // #ifdef SD_TYPE_MMC
+#ifndef SDMMC_SLOT
+#error "Не вказано слот SDMMC"
+#elif SDMMC_SLOT != SDMMC_HOST_SLOT_0 && SDMMC_SLOT != SDMMC_HOST_SLOT_1
+#error "Некоректний слот SDMMC"
+#endif
+#endif
 
 namespace pixeler
 {
-  static constexpr uint32_t TASK_SIZE{(1024 / 2) * 30};
-  static constexpr unsigned long IDLE_WD_GUARD_TIME{200U};
-  static constexpr size_t OPT_BLOCK_SIZE{16384};
+  static constexpr uint32_t TASK_STACK_BYTES = 15 * 1024;
+  static constexpr UBaseType_t TASK_PRIORITY = 10;
+  static constexpr BaseType_t TASK_CORE = 0;
+  static constexpr char REMOVE_TASK_NAME[] = "rmTask";
+  static constexpr char COPY_TASK_NAME[] = "copyFileTask";
+  static constexpr unsigned long YIELD_INTERVAL_MS = 200;
+  static constexpr unsigned long YIELD_DELAY_MS = 1;
+  static constexpr unsigned long EMPTY_COPY_DELAY_MS = 50;
+  static constexpr unsigned long POWER_DELAY_MS = 200;
+  static constexpr unsigned long MOUNT_DELAY_MS = 10;
+  static constexpr uint8_t INVALID_DRIVE = 0xFF;
+  static constexpr uint8_t COPY_COMPLETE = 100;
+  static constexpr uint32_t MAX_FILENAME_SUFFIX = UINT16_MAX;
+  static constexpr size_t WRITE_BLOCK_SIZE = 16 * 1024;
+  static constexpr size_t RAM_COPY_BUFFER_SIZE = 16 * 1024;
+  static constexpr size_t PSRAM_COPY_BUFFER_SIZE = 160 * 1024;
+  static constexpr size_t INITIAL_INDEX_CAPACITY = 40;
+  static constexpr mode_t FILE_PERMISSIONS = 0666;
+  static constexpr mode_t DIR_PERMISSIONS = 0777;
+  static constexpr char ROOT_PATH[] = SD_MOUNTPOINT "/";
+  static constexpr char PATH_SEPARATOR = '/';
+  static constexpr char CURRENT_DIR[] = ".";
+  static constexpr char PARENT_DIR[] = "..";
+  static constexpr char DOT = '.';
+  static constexpr char SUFFIX_OPEN = '(';
+  static constexpr char SUFFIX_CLOSE = ')';
+
+  static constexpr char BAD_ARGUMENTS[] = "Bad arguments";
+  static constexpr char NULL_PATH[] = "(null)";
+  static constexpr char FILE_LABEL[] = "File";
+  static constexpr char DIR_LABEL[] = "Dir";
+  static constexpr char NOT_FOUND[] = "not found";
+  static constexpr char NOT_EXIST[] = "not exist";
+  static constexpr char CREATE_DIR_ERROR[] = "Помилка створення директорії";
+  static constexpr char DIR_EXISTS[] = "Директорія існує";
+  static constexpr char OPEN_DIR_ERROR[] = "Помилка відкриття директорії";
+  static constexpr char READ_DIR_ERROR[] = "Помилка читання директорії";
+  static constexpr char CLOSE_DIR_ERROR[] = "Помилка закриття директорії";
+  static constexpr char RENAME_ERROR[] = "Старе і нове ім'я збігаються або спроба переміщення каталогу до самого себе";
+  static constexpr char OPEN_FILE_ERROR[] = "Помилка відкриття файлу";
+  static constexpr char CREATE_FILE_ERROR[] = "Помилка створення файлу";
+  static constexpr char CLOSE_FILE_ERROR[] = "Помилка закриття файлу";
+  static constexpr char SEEK_ERROR[] = "Помилка встановлення позиції";
+  static constexpr char READ_ERROR[] = "Помилка читання з файлу";
+  static constexpr char WRITE_ERROR[] = "Помилка завершення запису файлу";
+  static constexpr char READ_COUNT[] = "Прочитано";
+  static constexpr char WRITE_COUNT[] = "Записано";
+  static constexpr char EXPECTED_COUNT[] = "Очікувалося";
+  static constexpr char ALLOCATION_ERROR[] = "Помилка виділення пам'яті";
+  static constexpr char BUSY_ERROR[] = "Вже працює інша задача";
+  static constexpr char REMOVE_ROOT_ERROR[] = "Видалення кореня карти або небезпечного шляху заборонено";
+  static constexpr char HANDLER_ERROR[] = "Спроба зміни обробника під час фонової задачі. Скасовую задачу";
+  static constexpr char RESTART_MESSAGE[] = "Задачу зупинено через спробу зміни обробника. Закриваю файли та відмонтовую карту перед перезапуском ESP32";
+  static constexpr char UNMOUNT_BUSY[] = "Відмонтування відхилено: триває операція з картою";
+  static constexpr char UNMOUNT_FILES[] = "Відмонтування відхилено: відкритих файлів";
+  static constexpr char UNMOUNT_TASK[] = "Відмонтування відхилено: працює фонова задача";
+  static constexpr char UNMOUNT_DONE[] = "Відмонтування карти завершено";
+  static constexpr char TASK_STARTED[] = "is working now";
+  static constexpr char TASK_FAILED[] = "was not running";
+  static constexpr char REMOVE_ERROR[] = "Помилка під час видалення";
+  static constexpr char REMOVE_FILE_ERROR[] = "Помилка видалення файлу";
+  static constexpr char REMOVE_SUCCESS[] = "Успішно видалено";
+  static constexpr char UNKNOWN_ENTRY[] = "Невідомий тип або не вдалося прочитати";
+  static constexpr char COPY_STARTED[] = "Починаю копіювання";
+  static constexpr char COPY_SOURCE[] = "З";
+  static constexpr char COPY_DESTINATION[] = "До";
+  static constexpr char COPY_CANCELED[] = "Копіювання скасовано";
+  static constexpr char COPY_SUCCESS[] = "Успішно скопійовано";
+  static constexpr char COPY_ERROR[] = "Невдача копіювання";
+  static constexpr char NOT_MOUNTED[] = "Карту пам'яті не примонтовано";
+  static constexpr char ALREADY_MOUNTED[] = "Карту пам'яті було примонтовано раніше";
+  static constexpr char MOUNT_SUCCESS[] = "Карту пам'яті примонтовано";
+  static constexpr char MOUNT_CHECK_ERROR[] = "Помилка перевірки стану монтування SD";
+  static constexpr char ROOT_STAT_ERROR[] = "Помилка читання stat під час монтування SD";
+  static constexpr char SD_INIT_ERROR[] = "Помилка ініціалізації SD";
+  static constexpr char UNMOUNT_ERROR[] = "Помилка відмонтування SD";
+#ifdef SD_TYPE_SPI
+  static constexpr char SPI_ERROR[] = "Некоректна шина SPI або помилка ініціалізації шини";
+  static constexpr char MOUNT_ERROR[] = "Помилка монтування SD";
+#else
+  static constexpr char MOUNT_ERROR[] = "Помилка монтування файлової системи. Відформатуйте карту пам'яті в FAT32.";
+  static constexpr char POWER_INIT_ERROR[] = "Помилка створення sd_pwr_ctrl драйвера";
+  static constexpr char POWER_RELEASE_ERROR[] = "Помилка звільнення sd_pwr_ctrl драйвера";
+#endif
+
+  auto FileManager::lockBus() const
+  {
+    if (_sd_mutex == _ACCESS_MUTEX)
+      return std::optional<MutexGuard>{};
+
+    return std::optional<MutexGuard>{std::in_place, _sd_mutex};
+  }
+
+  /**
+   * @brief Дозволяє видалення лише за наявності імені нижче кореня карти.
+   *
+   * @param path Шлях без точки монтування.
+   * @return true для дочірнього шляху, false для кореня, переходу вгору або некоректного шляху.
+   */
+  static bool isRemovalPathSafe(const char* path)
+  {
+    if (!path || *path != PATH_SEPARATOR)
+      return false;
+
+    bool has_name = false;
+    while (*path)
+    {
+      if (*path == PATH_SEPARATOR)
+      {
+        ++path;
+        continue;
+      }
+
+      bool named = false;
+      size_t dots = 0;
+      while (*path && *path != PATH_SEPARATOR)
+      {
+        if (*path == '\\' || static_cast<unsigned char>(*path) < ' ')
+          return false;
+
+        if (*path == DOT)
+          ++dots;
+        else if (*path != ' ')
+          named = true;
+
+        ++path;
+      }
+
+      if (!named && dots > 1)
+        return false;
+
+      if (named)
+        has_name = true;
+    }
+
+    return has_name;
+  }
+
+  FileManager::FileManager()
+      : _ACCESS_MUTEX(xSemaphoreCreateMutexStatic(&_mutex_storage)),
+        _sd_mutex(_ACCESS_MUTEX),
+        _pdrv(INVALID_DRIVE)
+  {
+  }
 
   String FileManager::makeFullPath(const char* path)
   {
     String full_path = SD_MOUNTPOINT;
-    full_path += path;
+    if (!path || !full_path || !full_path.concat(path))
+      return emptyString;
 
     return full_path;
   }
@@ -48,261 +196,216 @@ namespace pixeler
     if (!fileExistSilently(file_path.c_str()))
       return file_path;
 
-    const int slash_pos = file_path.lastIndexOf('/');
-    const int dot_pos = file_path.lastIndexOf('.');
-    const bool has_ext = (dot_pos > slash_pos);
+    const int slash_pos = file_path.lastIndexOf(PATH_SEPARATOR);
+    const int dot_pos = file_path.lastIndexOf(DOT);
+    const size_t base_length = dot_pos > slash_pos ? dot_pos : file_path.length();
+    const char* extension = file_path.c_str() + base_length;
+    String candidate;
+    unsigned long last_yield_ms = millis();
 
-    const String base = has_ext ? file_path.substring(0, dot_pos) : file_path;
-    const String ext = has_ext ? file_path.substring(dot_pos) : emptyString;
-
-    uint16_t counter = 1;
-    String unique_filename;
-
-    do
+    for (uint32_t counter = 1; counter <= MAX_FILENAME_SUFFIX; ++counter)
     {
-      unique_filename = base;
-      unique_filename += "(";
-      unique_filename += counter;
-      unique_filename += ")";
-      unique_filename += ext;
-      ++counter;
-    } while (counter != 0 && fileExistSilently(unique_filename.c_str()));
+      candidate.clear();
+      if (!candidate.concat(file_path.c_str(), base_length) || !candidate.concat(SUFFIX_OPEN) ||
+          !candidate.concat(counter) || !candidate.concat(SUFFIX_CLOSE) || !candidate.concat(extension))
+        return emptyString;
 
-    return unique_filename;
-  }
+      if (!fileExistSilently(candidate.c_str()))
+        return candidate;
 
-  FileManager::FileManager()
-  {
-  }
-
-  uint8_t FileManager::getEntryTypeUnlocked(const char* path, dirent* entry)
-  {
-    if (entry && entry->d_type != DT_UNKNOWN)
-      return entry->d_type;
-
-    struct stat st;
-    if (stat(path, &st) == 0)
-    {
-      if (S_ISREG(st.st_mode))
-        return DT_REG;
-      else if (S_ISDIR(st.st_mode))
-        return DT_DIR;
+      if (millis() - last_yield_ms > YIELD_INTERVAL_MS)
+      {
+        delay(YIELD_DELAY_MS);
+        last_yield_ms = millis();
+      }
     }
 
-    return DT_UNKNOWN;
-  }
-
-  size_t FileManager::getFileSize(const char* path)
-  {
-    MutexGuard lock(_sd_mutex);
-
-    return getFileSizeUnlocked(path);
-  }
-
-  size_t FileManager::getFileSizeUnlocked(const char* path)
-  {
-    String full_path = makeFullPath(path);
-    struct stat st;
-    if (stat(full_path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
-      return 0;
-
-    return static_cast<size_t>(st.st_size);
+    return emptyString;
   }
 
   bool FileManager::readStat(struct stat& out_stat, const char* path)
   {
-    String full_path = makeFullPath(path);
-
-    MutexGuard lock(_sd_mutex);
-    if (stat(full_path.c_str(), &out_stat) != 0)
+    const String full_path = makeFullPath(path);
+    if (full_path.isEmpty())
       return false;
 
-    return true;
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    return _card_state == CardState::READY && stat(full_path.c_str(), &out_stat) == 0;
   }
 
-  //----------------------------------------------------------------------------------------------------------------
+  size_t FileManager::getFileSize(const char* path)
+  {
+    struct stat info;
+    if (!readStat(info, path) || !S_ISREG(info.st_mode))
+      return 0;
+
+    return static_cast<size_t>(info.st_size);
+  }
+
+  uint8_t FileManager::getEntryTypeUnlocked(const char* path)
+  {
+    struct stat info;
+    if (stat(path, &info) != 0)
+      return DT_UNKNOWN;
+
+    if (S_ISREG(info.st_mode))
+      return DT_REG;
+
+    return S_ISDIR(info.st_mode) ? DT_DIR : DT_UNKNOWN;
+  }
 
   bool FileManager::fileExist(const char* path)
   {
-    bool result = fileExistSilently(path);
-    if (!result)
-      log_e("File [ %s ] not found", path);
+    const bool found = fileExistSilently(path);
+    if (!found)
+      log_e("%s [ %s ] %s", FILE_LABEL, path ? path : NULL_PATH, NOT_FOUND);
 
-    return result;
+    return found;
   }
 
   bool FileManager::fileExistSilently(const char* path)
   {
-    String full_path = makeFullPath(path);
-    MutexGuard lock(_sd_mutex);
-
-    return getEntryTypeUnlocked(full_path.c_str()) == DT_REG;
+    struct stat info;
+    return readStat(info, path) && S_ISREG(info.st_mode);
   }
 
   bool FileManager::dirExist(const char* path)
   {
-    bool result = dirExistSilently(path);
-    if (!result)
-      log_e("Dir [ %s ] not found", path);
+    const bool found = dirExistSilently(path);
+    if (!found)
+      log_e("%s [ %s ] %s", DIR_LABEL, path ? path : NULL_PATH, NOT_FOUND);
 
-    return result;
+    return found;
   }
 
   bool FileManager::dirExistSilently(const char* path)
   {
-    String full_path = makeFullPath(path);
-    MutexGuard lock(_sd_mutex);
-
-    return getEntryTypeUnlocked(full_path.c_str()) == DT_DIR;
+    struct stat info;
+    return readStat(info, path) && S_ISDIR(info.st_mode);
   }
 
   bool FileManager::exists(const char* path)
   {
-    bool result = existsSilently(path);
-    if (!result)
-      log_e("[ %s ] not exist", path);
+    const bool found = existsSilently(path);
+    if (!found)
+      log_e("[ %s ] %s", path ? path : NULL_PATH, NOT_EXIST);
 
-    return result;
+    return found;
   }
 
   bool FileManager::existsSilently(const char* path)
   {
-    String full_path = makeFullPath(path);
-    MutexGuard lock(_sd_mutex);
-    uint8_t type = getEntryTypeUnlocked(full_path.c_str());
-
-    return type == DT_REG || type == DT_DIR;
+    struct stat info;
+    return readStat(info, path) && (S_ISREG(info.st_mode) || S_ISDIR(info.st_mode));
   }
-
-  //----------------------------------------------------------------------------------------------------------------
 
   bool FileManager::createDir(const char* path)
   {
-    String full_path = makeFullPath(path);
+    const String full_path = makeFullPath(path);
+    if (full_path.isEmpty())
+      return false;
 
-    errno = 0;
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    if (_card_state != CardState::READY)
+      return false;
 
-    MutexGuard lock(_sd_mutex);
-    bool result = !mkdir(full_path.c_str(), 0777);
+    if (mkdir(full_path.c_str(), DIR_PERMISSIONS) == 0)
+      return true;
 
-    if (!result)
+    const int error = errno;
+    log_e("%s: %s", CREATE_DIR_ERROR, full_path.c_str());
+    if (error == EEXIST)
+      log_e("%s", DIR_EXISTS);
+
+    return false;
+  }
+
+  bool FileManager::rename(const char* old_name, const char* new_name)
+  {
+    if (!exists(old_name))
+      return false;
+
+    const String source = makeFullPath(old_name);
+    const String destination = makeFullPath(new_name);
+    if (source.isEmpty() || destination.isEmpty())
+      return false;
+
+    if (destination.startsWith(source) &&
+        (destination.length() == source.length() || destination[source.length()] == PATH_SEPARATOR))
     {
-      log_e("Помилка створення директорії: %s", full_path.c_str());
-      if (errno == EEXIST)
-        log_e("Директорія існує");
+      log_e("%s", RENAME_ERROR);
+      return false;
     }
 
-    return result;
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    return _card_state == CardState::READY && ::rename(source.c_str(), destination.c_str()) == 0;
   }
 
   size_t FileManager::readFile(const char* path, void* out_buffer, size_t len, int32_t seek_pos)
   {
-    String full_path = makeFullPath(path);
+    const String full_path = makeFullPath(path);
+    if (full_path.isEmpty() || !out_buffer || len == 0)
+      return 0;
 
-    MutexGuard lock(_sd_mutex);
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    if (_card_state != CardState::READY)
+      return 0;
 
-    int fd = open(full_path.c_str(), O_RDONLY);
+    const int fd = open(full_path.c_str(), O_RDONLY);
     if (fd < 0)
     {
-      log_e("Помилка відкриття файлу: %s", full_path.c_str());
-
+      log_e("%s: %s", OPEN_FILE_ERROR, full_path.c_str());
       return 0;
     }
 
-    if (seek_pos > 0)
-    {
-      off_t result = lseek(fd, seek_pos, SEEK_SET);
-      if (result == -1)
-      {
-        log_e("Помилка встановлення позиції(%d) у файлі %s", seek_pos, full_path.c_str());
-        close(fd);
-
-        return 0;
-      }
-    }
-
-    ssize_t bytes_read = read(fd, out_buffer, len);
-    if (bytes_read < 0)
-    {
-      log_e("Помилка читання файлу %s", full_path.c_str());
-      close(fd);
-
-      return 0;
-    }
-
-    if (bytes_read != static_cast<ssize_t>(len))
-      log_e("Прочитано: [ %zd ]  Очікувалося: [ %zu ]", bytes_read, len);
-
-    close(fd);
+    const size_t bytes_read = readUnlocked(fd, out_buffer, len, seek_pos > 0 ? seek_pos : 0);
+    if (close(fd) != 0)
+      log_e("%s: %s", CLOSE_FILE_ERROR, full_path.c_str());
 
     return bytes_read;
   }
 
   size_t FileManager::readFromFile(FILE* file, void* out_buffer, size_t len, size_t seek_pos)
   {
-    if (!file)
+    if (!file || !out_buffer)
     {
-      log_e("FILE* не повинен бути null");
+      log_e("%s", BAD_ARGUMENTS);
       return 0;
     }
 
     if (len == 0)
       return 0;
 
-    int fd = fileno(file);
-
     MutexGuard lock(_sd_mutex);
+    if (_card_state != CardState::READY)
+      return 0;
 
-    if (seek_pos > 0)
-    {
-      off_t result = lseek(fd, seek_pos, SEEK_SET);
-      if (result == -1)
-      {
-        log_e("Помилка встановлення позиції(%zu) у файлі", seek_pos);
-        return 0;
-      }
-    }
+    return readUnlocked(fileno(file), out_buffer, len, seek_pos);
+  }
 
-    ssize_t bytes_read = read(fd, out_buffer, len);
-    if (bytes_read < 0)
+  size_t FileManager::readUnlocked(int fd, void* buffer, size_t len, size_t offset)
+  {
+    if (offset > 0 && lseek(fd, offset, SEEK_SET) == -1)
     {
-      log_e("Помилка читання з файлу");
+      log_e("%s [%zu]", SEEK_ERROR, offset);
       return 0;
     }
 
-    if (bytes_read != static_cast<ssize_t>(len))
-      log_e("Прочитано: [ %zd ]  Очікувалося: [ %zu ]", bytes_read, len);
-
-    return bytes_read;
-  }
-
-  String FileManager::readFileToStr(const String& path)
-  {
-    if (path.isEmpty())
-      return emptyString;
-
-    size_t file_size = getFileSize(path.c_str());
-
-    if (file_size == 0)
-      return emptyString;
-
-    char* buffer = static_cast<char*>(malloc(file_size + 1));
-
-    if (!buffer)
+    const ssize_t bytes_read = read(fd, buffer, len);
+    if (bytes_read < 0)
     {
-      log_e("Bad memory alloc: %zu b", file_size);
-      return emptyString;
+      log_e("%s", READ_ERROR);
+      return 0;
     }
 
-    size_t bytes_read = readFile(path.c_str(), buffer, file_size);
-    buffer[bytes_read] = '\0';
+    if (static_cast<size_t>(bytes_read) != len)
+      log_e("%s: [ %zd ]  %s: [ %zu ]", READ_COUNT, bytes_read, EXPECTED_COUNT, len);
 
-    String ret;
-    if (bytes_read > 0)
-      ret = buffer;
-
-    free(buffer);
-    return ret;
+    return bytes_read;
   }
 
   bool FileManager::readFromFileExact(FILE* file, void* out_buffer, size_t len, size_t seek_pos)
@@ -310,38 +413,65 @@ namespace pixeler
     return readFromFile(file, out_buffer, len, seek_pos) == len;
   }
 
+  String FileManager::readFileToStr(const String& path)
+  {
+    if (path.isEmpty())
+      return emptyString;
+
+    const size_t file_size = getFileSize(path.c_str());
+    if (file_size == 0 || file_size == SIZE_MAX)
+      return emptyString;
+
+    char* buffer = static_cast<char*>(malloc(file_size + 1));
+    if (!buffer)
+    {
+      log_e("%s: %zu b", ALLOCATION_ERROR, file_size);
+      return emptyString;
+    }
+
+    const size_t bytes_read = readFile(path.c_str(), buffer, file_size);
+    buffer[bytes_read] = '\0';
+    String contents(buffer);
+    free(buffer);
+    return contents;
+  }
+
   size_t FileManager::writeFile(const char* path, const void* buffer, size_t len)
   {
     if (len == 0)
       return 0;
 
-    if (!path || !buffer)
+    const String full_path = makeFullPath(path);
+    if (full_path.isEmpty() || !buffer)
     {
-      log_e("Bad arguments");
+      log_e("%s", BAD_ARGUMENTS);
       return 0;
     }
 
-    String full_path = makeFullPath(path);
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    if (_card_state != CardState::READY)
+      return 0;
 
-    MutexGuard lock(_sd_mutex);
-
-    int fd = open(full_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    const int fd = open(full_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, FILE_PERMISSIONS);
     if (fd < 0)
     {
-      log_e("Помилка відкриття файлу: %s", full_path.c_str());
+      log_e("%s: %s", OPEN_FILE_ERROR, full_path.c_str());
       return 0;
     }
 
-    const size_t written = writeOptimalUnlocked(fd, buffer, len);
+    const size_t written = writeBlocksUnlocked(fd, buffer, len);
+    return finishWriteUnlocked(fd, path) ? written : 0;
+  }
+
+  bool FileManager::finishWriteUnlocked(int fd, const char* path)
+  {
     const bool synced = fsync(fd) == 0;
     const bool closed = close(fd) == 0;
     if (!synced || !closed)
-    {
-      log_e("Помилка завершення запису файлу: %s", path);
-      return 0;
-    }
+      log_e("%s: %s", WRITE_ERROR, path);
 
-    return written;
+    return synced && closed;
   }
 
   bool FileManager::writeFileExact(const char* path, const void* buffer, size_t len)
@@ -356,56 +486,62 @@ namespace pixeler
 
     if (!file || !buffer)
     {
-      log_e("Bad arguments");
+      log_e("%s", BAD_ARGUMENTS);
       return 0;
     }
 
     MutexGuard lock(_sd_mutex);
-    int fd = fileno(file);
-    return writeOptimalUnlocked(fd, buffer, len);
+    if (_card_state != CardState::READY)
+      return 0;
+
+    return writeBlocksUnlocked(fileno(file), buffer, len);
   }
 
-  size_t FileManager::writeOptimalUnlocked(int file_desc, const void* buffer, size_t len)
+  size_t FileManager::writeBlocksUnlocked(int fd, const void* buffer, size_t len)
   {
+    const uint8_t* data = static_cast<const uint8_t*>(buffer);
     size_t total_written = 0;
-    const uint8_t* ptr = static_cast<const uint8_t*>(buffer);
-    unsigned long ts = millis();
+    unsigned long last_yield_ms = millis();
 
     while (total_written < len)
     {
-      const size_t remaining = len - total_written;
-      const size_t chunk = (remaining > OPT_BLOCK_SIZE) ? OPT_BLOCK_SIZE : remaining;
-
-      const ssize_t res = write(file_desc, ptr + total_written, chunk);
-      if (res <= 0)
+      const size_t chunk = std::min(len - total_written, WRITE_BLOCK_SIZE);
+      const ssize_t written = write(fd, data + total_written, chunk);
+      if (written <= 0)
         break;
 
-      total_written += static_cast<size_t>(res);
-
-      if (millis() - ts > IDLE_WD_GUARD_TIME)
+      total_written += static_cast<size_t>(written);
+      if (millis() - last_yield_ms > YIELD_INTERVAL_MS)
       {
-        delay(1);
-        ts = millis();
+        delay(YIELD_DELAY_MS);
+        last_yield_ms = millis();
       }
     }
 
     if (total_written != len)
-      log_e("Записано: [ %zu ]  Очікувалося: [ %zu ]", total_written, len);
+      log_e("%s: [ %zu ]  %s: [ %zu ]", WRITE_COUNT, total_written, EXPECTED_COUNT, len);
 
     return total_written;
   }
 
   FILE* FileManager::openFile(const char* path, const char* mode)
   {
-    String full_path = makeFullPath(path);
+    const String full_path = makeFullPath(path);
+    if (full_path.isEmpty() || !mode)
+      return nullptr;
 
-    MutexGuard lock(_sd_mutex);
-    FILE* f = fopen(full_path.c_str(), mode);
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    if (_card_state != CardState::READY)
+      return nullptr;
 
-    if (!f)
-      log_e("Помилка взяття дескриптора для %s", full_path.c_str());
+    FILE* file = fopen(full_path.c_str(), mode);
+    if (file)
+      _open_files.push_back(file);
+    else
+      log_e("%s: %s", OPEN_FILE_ERROR, full_path.c_str());
 
-    return f;
+    return file;
   }
 
   bool FileManager::closeFile(FILE*& file)
@@ -413,11 +549,25 @@ namespace pixeler
     if (!file)
       return false;
 
-    MutexGuard lock(_sd_mutex);
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    if (_card_state != CardState::READY)
+      return false;
+
+    const auto entry = std::find(_open_files.begin(), _open_files.end(), file);
+    if (entry != _open_files.end())
+      _open_files.erase(entry);
+
+    const bool success = closeStreamUnlocked(file);
+    file = nullptr;
+    return success;
+  }
+
+  bool FileManager::closeStreamUnlocked(FILE* file)
+  {
     const bool flushed = fflush(file) == 0;
     const bool synced = fsync(fileno(file)) == 0;
     const bool closed = fclose(file) == 0;
-    file = nullptr;
     return flushed && synced && closed;
   }
 
@@ -426,616 +576,274 @@ namespace pixeler
     if (!file)
       return false;
 
-    int fd = fileno(file);
-
     MutexGuard lock(_sd_mutex);
+    if (_card_state != CardState::READY)
+      return false;
 
-    off_t result = lseek(fd, pos, mode);
-    if (result == -1)
+    if (lseek(fileno(file), pos, mode) == -1)
     {
-      log_e("Помилка встановлення позиції [%d]", pos);
+      log_e("%s [%d]", SEEK_ERROR, pos);
       return false;
     }
 
     return true;
+  }
+
+  off_t FileManager::currentPosition(FILE* file) const
+  {
+    if (!file)
+      return -1;
+
+    MutexGuard lock(_sd_mutex);
+    return _card_state == CardState::READY ? lseek(fileno(file), 0, SEEK_CUR) : -1;
   }
 
   size_t FileManager::getPos(FILE* file)
   {
-    if (!file)
-      return 0;
-
-    int fd = fileno(file);
-
-    MutexGuard lock(_sd_mutex);
-
-    off_t pos = lseek(fd, 0, SEEK_CUR);
-    if (pos == -1)
-      return 0;
-
-    return pos;
+    const off_t position = currentPosition(file);
+    return position < 0 ? 0 : static_cast<size_t>(position);
   }
 
   size_t FileManager::available(FILE* file, size_t file_size)
   {
-    MutexGuard lock(_sd_mutex);
-    return availableUnlocked(file, file_size);
-  }
-
-  uint8_t FileManager::getCopyProgress() const
-  {
-    return _copy_progress;
-  }
-
-  size_t FileManager::availableUnlocked(FILE* file, size_t file_size)
-  {
-    if (!file)
+    const off_t position = currentPosition(file);
+    if (position < 0 || static_cast<size_t>(position) >= file_size)
       return 0;
 
-    int fd = fileno(file);
-
-    off_t current_pos = lseek(fd, 0, SEEK_CUR);
-    if (current_pos == -1)
-      return 0;
-
-    if (file_size < static_cast<size_t>(current_pos))
-      return 0;
-
-    return file_size - current_pos;
+    return file_size - static_cast<size_t>(position);
   }
 
-  void FileManager::rm()
+  bool FileManager::indexFilesByExt(const char* dir_path, const std::vector<String>& file_ext, std::vector<FileInfo>& out_entries)
   {
-    bool result = false;
-
-    String full_path = makeFullPath(_rm_path.c_str());
-
-    bool is_dir = dirExistSilently(_rm_path.c_str());
-
-    if (!is_dir)
-    {
-      MutexGuard lock(_sd_mutex);
-      result = rmFileUnlocked(full_path.c_str());
-    }
-    else
-    {
-      bool was_mutex_taken = false;
-      _ts = millis();
-      result = rmDirRecursively(full_path.c_str(), was_mutex_taken);
-      if (was_mutex_taken)
-        xSemaphoreGive(_sd_mutex);
-    }
-
-    if (result)
-      log_i("Успішно видалено: %s", full_path.c_str());
-
-    invokeTaskDone(result);
+    return index(dir_path, FILES_BY_EXTENSION, file_ext, out_entries);
   }
 
-  bool FileManager::rmDirRecursively(const char* path, bool& was_mutex_taken)
+  bool FileManager::indexFiles(const char* dir_path, std::vector<FileInfo>& out_entries)
   {
-    bool result = false;
+    return index(dir_path, FILES, {}, out_entries);
+  }
 
-    dirent* dir_entry{nullptr};
+  bool FileManager::indexDirs(const char* dir_path, std::vector<FileInfo>& out_entries)
+  {
+    return index(dir_path, DIRECTORIES, {}, out_entries);
+  }
 
-    if (!was_mutex_taken)
+  bool FileManager::indexAll(const char* dir_path, std::vector<FileInfo>& out_entries)
+  {
+    return index(dir_path, ALL_ENTRIES, {}, out_entries);
+  }
+
+  bool FileManager::index(const char* dir_path, IndexMode mode, const std::vector<String>& file_ext, std::vector<FileInfo>& out_entries)
+  {
+    out_entries.clear();
+    const String full_path = makeFullPath(dir_path);
+    if (full_path.isEmpty())
+      return false;
+
+    out_entries.reserve(INITIAL_INDEX_CAPACITY);
     {
-      xSemaphoreTake(_sd_mutex, portMAX_DELAY);
-      was_mutex_taken = true;
-    }
+      MutexGuard lock(_ACCESS_MUTEX);
+      const auto bus = lockBus();
+      if (_card_state != CardState::READY)
+        return false;
 
-    DIR* dir = opendir(path);
-
-    if (dir)
-    {
-      errno = 0;
-      while (!_is_canceled)
+      DIR* dir = opendir(full_path.c_str());
+      if (!dir)
       {
-        if (!was_mutex_taken)
-        {
-          xSemaphoreTake(_sd_mutex, portMAX_DELAY);
-          was_mutex_taken = true;
-        }
-
-        dir_entry = readdir(dir);
-        if (!dir_entry)
-        {
-          if (!errno)
-            result = true;
-          break;
-        }
-
-        if (std::strcmp(dir_entry->d_name, ".") == 0 || std::strcmp(dir_entry->d_name, "..") == 0)
-          continue;
-
-        String full_path = path;
-        full_path += "/";
-        full_path += dir_entry->d_name;
-
-        uint8_t entr_type = getEntryTypeUnlocked(full_path.c_str(), dir_entry);
-
-        if (entr_type == DT_REG)
-        {
-          result = rmFileUnlocked(full_path.c_str());
-        }
-        else if (entr_type == DT_DIR)
-        {
-          result = rmDirRecursively(full_path.c_str(), was_mutex_taken);
-        }
-        else
-        {
-          log_e("Невідомий тип або не вдалося прочитати: %s", full_path.c_str());
-          result = false;
-        }
-
-        if (!result)
-          break;
-
-        if (millis() - _ts > IDLE_WD_GUARD_TIME)
-        {
-          xSemaphoreGive(_sd_mutex);
-          was_mutex_taken = false;
-          delay(1);
-          xSemaphoreTake(_sd_mutex, portMAX_DELAY);
-          was_mutex_taken = true;
-          _ts = millis();
-        }
+        log_e("%s %s", OPEN_DIR_ERROR, full_path.c_str());
+        return false;
       }
 
-      closedir(dir);
+      bool success = false;
+      unsigned long last_yield_ms = millis();
+      while (true)
+      {
+        if (millis() - last_yield_ms > YIELD_INTERVAL_MS)
+        {
+          delay(YIELD_DELAY_MS);
+          last_yield_ms = millis();
+        }
+
+        errno = 0;
+        const dirent* entry = readdir(dir);
+        if (!entry)
+        {
+          success = errno == 0;
+          if (!success)
+            log_e("%s %s: %d", READ_DIR_ERROR, full_path.c_str(), errno);
+
+          break;
+        }
+
+        const char* name = entry->d_name;
+        if (std::strcmp(name, CURRENT_DIR) == 0 || std::strcmp(name, PARENT_DIR) == 0)
+          continue;
+
+        uint8_t type = entry->d_type;
+        if (type == DT_UNKNOWN)
+        {
+          String entry_path = full_path;
+          if (!entry_path || !entry_path.concat(PATH_SEPARATOR) || !entry_path.concat(name))
+            break;
+
+          type = getEntryTypeUnlocked(entry_path.c_str());
+        }
+
+        const bool is_dir = type == DT_DIR;
+        if (!is_dir && type != DT_REG)
+          continue;
+
+        bool include = mode == ALL_ENTRIES || (is_dir ? mode == DIRECTORIES : mode == FILES);
+        if (!is_dir && mode == FILES_BY_EXTENSION)
+        {
+          for (const String& extension : file_ext)
+          {
+            if (endsWith(name, extension.c_str()))
+            {
+              include = true;
+              break;
+            }
+          }
+        }
+
+        if (include)
+          out_entries.emplace_back(name, is_dir);
+      }
+
+      if (closedir(dir) != 0)
+      {
+        log_e("%s: %s", CLOSE_DIR_ERROR, full_path.c_str());
+        success = false;
+      }
+
+      if (!success)
+      {
+        out_entries.clear();
+        return false;
+      }
     }
 
-    if (_is_canceled)
-      result = false;
-
-    if (result)
-      result = !remove(path);
-    else if (!_is_canceled)
-      log_e("Помилка під час видалення: %s", path);
-
-    return result;
-  }
-
-  bool FileManager::rmDir(const char* path)
-  {
-    String full_path = makeFullPath(path);
-    _is_canceled = false;
-    bool was_mutex_taken = false;
-    _ts = millis();
-    bool result = rmDirRecursively(full_path.c_str(), was_mutex_taken);
-    if (was_mutex_taken)
-      xSemaphoreGive(_sd_mutex);
-    return result;
-  }
-
-  bool FileManager::rmFile(const char* path)
-  {
-    MutexGuard lock(_sd_mutex);
-    return rmFileUnlocked(path, true);
-  }
-
-  bool FileManager::rmFileUnlocked(const char* path, bool make_full)
-  {
-    if (isEmptyStr(path))
-    {
-      log_e("Шлях до файлу не може бути порожнім або null");
-      return false;
-    }
-
-    bool result;
-
-    if (make_full)
-    {
-      String full_path = makeFullPath(path);
-      result = !remove(full_path.c_str());
-
-      if (!result)
-        log_e("Помилка видалення файлу: %s", full_path.c_str());
-    }
-    else
-    {
-      result = !remove(path);
-
-      if (!result)
-        log_e("Помилка видалення файлу: %s", path);
-    }
-
-    return result;
-  }
-
-  void FileManager::rmTask(void* params)
-  {
-    FileManager* instance = static_cast<FileManager*>(params);
-    instance->rm();
+    out_entries.shrink_to_fit();
+    std::sort(out_entries.begin(), out_entries.end());
+    return true;
   }
 
   bool FileManager::startRemoving(const char* path)
   {
-    if (_is_working)
+    if (!isRemovalPathSafe(path))
     {
-      log_e("Вже працює інша задача");
+      log_e("%s", REMOVE_ROOT_ERROR);
       return false;
     }
 
-    if (!exists(path))
-      return false;
-
-    _rm_path = path;
-    _is_canceled = false;
-    _is_working = true;
-
-    BaseType_t result = xTaskCreatePinnedToCore(rmTask, "rmTask", TASK_SIZE, this, 10, nullptr, 0);
-
-    if (result == pdPASS)
-    {
-      log_i("rmTask is working now");
-      return true;
-    }
-    else
-    {
-      _is_working = false;
-      log_e("rmTask was not running");
-      return false;
-    }
-  }
-
-  bool FileManager::rename(const char* old_name, const char* new_name)
-  {
-    if (!exists(old_name))
-      return false;
-
-    String old_n = makeFullPath(old_name);
-    String new_n = makeFullPath(new_name);
-
-    if (new_n.length() >= old_n.length() &&
-        (new_n.c_str()[old_n.length()] == '/' || new_n.c_str()[old_n.length()] == '\0') &&
-        strncmp(old_n.c_str(), new_n.c_str(), old_n.length()) == 0)
-    {
-      log_e("Старе і нове ім'я збігаються або спроба переміщення каталогу до самого себе");
-      return false;
-    }
-
-    MutexGuard lock(_sd_mutex);
-    return !::rename(old_n.c_str(), new_n.c_str());
-  }
-
-  bool FileManager::createFileCopy(const String& from, const String& to)
-  {
-    xSemaphoreTake(_sd_mutex, portMAX_DELAY);
-    bool was_mutex_taken = true;
-
-    int n_fd = open(to.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-
-    if (n_fd < 0)
-    {
-      log_e("Помилка створення файлу: %s", to.c_str());
-      xSemaphoreGive(_sd_mutex);
-      return false;
-    }
-
-    int o_fd = open(from.c_str(), O_RDONLY);
-
-    if (o_fd < 0)
-    {
-      log_e("Помилка читання файлу: %s", from.c_str());
-      close(n_fd);
-      xSemaphoreGive(_sd_mutex);
-      return false;
-    }
-
-    size_t buf_size = 1024;
-    uint8_t* buffer;
-
-    if (psramInit())
-    {
-      buf_size *= 160;
-      buffer = static_cast<uint8_t*>(ps_malloc(buf_size));
-    }
-    else
-    {
-      buf_size *= 16;
-      buffer = static_cast<uint8_t*>(malloc(buf_size));
-    }
-
-    if (!buffer)
-    {
-      close(n_fd);
-      close(o_fd);
-
-      log_e("Помилка виділення пам'яті: %zu b", buf_size);
-      esp_restart();
-    }
-
-    size_t file_size = getFileSizeUnlocked(_copy_from_path.c_str());
-    size_t writed_bytes_counter{0};
-
-    if (file_size > 0)
-    {
-      log_i("Починаю копіювання");
-      log_i("З: %s", from.c_str());
-      log_i("До: %s", to.c_str());
-
-      size_t byte_aval = file_size;
-      _ts = millis();
-      uint8_t old_progress = 0;
-
-      while (!_is_canceled && byte_aval > 0)
-      {
-        if (!was_mutex_taken)
-        {
-          xSemaphoreTake(_sd_mutex, portMAX_DELAY);
-          was_mutex_taken = true;
-        }
-
-        const size_t to_read = (byte_aval < buf_size) ? byte_aval : buf_size;
-        const ssize_t bytes_read = read(o_fd, buffer, to_read);
-
-        if (bytes_read <= 0)
-          break;
-
-        const size_t written = writeOptimalUnlocked(n_fd, buffer, static_cast<size_t>(bytes_read));
-        writed_bytes_counter += written;
-
-        if (written != static_cast<size_t>(bytes_read))
-          break;
-
-        byte_aval -= static_cast<size_t>(bytes_read);
-        _copy_progress = static_cast<uint8_t>((static_cast<float>(writed_bytes_counter) / file_size) * 100.0f);
-
-        if (millis() - _ts > IDLE_WD_GUARD_TIME)
-        {
-          xSemaphoreGive(_sd_mutex);
-          was_mutex_taken = false;
-
-          const uint8_t cur_progress = _copy_progress;
-          if (old_progress != cur_progress)
-          {
-            old_progress = cur_progress;
-            invokeCopyProgressUpd(cur_progress);
-          }
-
-          delay(1);
-          xSemaphoreTake(_sd_mutex, portMAX_DELAY);
-          was_mutex_taken = true;
-          _ts = millis();
-        }
-      }
-    }
-    else
-    {
-      _copy_progress = 100;
-      delay(50);
-    }
-
-    free(buffer);
-
-    fsync(n_fd);
-    close(n_fd);
-    close(o_fd);
-
-    if (was_mutex_taken)
-      xSemaphoreGive(_sd_mutex);
-
-    return writed_bytes_counter == file_size;
-  }
-
-  void FileManager::copyFile()
-  {
-    _copy_to_path = makeUniqueFilename(_copy_to_path);
-
-    String from = makeFullPath(_copy_from_path.c_str());
-    String to = makeFullPath(_copy_to_path.c_str());
-
-    bool result = createFileCopy(from, to);
-
-    if (_is_canceled)
-    {
-      log_i("Копіювання скасовано: %s", from.c_str());
-
-      {
-        MutexGuard lock(_sd_mutex);
-        rmFileUnlocked(to.c_str());
-      }
-
-      invokeTaskDone(false);
-    }
-    else
-    {
-      if (result)
-        log_i("Успішно скопійовано: %s", from.c_str());
-      else
-        log_i("Невдача копіювання: %s", from.c_str());
-
-      invokeTaskDone(result);
-    }
-  }
-
-  void FileManager::copyFileTask(void* params)
-  {
-    FileManager* instance = static_cast<FileManager*>(params);
-    instance->copyFile();
+    return startTask(Task::REMOVE, path, nullptr);
   }
 
   bool FileManager::startCopyingFile(const char* from, const char* to)
   {
-    if (!from || !to)
-    {
-      log_e("Bad arguments");
-      return false;
-    }
-
-    if (_is_working)
-    {
-      log_e("Вже працює інша задача");
-      return false;
-    }
-
-    if (!fileExist(from))
-      return false;
-
-    _copy_from_path = from;
-    _copy_to_path = to;
-
-    _is_canceled = false;
-    _copy_progress = 0;
-    _is_working = true;
-
-    BaseType_t result = xTaskCreatePinnedToCore(copyFileTask, "copyFileTask", TASK_SIZE, this, 10, nullptr, 0);
-
-    if (result == pdPASS)
-    {
-      log_i("copyFileTask is working now");
-      return true;
-    }
-    else
-    {
-      _is_working = false;
-      log_e("copyFileTask was not running");
-      return false;
-    }
+    return startTask(Task::COPY, from, to);
   }
 
-  bool FileManager::index(const char* dir_path, IndexMode mode, const std::vector<String>& file_ext, std::vector<FileInfo>* out_entries)
+  bool FileManager::startTask(Task task, const char* source, const char* destination)
   {
-    out_entries->clear();
-
-    if (!dirExist(dir_path))
-      return false;
-
-    out_entries->reserve(40);
-    String full_path = makeFullPath(dir_path);
-
+    const bool copying = task == Task::COPY;
+    if (isEmptyStr(source) || (copying && isEmptyStr(destination)))
     {
-      MutexGuard lock(_sd_mutex);
-      DIR* dir = opendir(full_path.c_str());
-      if (!dir)
-      {
-        log_e("Помилка відкриття директорії %s", full_path.c_str());
-        return false;
-      }
-
-      dirent* dir_entry{nullptr};
-      unsigned long ts = millis();
-
-      while (true)
-      {
-        errno = 0;
-        dir_entry = readdir(dir);
-        if (!dir_entry)
-        {
-          if (errno != 0)
-          {
-            log_e("Помилка читання директорії %s: %d", full_path.c_str(), errno);
-            closedir(dir);
-            out_entries->clear();
-            return false;
-          }
-          break;
-        }
-        if (std::strcmp(dir_entry->d_name, ".") == 0 || std::strcmp(dir_entry->d_name, "..") == 0)
-          continue;
-
-        uint8_t entr_type = dir_entry->d_type;
-        if (entr_type == DT_UNKNOWN)
-        {
-          String full_name{full_path};
-          full_name += "/";
-          full_name += dir_entry->d_name;
-          entr_type = getEntryTypeUnlocked(full_name.c_str());
-        }
-
-        bool is_dir;
-        if (entr_type == DT_REG)
-          is_dir = false;
-        else if (entr_type == DT_DIR)
-          is_dir = true;
-        else
-          continue;
-
-        switch (mode)
-        {
-          case INDX_MODE_DIR:
-            if (is_dir)
-              out_entries->emplace_back(dir_entry->d_name, true);
-            break;
-
-          case INDX_MODE_FILES:
-            if (!is_dir)
-              out_entries->emplace_back(dir_entry->d_name, false);
-            break;
-
-          case INDX_MODE_FILES_EXT:
-            if (!is_dir)
-            {
-              for (const String& i : file_ext)
-              {
-                if (endsWith(dir_entry->d_name, i.c_str()))
-                {
-                  out_entries->emplace_back(dir_entry->d_name, false);
-                  break;
-                }
-              }
-            }
-            break;
-
-          case INDX_MODE_ALL:
-            out_entries->emplace_back(dir_entry->d_name, is_dir);
-            break;
-        }
-
-        if (millis() - ts > IDLE_WD_GUARD_TIME)
-        {
-          delay(1);
-          ts = millis();
-        }
-      }
-
-      closedir(dir);
+      log_e("%s", BAD_ARGUMENTS);
+      return false;
     }
 
-    out_entries->shrink_to_fit();
-    std::sort(out_entries->begin(), out_entries->end());
+    if (isWorking())
+    {
+      log_e("%s", BUSY_ERROR);
+      return false;
+    }
 
+    const bool found = copying ? fileExist(source) : exists(source);
+    if (!found)
+      return false;
+
+    portENTER_CRITICAL(&_state_lock);
+    const bool can_start = _card_state == CardState::READY && !isWorking();
+    if (can_start)
+    {
+      _is_canceled = false;
+      _active_task = task;
+    }
+    portEXIT_CRITICAL(&_state_lock);
+
+    if (!can_start)
+      return false;
+
+    _source_path = source;
+    if (copying)
+    {
+      _copy_to_path = destination;
+      _copy_progress = 0;
+    }
+
+    if (_source_path != source || (copying && _copy_to_path != destination))
+    {
+      log_e("%s", ALLOCATION_ERROR);
+      finishTask();
+      return false;
+    }
+
+    const char* task_name = copying ? COPY_TASK_NAME : REMOVE_TASK_NAME;
+    if (xTaskCreatePinnedToCore(runTask, task_name, TASK_STACK_BYTES, this, TASK_PRIORITY, nullptr, TASK_CORE) != pdPASS)
+    {
+      log_e("%s %s", task_name, TASK_FAILED);
+      finishTask();
+      return false;
+    }
+
+    log_i("%s %s", task_name, TASK_STARTED);
     return true;
   }
 
-  bool FileManager::indexFilesByExt(const char* dir_path, const std::vector<String>& file_ext, std::vector<FileInfo>* out_entries)
+  void FileManager::runTask(void* params)
   {
-    return index(dir_path, INDX_MODE_FILES_EXT, file_ext, out_entries);
-  }
+    FileManager* manager = static_cast<FileManager*>(params);
+    bool result = false;
+    if (!manager->_is_canceled)
+      result = manager->_active_task == Task::REMOVE ? manager->removeEntry() : manager->copyFile();
 
-  bool FileManager::indexFiles(const char* dir_path, std::vector<FileInfo>* out_entries)
-  {
-    return index(dir_path, INDX_MODE_FILES, {}, out_entries);
-  }
+    manager->_last_task_result = result;
 
-  bool FileManager::indexDirs(const char* dir_path, std::vector<FileInfo>* out_entries)
-  {
-    return index(dir_path, INDX_MODE_DIR, {}, out_entries);
-  }
+    if (manager->_card_state != CardState::RESTARTING && manager->_done_handler)
+      manager->_done_handler(result, manager->_done_arg);
 
-  bool FileManager::indexAll(const char* dir_path, std::vector<FileInfo>* out_entries)
-  {
-    return index(dir_path, INDX_MODE_ALL, {}, out_entries);
-  }
-
-  void FileManager::invokeTaskDone(bool result)
-  {
-    _last_task_result = result;
-    _is_working = false;
-
-    if (_done_handler)
-      _done_handler(result, _done_arg);
-
+    manager->finishTask();
     vTaskDelete(nullptr);
   }
 
-  void FileManager::invokeCopyProgressUpd(uint8_t progress)
+  void FileManager::finishTask()
   {
-    if (!_copy_progress_handler)
+    portENTER_CRITICAL(&_state_lock);
+    _active_task = Task::IDLE;
+    const bool restart = _card_state == CardState::RESTARTING;
+    portEXIT_CRITICAL(&_state_lock);
+    if (!restart)
       return;
 
-    _copy_progress_handler(progress, _copy_progress_arg);
+    log_e("%s", RESTART_MESSAGE);
+    while (true)
+    {
+      portENTER_CRITICAL(&_state_lock);
+      const bool drained = _active_removals == 0;
+      portEXIT_CRITICAL(&_state_lock);
+      if (drained)
+        break;
+
+      delay(YIELD_DELAY_MS);
+    }
+
+    {
+      MutexGuard lock(_ACCESS_MUTEX);
+      releaseCardUnlocked();
+    }
+
+    esp_restart();
   }
 
   void FileManager::cancel()
@@ -1043,21 +851,9 @@ namespace pixeler
     _is_canceled = true;
   }
 
-  void FileManager::onTaskDone(TaskDoneHandler handler, void* arg)
-  {
-    _done_handler = handler;
-    _done_arg = arg;
-  }
-
-  void FileManager::onCopyProgress(CopyProgressHandler handler, void* arg)
-  {
-    _copy_progress_handler = handler;
-    _copy_progress_arg = arg;
-  }
-
   bool FileManager::isWorking() const
   {
-    return _is_working;
+    return _active_task != Task::IDLE;
   }
 
   bool FileManager::lastTaskResult() const
@@ -1065,33 +861,368 @@ namespace pixeler
     return _last_task_result;
   }
 
-  //------------------------------------------------------------------------------------------------------------------------
-
-  bool FileManager::isMounted() const
+  uint8_t FileManager::getCopyProgress() const
   {
-    if (_pdrv == 0xFF)
+    return _copy_progress;
+  }
+
+  template <typename Handler>
+  void FileManager::setHandler(Handler& current, void*& current_arg, Handler& handler, void* arg)
+  {
+    portENTER_CRITICAL(&_state_lock);
+    const bool violation = isWorking();
+    if (violation)
     {
-      log_e("Карту пам'яті не примонтовано");
+      _card_state = CardState::RESTARTING;
+      _is_canceled = true;
+    }
+    else if (_card_state != CardState::RESTARTING)
+    {
+      current.swap(handler);
+      current_arg = arg;
+    }
+    portEXIT_CRITICAL(&_state_lock);
+
+    if (violation)
+      log_e("%s", HANDLER_ERROR);
+  }
+
+  void FileManager::onTaskDone(TaskDoneHandler handler, void* arg)
+  {
+    setHandler(_done_handler, _done_arg, handler, arg);
+  }
+
+  void FileManager::onCopyProgress(CopyProgressHandler handler, void* arg)
+  {
+    setHandler(_copy_progress_handler, _copy_progress_arg, handler, arg);
+  }
+
+  void FileManager::notifyCopyProgress(uint8_t progress)
+  {
+    if (!_is_canceled && _copy_progress_handler)
+      _copy_progress_handler(progress, _copy_progress_arg);
+  }
+
+  bool FileManager::removeEntry()
+  {
+    const String full_path = makeFullPath(_source_path.c_str());
+    if (full_path.isEmpty())
+      return false;
+
+    bool removed;
+    {
+      MutexGuard lock(_sd_mutex);
+      if (getEntryTypeUnlocked(full_path.c_str()) == DT_DIR)
+      {
+        unsigned long last_yield_ms = millis();
+        removed = rmDirRecursively(full_path.c_str(), last_yield_ms);
+      }
+      else
+      {
+        removed = !_is_canceled && rmFileUnlocked(full_path.c_str());
+      }
+    }
+
+    if (removed)
+      log_i("%s: %s", REMOVE_SUCCESS, full_path.c_str());
+
+    return removed;
+  }
+
+  bool FileManager::rmFile(const char* path)
+  {
+    if (isEmptyStr(path))
+    {
+      log_e("%s", BAD_ARGUMENTS);
       return false;
     }
 
+    const String full_path = makeFullPath(path);
+    if (full_path.isEmpty())
+      return false;
+
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    return _card_state == CardState::READY && rmFileUnlocked(full_path.c_str());
+  }
+
+  bool FileManager::rmFileUnlocked(const char* path)
+  {
+    if (remove(path) == 0)
+      return true;
+
+    log_e("%s: %s", REMOVE_FILE_ERROR, path);
+    return false;
+  }
+
+  bool FileManager::rmDir(const char* path)
+  {
+    if (!isRemovalPathSafe(path))
+    {
+      log_e("%s", REMOVE_ROOT_ERROR);
+      return false;
+    }
+
+    const String full_path = makeFullPath(path);
+    if (full_path.isEmpty())
+      return false;
+
+    portENTER_CRITICAL(&_state_lock);
+    const bool ready = _card_state == CardState::READY;
+    if (ready)
+    {
+      ++_active_removals;
+      if (!isWorking())
+        _is_canceled = false;
+    }
+    portEXIT_CRITICAL(&_state_lock);
+    if (!ready)
+      return false;
+
+    bool removed;
+    {
+      MutexGuard lock(_sd_mutex);
+      unsigned long last_yield_ms = millis();
+      removed = rmDirRecursively(full_path.c_str(), last_yield_ms);
+    }
+
+    portENTER_CRITICAL(&_state_lock);
+    --_active_removals;
+    portEXIT_CRITICAL(&_state_lock);
+    return removed;
+  }
+
+  bool FileManager::rmDirRecursively(const char* path, unsigned long& last_yield_ms)
+  {
+    DIR* dir = opendir(path);
+    if (!dir)
+    {
+      log_e("%s: %s", OPEN_DIR_ERROR, path);
+      return false;
+    }
+
+    bool reached_end = false;
+    while (!_is_canceled)
+    {
+      errno = 0;
+      const dirent* entry = readdir(dir);
+      if (!entry)
+      {
+        reached_end = errno == 0;
+        break;
+      }
+
+      const char* name = entry->d_name;
+      if (std::strcmp(name, CURRENT_DIR) == 0 || std::strcmp(name, PARENT_DIR) == 0)
+        continue;
+
+      String entry_path = path;
+      if (!entry_path || !entry_path.concat(PATH_SEPARATOR) || !entry_path.concat(name))
+        break;
+
+      uint8_t type = entry->d_type;
+      if (type == DT_UNKNOWN)
+        type = getEntryTypeUnlocked(entry_path.c_str());
+
+      if (type == DT_REG)
+      {
+        if (!rmFileUnlocked(entry_path.c_str()))
+          break;
+      }
+      else if (type == DT_DIR)
+      {
+        if (!rmDirRecursively(entry_path.c_str(), last_yield_ms))
+          break;
+      }
+      else
+      {
+        log_e("%s: %s", UNKNOWN_ENTRY, entry_path.c_str());
+        break;
+      }
+
+      if (millis() - last_yield_ms > YIELD_INTERVAL_MS)
+      {
+        xSemaphoreGive(_sd_mutex);
+        delay(YIELD_DELAY_MS);
+        xSemaphoreTake(_sd_mutex, portMAX_DELAY);
+        last_yield_ms = millis();
+      }
+    }
+
+    const bool closed = closedir(dir) == 0;
+    if (_is_canceled)
+      return false;
+
+    if (!reached_end || !closed || remove(path) != 0)
+    {
+      log_e("%s: %s", REMOVE_ERROR, path);
+      return false;
+    }
+
+    return true;
+  }
+
+  bool FileManager::copyFile()
+  {
+    _copy_to_path = makeUniqueFilename(_copy_to_path);
+    if (_copy_to_path.isEmpty())
+      return false;
+
+    const String from = makeFullPath(_source_path.c_str());
+    const String to = makeFullPath(_copy_to_path.c_str());
+    if (from.isEmpty() || to.isEmpty())
+      return false;
+
+    const bool copied = createFileCopy(from.c_str(), to.c_str());
+    if (copied)
+      log_i("%s: %s", COPY_SUCCESS, from.c_str());
+    else if (_is_canceled)
+      log_i("%s: %s", COPY_CANCELED, from.c_str());
+    else
+      log_i("%s: %s", COPY_ERROR, from.c_str());
+
+    return copied;
+  }
+
+  int FileManager::openCopySourceUnlocked(const char* path, size_t& file_size)
+  {
+    const int fd = open(path, O_RDONLY);
+    if (fd < 0)
+    {
+      log_e("%s: %s", OPEN_FILE_ERROR, path);
+      return -1;
+    }
+
+    struct stat info;
+    if (fstat(fd, &info) != 0)
+    {
+      log_e("%s: %s", READ_ERROR, path);
+      if (close(fd) != 0)
+        log_e("%s: %s", CLOSE_FILE_ERROR, path);
+
+      return -1;
+    }
+
+    file_size = static_cast<size_t>(info.st_size);
+    return fd;
+  }
+
+  bool FileManager::createFileCopy(const char* from, const char* to)
+  {
     MutexGuard lock(_sd_mutex);
+    if (_is_canceled)
+      return false;
+
+    size_t file_size;
+    const int source_fd = openCopySourceUnlocked(from, file_size);
+    if (source_fd < 0)
+      return false;
+
+    const int destination_fd = open(to, O_WRONLY | O_CREAT | O_EXCL, FILE_PERMISSIONS);
+    if (destination_fd < 0)
+    {
+      log_e("%s: %s", CREATE_FILE_ERROR, to);
+      if (close(source_fd) != 0)
+        log_e("%s: %s", CLOSE_FILE_ERROR, from);
+
+      return false;
+    }
+
+    size_t remaining = file_size;
+    if (file_size == 0)
+    {
+      _copy_progress = COPY_COMPLETE;
+      delay(EMPTY_COPY_DELAY_MS);
+    }
+    else
+    {
+      const bool use_psram = psramInit();
+      const size_t buffer_size = std::min(file_size, use_psram ? PSRAM_COPY_BUFFER_SIZE : RAM_COPY_BUFFER_SIZE);
+      void* buffer = use_psram ? ps_malloc(buffer_size) : malloc(buffer_size);
+      if (!buffer)
+      {
+        close(destination_fd);
+        close(source_fd);
+        log_e("%s: %zu b", ALLOCATION_ERROR, buffer_size);
+        esp_restart();
+      }
+
+      log_i("%s", COPY_STARTED);
+      log_i("%s: %s", COPY_SOURCE, from);
+      log_i("%s: %s", COPY_DESTINATION, to);
+
+      unsigned long last_yield_ms = millis();
+      uint8_t reported_progress = 0;
+      while (!_is_canceled && remaining > 0)
+      {
+        const size_t chunk = std::min(remaining, buffer_size);
+        const ssize_t bytes_read = read(source_fd, buffer, chunk);
+        if (bytes_read <= 0)
+          break;
+
+        const size_t written = writeBlocksUnlocked(destination_fd, buffer, bytes_read);
+        if (written != static_cast<size_t>(bytes_read))
+          break;
+
+        remaining -= written;
+        const float fraction = static_cast<float>(file_size - remaining) / file_size;
+        const uint8_t progress = static_cast<uint8_t>(fraction * COPY_COMPLETE);
+        _copy_progress = progress;
+
+        if (millis() - last_yield_ms > YIELD_INTERVAL_MS)
+        {
+          // Даємо IDLE0 повний тік, поки FileServer ще чекає на м'ютекс карти.
+          delay(YIELD_DELAY_MS);
+          xSemaphoreGive(_sd_mutex);
+          if (reported_progress != progress)
+          {
+            reported_progress = progress;
+            notifyCopyProgress(progress);
+          }
+
+          delay(YIELD_DELAY_MS);
+          xSemaphoreTake(_sd_mutex, portMAX_DELAY);
+          last_yield_ms = millis();
+        }
+      }
+
+      free(buffer);
+    }
+
+    const bool saved = finishWriteUnlocked(destination_fd, to);
+    const bool closed = close(source_fd) == 0;
+    if (_is_canceled)
+    {
+      rmFileUnlocked(to);
+      return false;
+    }
+
+    return remaining == 0 && saved && closed;
+  }
+
+  bool FileManager::isMounted() const
+  {
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    if (_card_state != CardState::READY)
+    {
+      log_e("%s", NOT_MOUNTED);
+      return false;
+    }
+
     return isMountedUnlocked();
   }
 
   bool FileManager::isMountedUnlocked() const
   {
-    String path_to_root = SD_MOUNTPOINT;
-    path_to_root += "/";
-
-    struct stat st;
-    if (stat(path_to_root.c_str(), &st) != 0)
+    struct stat info;
+    if (stat(ROOT_PATH, &info) != 0)
     {
-      log_e("Помилка читання stat під час монтування SD");
+      log_e("%s", ROOT_STAT_ERROR);
       return false;
     }
 
-    return S_ISDIR(st.st_mode);
+    return S_ISDIR(info.st_mode);
   }
 
   void FileManager::enableSdPower()
@@ -1099,221 +1230,264 @@ namespace pixeler
 #ifdef SD_PIN_PWR_ON
     pinMode(SD_PIN_PWR_ON, OUTPUT);
     digitalWrite(SD_PIN_PWR_ON, !SD_PWR_ON_LVL);
-    delay(200);
-
+    delay(POWER_DELAY_MS);
     digitalWrite(SD_PIN_PWR_ON, SD_PWR_ON_LVL);
-    delay(200);
-#endif  // #ifdef SD_PIN_PWR_ON
+    delay(POWER_DELAY_MS);
+#endif
   }
 
   bool FileManager::mount(SemaphoreHandle_t bus_mutex)
   {
-    if (_pdrv != 0xFF)
+    MutexGuard lock(_ACCESS_MUTEX);
+    const CardState state = _card_state;
+    if (state == CardState::READY)
     {
-      log_i("Карту пам'яті було примонтовано раніше");
+      log_i("%s", ALREADY_MOUNTED);
       return true;
     }
 
-    if (_sd_mutex && !_is_ext_lock)
-      vSemaphoreDelete(_sd_mutex);
+    if (state != CardState::UNMOUNTED)
+      return false;
 
-    if (!bus_mutex)
+    _sd_mutex = bus_mutex ? bus_mutex : _ACCESS_MUTEX;
+    bool mounted;
     {
-      _sd_mutex = xSemaphoreCreateMutex();
-      if (!_sd_mutex)
+      const auto bus = lockBus();
+      mounted = mountCardUnlocked();
+      if (mounted)
       {
-        log_e("Помилка створення SD-мютекса");
-        esp_restart();
+        delay(MOUNT_DELAY_MS);
+        mounted = _pdrv != INVALID_DRIVE && isMountedUnlocked();
+        if (!mounted)
+        {
+          log_e("%s", MOUNT_CHECK_ERROR);
+          unmountCardUnlocked();
+        }
       }
-
-      _is_ext_lock = false;
     }
+
+    if (mounted)
+      log_i("%s", MOUNT_SUCCESS);
     else
-    {
-      _sd_mutex = bus_mutex;
-      _is_ext_lock = true;
-    }
+      _sd_mutex = _ACCESS_MUTEX;
 
-    MutexGuard lock(_sd_mutex);
+    _card_state = mounted ? CardState::READY : CardState::UNMOUNTED;
+    return mounted;
+  }
 
 #ifdef SD_TYPE_SPI
+  bool FileManager::mountCardUnlocked()
+  {
     enableSdPower();
-
     pinMode(SDSPI_PIN_CS, OUTPUT);
     digitalWrite(SDSPI_PIN_CS, HIGH);
 
-    SPI_Bus::init(SDSPI_BUS, SDSPI_PIN_SCLK, SDSPI_PIN_MISO, SDSPI_PIN_MOSI);
-    SPIClass* spi = SPI_Bus::getSpi4Bus(SDSPI_BUS);
+    if (!SPI_Bus::init(SDSPI_BUS, SDSPI_PIN_SCLK, SDSPI_PIN_MISO, SDSPI_PIN_MOSI))
+      return false;
 
+    SPIClass* spi = SPI_Bus::getSpi4Bus(SDSPI_BUS);
     if (!spi || !spi->begin())
     {
-      log_e("Некоректна шина SPI або помилка ініціалізації шини");
+      log_e("%s", SPI_ERROR);
       return false;
     }
 
     _pdrv = sdcard_init(SDSPI_PIN_CS, spi, SDSPI_FREQUENCY);
-    if (_pdrv == 0xFF)
+    if (_pdrv == INVALID_DRIVE)
     {
-      log_e("Помилка ініціалізації SD");
+      log_e("%s", SD_INIT_ERROR);
       return false;
     }
 
     if (!sdcard_mount(_pdrv, SD_MOUNTPOINT, SD_MAX_FILES, false))
     {
-      sdcard_unmount(_pdrv);
-      sdcard_uninit(_pdrv);
-      _pdrv = 0xFF;
-      log_e("Помилка монтування SD");
+      unmountCardUnlocked();
+      log_e("%s", MOUNT_ERROR);
       return false;
     }
 
-#else  // #ifdef SD_TYPE_MMC
-    sdmmc_slot_config_t slot_config = SDMMC_SLOT_CONFIG_DEFAULT();
-    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-    host.max_freq_khz = SDMMC_FREQ;
+    return true;
+  }
 
-#ifdef SDMMC_MODE_1_BIT
-    host.flags = SDMMC_HOST_FLAG_1BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
-    slot_config.width = 1;
+  void FileManager::unmountCardUnlocked()
+  {
+    const bool unmounted = sdcard_unmount(_pdrv) == 0;
+    const bool released = sdcard_uninit(_pdrv) == 0;
+    if (!unmounted || !released)
+      log_e("%s", UNMOUNT_ERROR);
+    else
+      log_i("%s", UNMOUNT_DONE);
+
+    _pdrv = INVALID_DRIVE;
+  }
 #else
-    host.flags = SDMMC_HOST_FLAG_4BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
-    slot_config.width = 4;
-#endif  //  #ifdef SDMMC_MODE_1_BIT
-
-#ifndef SDMMC_SLOT
-#error "Не вказано слот SDMMC"
-#elif SDMMC_SLOT != SDMMC_HOST_SLOT_0 && SDMMC_SLOT != SDMMC_HOST_SLOT_1
-#error "Некоректний слот SDMMC"
+  /**
+   * @brief Налаштовує ширину шини та піни слота SDMMC для вибраної плати.
+   *
+   * @return Конфігурація слота для драйвера SDMMC.
+   */
+  static sdmmc_slot_config_t makeSlotConfig()
+  {
+    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+#ifdef SDMMC_MODE_1_BIT
+    slot.width = 1;
+#else
+    slot.width = 4;
 #endif
-
-    host.slot = SDMMC_SLOT;
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3) || (SDMMC_SLOT == SDMMC_HOST_SLOT_1 && defined(CONFIG_IDF_TARGET_ESP32P4))
-    slot_config.clk = static_cast<gpio_num_t>(SDMMC_PIN_CLK);
-    slot_config.cmd = static_cast<gpio_num_t>(SDMMC_PIN_CMD);
-    slot_config.d0 = static_cast<gpio_num_t>(SDMMC_PIN_D0);
-
+    slot.clk = static_cast<gpio_num_t>(SDMMC_PIN_CLK);
+    slot.cmd = static_cast<gpio_num_t>(SDMMC_PIN_CMD);
+    slot.d0 = static_cast<gpio_num_t>(SDMMC_PIN_D0);
 #ifndef SDMMC_MODE_1_BIT
-    slot_config.d1 = static_cast<gpio_num_t>(SDMMC_PIN_D1);
-    slot_config.d2 = static_cast<gpio_num_t>(SDMMC_PIN_D2);
-    slot_config.d3 = static_cast<gpio_num_t>(SDMMC_PIN_D3);
+    slot.d1 = static_cast<gpio_num_t>(SDMMC_PIN_D1);
+    slot.d2 = static_cast<gpio_num_t>(SDMMC_PIN_D2);
+    slot.d3 = static_cast<gpio_num_t>(SDMMC_PIN_D3);
+#else
+    slot.d1 = GPIO_NUM_0;
+    slot.d2 = GPIO_NUM_0;
+    slot.d3 = GPIO_NUM_0;
+#endif
+#else
+    slot.clk = GPIO_NUM_0;
+    slot.cmd = GPIO_NUM_0;
+    slot.d0 = GPIO_NUM_0;
+    slot.d1 = GPIO_NUM_0;
+    slot.d2 = GPIO_NUM_0;
+    slot.d3 = GPIO_NUM_0;
+#endif
+    slot.d4 = GPIO_NUM_0;
+    slot.d5 = GPIO_NUM_0;
+    slot.d6 = GPIO_NUM_0;
+    slot.d7 = GPIO_NUM_0;
+    return slot;
+  }
 
-#else  // Якщо 1 бітний режим
-    slot_config.d1 = GPIO_NUM_0;
-    slot_config.d2 = GPIO_NUM_0;
-    slot_config.d3 = GPIO_NUM_0;
-
-#endif  //  #ifndef SDMMC_MODE_1_BIT
-
-#else  // P4 на 0-вому або ESP32 з фіксованими пінами слота
-    slot_config.clk = GPIO_NUM_0;
-    slot_config.cmd = GPIO_NUM_0;
-    slot_config.d0 = GPIO_NUM_0;
-    slot_config.d1 = GPIO_NUM_0;
-    slot_config.d2 = GPIO_NUM_0;
-    slot_config.d3 = GPIO_NUM_0;
-
+  bool FileManager::mountCardUnlocked()
+  {
+    const sdmmc_slot_config_t slot = makeSlotConfig();
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.max_freq_khz = SDMMC_FREQ;
+    host.slot = SDMMC_SLOT;
+#ifdef SDMMC_MODE_1_BIT
+    host.flags = SDMMC_HOST_FLAG_1BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
+#else
+    host.flags = SDMMC_HOST_FLAG_4BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
 #endif
 
-    slot_config.d4 = GPIO_NUM_0;
-    slot_config.d5 = GPIO_NUM_0;
-    slot_config.d6 = GPIO_NUM_0;
-    slot_config.d7 = GPIO_NUM_0;
-
-    // ---------------------------------------------
 #if defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
-    sd_pwr_ctrl_ldo_config_t ldo_config = {
-        .ldo_chan_id = SDMMC_POWER_CHANNEL,
-    };
-    sd_pwr_ctrl_handle_t pwr_ctrl_handle = nullptr;
-
-    const esp_err_t pwr_ret = sd_pwr_ctrl_new_on_chip_ldo(&ldo_config, &pwr_ctrl_handle);
-    if (pwr_ret != ESP_OK)
+    const sd_pwr_ctrl_ldo_config_t ldo_config = {.ldo_chan_id = SDMMC_POWER_CHANNEL};
+    const esp_err_t power_result = sd_pwr_ctrl_new_on_chip_ldo(&ldo_config, &host.pwr_ctrl_handle);
+    if (power_result != ESP_OK)
     {
-      log_e("Помилка створення sd_pwr_ctrl драйвера: %s. Підключіть зовнішнє живлення.", esp_err_to_name(pwr_ret));
+      log_e("%s: %s", POWER_INIT_ERROR, esp_err_to_name(power_result));
       return false;
     }
-    host.pwr_ctrl_handle = pwr_ctrl_handle;
-#endif  // SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+#endif
 
     enableSdPower();
-
-    // ---------------------------------------------
-
-    esp_vfs_fat_sdmmc_mount_config_t mount_config = {
+    const esp_vfs_fat_sdmmc_mount_config_t mount_config = {
         .format_if_mount_failed = false,
         .max_files = SD_MAX_FILES,
         .allocation_unit_size = 0,
         .disk_status_check_enable = false,
         .use_one_fat = false};
 
-    const esp_err_t mount_ret = esp_vfs_fat_sdmmc_mount(SD_MOUNTPOINT, &host, &slot_config, &mount_config, &_card);
-    if (mount_ret != ESP_OK)
+    const esp_err_t result = esp_vfs_fat_sdmmc_mount(SD_MOUNTPOINT, &host, &slot, &mount_config, &_card);
+    if (result != ESP_OK)
     {
-      if (mount_ret == ESP_FAIL)
-      {
-        log_e("Помилка монтування файлової системи. Відформатуйте карту пам'яті в FAT32.");
-      }
+      if (result == ESP_FAIL)
+        log_e("%s", MOUNT_ERROR);
       else
-      {
-        log_e("Помилка ініціалізації SD: %s", esp_err_to_name(mount_ret));
-      }
+        log_e("%s: %s", SD_INIT_ERROR, esp_err_to_name(result));
+
+#if defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+      if (sd_pwr_ctrl_del_on_chip_ldo(host.pwr_ctrl_handle) != ESP_OK)
+        log_e("%s", POWER_RELEASE_ERROR);
+#endif
       _card = nullptr;
       return false;
     }
 
     _pdrv = ff_diskio_get_pdrv_card(_card);
-
-#endif  // #ifdef SD_TYPE_MMC
-
-    // ---------------------------------------------
-
-    delay(10);
-    bool result = isMountedUnlocked();
-
-    if (result)
-      log_i("Карту пам'яті примонтовано");
-    else
-      log_e("Помилка перевірки стану монтування SD");
-
-    return result;
+    return true;
   }
+
+  void FileManager::unmountCardUnlocked()
+  {
+#if defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+    sd_pwr_ctrl_handle_t power = _card->host.pwr_ctrl_handle;
+#endif
+    const esp_err_t result = esp_vfs_fat_sdcard_unmount(SD_MOUNTPOINT, _card);
+    if (result != ESP_OK)
+      log_e("%s: %s", UNMOUNT_ERROR, esp_err_to_name(result));
+    else
+      log_i("%s", UNMOUNT_DONE);
+
+#if defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+    if (sd_pwr_ctrl_del_on_chip_ldo(power) != ESP_OK)
+      log_e("%s", POWER_RELEASE_ERROR);
+#endif
+    _card = nullptr;
+    _pdrv = INVALID_DRIVE;
+  }
+#endif
 
   void FileManager::unmount()
   {
-    if (_pdrv == 0xFF)
+    if (xSemaphoreTake(_ACCESS_MUTEX, 0) != pdTRUE)
+    {
+      log_w("%s", UNMOUNT_BUSY);
+      return;
+    }
+
+    const size_t open_files = _open_files.size();
+    portENTER_CRITICAL(&_state_lock);
+    const CardState state = _card_state;
+    const bool task_running = isWorking();
+    const bool busy = state != CardState::READY || _active_removals != 0;
+    const bool can_unmount = !busy && !task_running && open_files == 0;
+    if (can_unmount)
+      _card_state = CardState::UNMOUNTING;
+    portEXIT_CRITICAL(&_state_lock);
+
+    if (can_unmount)
+    {
+      releaseCardUnlocked();
+      _card_state = CardState::UNMOUNTED;
+    }
+    xSemaphoreGive(_ACCESS_MUTEX);
+
+    if (can_unmount || state == CardState::UNMOUNTED)
       return;
 
+    if (task_running)
+      log_w("%s", UNMOUNT_TASK);
+    else if (busy)
+      log_w("%s", UNMOUNT_BUSY);
+    else
+      log_w("%s: %zu", UNMOUNT_FILES, open_files);
+  }
+
+  void FileManager::releaseCardUnlocked()
+  {
     {
-      MutexGuard lock(_sd_mutex);
+      const auto bus = lockBus();
+      for (FILE* file : _open_files)
+        if (!closeStreamUnlocked(file))
+          log_e("%s", CLOSE_FILE_ERROR);
 
-#ifdef SD_TYPE_SPI
-      sdcard_unmount(_pdrv);
-      sdcard_uninit(_pdrv);
-
-#else  // #ifdef SD_TYPE_MMC
-      if (_card)
-      {
-        esp_vfs_fat_sdcard_unmount(SD_MOUNTPOINT, _card);
-        _card = nullptr;
-      }
-
-#endif  // #ifdef SD_TYPE_MMC
-
-      _pdrv = 0xFF;
-      delay(10);
-
+      _open_files.clear();
+      unmountCardUnlocked();
+      delay(MOUNT_DELAY_MS);
 #ifdef SD_PIN_PWR_ON
       digitalWrite(SD_PIN_PWR_ON, !SD_PWR_ON_LVL);
       pinMode(SD_PIN_PWR_ON, INPUT);
-
-#endif  // #ifdef SD_PIN_PWR_ON
+#endif
     }
 
-    if (!_is_ext_lock)
-      vSemaphoreDelete(_sd_mutex);
-
-    _sd_mutex = nullptr;
+    if (_card_state != CardState::RESTARTING)
+      _sd_mutex = _ACCESS_MUTEX;
   }
 
   FileManager _fs;
