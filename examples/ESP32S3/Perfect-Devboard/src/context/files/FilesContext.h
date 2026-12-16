@@ -64,6 +64,7 @@ private:
     ID_ITEM_COPY,
     ID_ITEM_REMOVE,
     ID_ITEM_NEW_DIR,
+    ID_ITEM_NEW_FILE,
     ID_ITEM_EXECUTE,
     ID_ITEM_SET_WALLPP,
     ID_ITEM_RENAME,
@@ -178,7 +179,7 @@ private:
   void showSettings();
 
   /**
-   * @brief Відкриває діалог створення каталогу або перейменування.
+   * @brief Відкриває діалог створення або перейменування файлу чи каталогу.
    *
    * @param command Команда контекстного меню.
    */

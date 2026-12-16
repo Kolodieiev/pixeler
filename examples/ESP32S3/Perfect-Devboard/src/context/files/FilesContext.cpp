@@ -60,6 +60,8 @@ static constexpr char INVALID_FILENAME_CHARS[] = "\\/:*?\"<>|";
 static constexpr char STR_POSITION_START[] = "[";
 static constexpr char STR_POSITION_END[] = "]";
 static constexpr char STR_EMPTY_POSITION[] = "[0/0]";
+static constexpr char STR_NEW_FILE[] = "Новий файл";
+static constexpr char STR_CREATE_FILE_MODE[] = "wx";
 static constexpr char STR_READ[] = "Читати";
 static constexpr char STR_PLAY[] = "Відтворити";
 static constexpr char STR_SHOW_HIDDEN[] = "Показувати приховані";
@@ -423,6 +425,7 @@ void FilesContext::showContextMenu()
     addContextMenuItem(ID_ITEM_PASTE, STR_PASTE);
 
   addContextMenuItem(ID_ITEM_NEW_DIR, STR_NEW_DIR);
+  addContextMenuItem(ID_ITEM_NEW_FILE, STR_NEW_FILE);
 
   const uint16_t id = _files_list->getCurrItemID();
   if (id > 0 && id <= _files.size())
@@ -553,7 +556,24 @@ void FilesContext::handleDialogInput()
   if (action == InputKeyboard::Action::SUBMIT)
   {
     const String& name = _dialog_txt->getText();
-    saved = _dialog_command == ID_ITEM_RENAME ? _explorer.rename(_old_name, name) : _explorer.createDir(name);
+    if (_dialog_command == ID_ITEM_RENAME)
+    {
+      saved = _explorer.rename(_old_name, name);
+    }
+    else if (_dialog_command == ID_ITEM_NEW_DIR)
+    {
+      saved = _explorer.createDir(name);
+    }
+    else if (_dialog_command == ID_ITEM_NEW_FILE)
+    {
+      const String path = _explorer.getEntryPath(name);
+      if (!path.isEmpty() && !_fs.existsSilently(path.c_str()))
+      {
+        FILE* file = _fs.openFile(path.c_str(), STR_CREATE_FILE_MODE);
+        saved = file && _fs.closeFile(file);
+      }
+    }
+
     showResultToast(saved);
   }
 
@@ -814,6 +834,7 @@ void FilesContext::selectMenuItem()
       break;
 
     case ID_ITEM_NEW_DIR:
+    case ID_ITEM_NEW_FILE:
     case ID_ITEM_RENAME:
       showDialog(command);
       break;
