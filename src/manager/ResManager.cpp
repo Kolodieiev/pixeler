@@ -2,6 +2,7 @@
 
 #include "res/BmpLoader.h"
 #include "res/JpegLoader.h"
+#include "res/PngLoader.h"
 #include "res/WavLoader.h"
 #include "util/string_util.h"
 
@@ -25,6 +26,11 @@ namespace pixeler
     else if (endsWith(path, ".jpg") || endsWith(path, ".jpeg"))
     {
       JpegLoader loader;
+      resource = loader.load(path, res_name);
+    }
+    else if (endsWith(path, ".png") || endsWith(path, ".PNG"))
+    {
+      PngLoader loader;
       resource = loader.load(path, res_name);
     }
     else if (endsWith(path, ".wav"))
