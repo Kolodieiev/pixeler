@@ -89,6 +89,7 @@ private:
     ID_SETTINGS_MONO = 1,
     ID_SETTINGS_AMP,
     ID_SETTINGS_EQ_ENABLED,
+    ID_SETTINGS_COVER_ENABLED,
     ID_SETTINGS_TIMER_ENABLED,
     ID_SETTINGS_TIMER_TIME,
     ID_SETTINGS_EQ,
@@ -125,6 +126,7 @@ private:
     ID_CUR_TRACK_TIME,
     ID_GEN_TRACK_TIME,
     ID_STOP_TIMER,
+    ID_TRACK_COVER,
     ID_PLAY_BTN,
     ID_VOLUME_LBL,
     ID_VOLUME_IMG,
@@ -240,6 +242,11 @@ private:
    * @param refresh Чи відновлюється наявний екран відтворення.
    */
   void showPlaying(bool refresh = false);
+
+  /**
+   * @brief Приховує обкладинку на екрані відтворення та звільняє її пікселі.
+   */
+  void clearCover();
 
   /**
    * @brief Запускає вибраний трек.
@@ -371,7 +378,7 @@ private:
 
 private:
   AudioWorker _audio;
-  SpectrumVisualizer _visualizer{&_display, 10, UI_HEIGHT - 95, UI_WIDTH - 20, 55};
+  SpectrumVisualizer _visualizer;
   uint32_t _spectrum_update_time{0};
 
   String _playlist_name;
@@ -383,6 +390,8 @@ private:
   Label* _track_name_lbl{nullptr};
   Label* _stream_title_lbl{nullptr};
   Image* _play_btn{nullptr};
+  Image* _cover_img{nullptr};
+  uint16_t* _cover_pixels{nullptr};
   Label* _cur_track_time_lbl{nullptr};
   Label* _gen_track_time_lbl{nullptr};
   Label* _volume_lbl{nullptr};
@@ -443,4 +452,5 @@ private:
   bool _settings_from_playing{false};
   bool _eq_editing{false};
   bool _stop_timer_enabled{false};
+  bool _cover_enabled{false};
 };

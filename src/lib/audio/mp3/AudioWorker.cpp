@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "util/img_util.h"
+
 static constexpr uint32_t AUDIO_TASK_STACK_SIZE = 50u * 1024u;
 static constexpr UBaseType_t AUDIO_TASK_PRIORITY = 12u;
 static constexpr uint32_t SPECTRUM_UPDATE_INTERVAL = 25u;
@@ -75,12 +77,14 @@ bool AudioWorker::sendCommand(Command& command)
 void AudioWorker::updateSnapshot()
 {
   const bool running = _audio.isRunning();
+  const bool cover_ready = _audio.getCover().data != nullptr;
   const bool new_stream_title = _audio.hasNewStreamTitle();
   const uint32_t duration = _audio.getAudioFileDuration();
   const uint32_t time = _audio.getAudioCurrentTime();
   const uint8_t max_volume = _audio.maxVolume();
   portENTER_CRITICAL(&_snapshot_lock);
   _running = running;
+  _cover_ready = cover_ready;
   _new_stream_title = new_stream_title;
   _duration = duration;
   _time = time;
@@ -99,8 +103,22 @@ void AudioWorker::executeCommand(Command& command)
       command.result = _audio.connecttohost(command.text);
       break;
     case CONNECT_FILE:
+      _audio.setCoverEnabled(command.value);
       command.result = _audio.connecttoFS(command.text);
       break;
+    case SET_COVER_ENABLED:
+      _audio.setCoverEnabled(command.value);
+      break;
+    case TAKE_CIRCLE_COVER:
+    {
+      const Audio::CoverImage& cover = _audio.getCover();
+      if (cover.data)
+      {
+        command.result_cover = pixeler::cropImageToCircle(cover.data, cover.width, cover.height, command.value);
+        _audio.setCoverEnabled(false);
+      }
+      break;
+    }
     case PAUSE_RESUME:
       command.result = _audio.pauseResume();
       break;
@@ -204,11 +222,33 @@ bool AudioWorker::connecttohost(const char* host)
   return sendCommand(command) && command.result;
 }
 
-bool AudioWorker::connecttoFS(const char* path)
+bool AudioWorker::connecttoFS(const char* path, bool cover)
 {
   Command command{CONNECT_FILE};
   command.text = path;
+  command.value = cover;
   return sendCommand(command) && command.result;
+}
+
+void AudioWorker::setCoverEnabled(bool enabled)
+{
+  Command command{SET_COVER_ENABLED};
+  command.value = enabled;
+  if (!sendCommand(command))
+    log_e("Не вдалося змінити режим завантаження обкладинки");
+}
+
+uint16_t* AudioWorker::takeCircleCover(uint16_t radius)
+{
+  portENTER_CRITICAL(&_snapshot_lock);
+  const bool ready = _cover_ready;
+  portEXIT_CRITICAL(&_snapshot_lock);
+  if (!ready || !radius)
+    return nullptr;
+
+  Command command{TAKE_CIRCLE_COVER};
+  command.value = radius;
+  return sendCommand(command) ? command.result_cover : nullptr;
 }
 
 bool AudioWorker::pauseResume()

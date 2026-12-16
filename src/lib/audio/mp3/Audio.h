@@ -98,6 +98,29 @@ public:
   bool hasNewStreamTitle() const;
   void resetStreamTitleState();
 
+  struct CoverImage
+  {
+    const uint16_t* data{nullptr};
+    uint16_t width{0};
+    uint16_t height{0};
+  };
+
+  /**
+   * @brief Вмикає пошук обкладинки під час читання заголовка локального файлу.
+   *
+   * @param enabled Увімкнути до connecttoFS(). За замовчуванням вимкнено.
+   * Вимкнення одразу звільняє обкладинку.
+   */
+  void setCoverEnabled(bool enabled);
+
+  /**
+   * @brief Повертає обкладинку після обробки заголовка в loop().
+   *
+   * @return RGB565 або {nullptr, 0, 0}. Дані належать Audio до зупинки, зміни
+   * треку або вимкнення опції. Використовувати в тій самій задачі, що й loop().
+   */
+  const CoverImage& getCover() const;
+
   uint32_t getAudioDataStartPos();
   uint32_t getFileSize();
   uint32_t getFilePos();
@@ -182,6 +205,18 @@ private:
   int read_WAV_Header(uint8_t* data, size_t len);
   int read_FLAC_Header(uint8_t* data, size_t len);
   int read_ID3_Header(uint8_t* data, size_t len);
+  /**
+   * @brief Вибирає вбудований JPEG або PNG, надаючи перевагу лицьовій обкладинці.
+   *
+   * @param data Початок тіла кадру PIC, APIC або блоку FLAC PICTURE.
+   * @param available Кількість доступних байтів у вхідному буфері.
+   * @param length Повна довжина тіла кадру або блоку.
+   */
+  void readCoverHeader(const uint8_t* data, size_t available, size_t length);
+  /**
+   * @brief Звільняє пікселі та скидає позицію обкладинки у файлі.
+   */
+  void clearCover();
   int read_M4A_Header(uint8_t* data, size_t len);
   size_t process_m3u8_ID3_Header(uint8_t* packet);
   bool setSampleRate(uint32_t hz);
@@ -205,7 +240,16 @@ private:
     return _client ? _client->available() : 0;
   }
   bool ts_parsePacket(uint8_t* packet, uint8_t* packetStart, uint8_t* packetLength);
-  uint32_t find_m4a_atom(uint32_t fileSize, const char* atomType, uint32_t depth = 0);
+  /**
+   * @brief Шукає атом M4A та залишає файл на початку його вмісту.
+   *
+   * @param fileSize Кінцева позиція області пошуку.
+   * @param atomType Назва атома.
+   * @param[out] end Позиція за останнім байтом знайденого атома.
+   * @param depth Глибина вкладеності.
+   * @return Початок атома або 0, якщо його не знайдено.
+   */
+  uint32_t find_m4a_atom(uint32_t fileSize, const char* atomType, uint32_t& end, uint32_t depth = 0);
 
 private:
   //+++ W E B S T R E A M  -  H E L P   F U N C T I O N S +++
@@ -252,7 +296,7 @@ private:
   int specialIndexOf(const uint8_t* base, const char* str, int baselen, bool exact = false);
   // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
   //  some other functions
-  uint64_t bigEndian(uint8_t* base, uint8_t numBytes, uint8_t shiftLeft = 8)
+  uint64_t bigEndian(const uint8_t* base, uint8_t numBytes, uint8_t shiftLeft = 8)
   {
     uint64_t result = 0;  // Use uint64_t for greater caching
     if (numBytes < 1 || numBytes > 8)
@@ -521,6 +565,12 @@ private:
   size_t _file_size{0};
   String _file_name;
   String _stream_title;
+  CoverImage _cover;
+  uint32_t _cover_offset{0};
+  uint32_t _cover_length{0};
+  bool _cover_enabled{false};
+  bool _front_cover{false};
+  bool _cover_is_png{false};
 
   WiFiClient client;
   WiFiClientSecure clientsecure;
@@ -546,14 +596,12 @@ private:
   uint8_t waw_bts{0};
 
   size_t flac_retvalue{0};
-  uint32_t flac_pic_len = 0;
   bool f_lastMetaBlock = false;
   size_t flac_header_size{0};
 
   size_t totalId3Size{0};  // if we have more header, id3_1_size + id3_2_size + ....
   size_t id3Size{0};
   size_t remainingHeaderBytes{0};
-  size_t universal_tmp{0};
 
   uint32_t playchunk_count{0};
   uint32_t _id3_skip_remaining{0};
@@ -572,7 +620,6 @@ private:
   uint8_t read_ID3version{0};
   int readid3_ehsz{0};
   char readid3_tag[5]{0};
-  char readid3_frameid[5]{0};
   size_t read_framesize{0};
 
   size_t m4a_headerSize{0};

@@ -21,6 +21,8 @@
 #include "bus/I2S_Out_Bus.h"
 #include "manager/FileManager.h"
 #include "manager/WiFiManager.h"
+#include "manager/res/JpegLoader.h"
+#include "manager/res/PngLoader.h"
 #include "util/string_util.h"
 
 using namespace pixeler;
@@ -129,6 +131,107 @@ void Audio::b64encode(const char* source, uint16_t source_length, char* dest)
   int length = base64_encode_block(source, source_length, dest, &state);
   length += base64_encode_blockend(dest + length, &state);
   dest[length] = '\0';
+}
+
+void Audio::setCoverEnabled(bool enabled)
+{
+  _cover_enabled = enabled;
+  if (!enabled)
+    clearCover();
+}
+
+const Audio::CoverImage& Audio::getCover() const
+{
+  return _cover;
+}
+
+void Audio::clearCover()
+{
+  free(const_cast<uint16_t*>(_cover.data));
+  _cover = {};
+  _cover_offset = 0;
+  _cover_length = 0;
+  _front_cover = false;
+  _cover_is_png = false;
+}
+
+void Audio::readCoverHeader(const uint8_t* data, size_t available, size_t length)
+{
+  if (!_cover_enabled || !m_f_psramFound || _front_cover || m_dataMode != AUDIO_LOCALFILE)
+    return;
+
+  available = min(available, length);
+  if (available < 6)
+    return;
+
+  size_t offset;
+  size_t start;
+  uint32_t type;
+  if (m_codec == CODEC_FLAC)
+  {
+    start = flac_header_size + 3;
+    type = bigEndian(data, 4);
+    offset = 4;
+    for (uint8_t i = 0; i < 2; ++i)
+    {
+      if (available - offset < 4)
+        return;
+
+      const uint32_t text_length = bigEndian(data + offset, 4);
+      offset += 4;
+      if (text_length > available - offset)
+        return;
+
+      offset += text_length;
+    }
+    if (available - offset < 20)
+      return;
+
+    offset += 20;
+    if (bigEndian(data + offset - 4, 4) != length - offset)
+      return;
+  }
+  else
+  {
+    start = m_audioDataStart + (id3Size - remainingHeaderBytes);
+    const uint8_t encoding = data[0];
+    if (encoding > 3)
+      return;
+
+    offset = 4;
+    if (read_ID3version != 2)
+    {
+      const uint8_t* end = static_cast<const uint8_t*>(memchr(data + 1, 0, available - 1));
+      if (!end)
+        return;
+
+      offset = end - data + 1;
+    }
+    if (offset >= available)
+      return;
+
+    type = data[offset++];
+    const size_t step = encoding == 1 || encoding == 2 ? 2 : 1;
+    while (available - offset >= step && (data[offset] || data[offset + step - 1]))
+      offset += step;
+
+    if (available - offset < step)
+      return;
+
+    offset += step;
+  }
+
+  if ((_cover_length && type != 3) || start > _file_size || length > _file_size - start || available - offset < 3)
+    return;
+
+  const bool png = available - offset >= 8 && memcmp(data + offset, "\x89PNG\r\n\x1a\n", 8) == 0;
+  if (!png && memcmp(data + offset, "\xff\xd8\xff", 3) != 0)
+    return;
+
+  _cover_is_png = png;
+  _front_cover = type == 3;
+  _cover_offset = start + offset;
+  _cover_length = length - offset;
 }
 
 void Audio::readM4aMetadata(const uint8_t* data, size_t length, bool log_values)
@@ -602,6 +705,7 @@ bool Audio::setDefaults(bool initialize_buffer)
   m_contentlength = 0;   // If Content-Length is known, count it
   m_metaint = 0;         // No metaint yet
   m_controlCounter = 0;  // Status within readID3data() and readWaveHeader()
+  flac_retvalue = 0;
   m_channels = 2;        // assume stereo #209
   m_streamTitleHash = 0;
   _file_size = 0;
@@ -1766,7 +1870,6 @@ int Audio::read_FLAC_Header(uint8_t* data, size_t len)
     flac_header_size = 0;
     flac_retvalue = 0;
     m_audioDataStart = 0;
-    flac_pic_len = 0;
     f_lastMetaBlock = false;
     m_controlCounter = FLAC_MAGIC;
     if (m_dataMode == AUDIO_LOCALFILE)
@@ -2006,9 +2109,10 @@ int Audio::read_FLAC_Header(uint8_t* data, size_t len)
     if (len < 3)
       return -1;
 
-    flac_pic_len = bigEndian(data, 3);
+    const uint32_t picture_length = bigEndian(data, 3);
+    readCoverHeader(data + 3, len - 3, picture_length);
     m_controlCounter = FLAC_MBH;
-    flac_retvalue = flac_pic_len + 3;
+    flac_retvalue = picture_length + 3;
     flac_header_size += flac_retvalue;
     return 0;
   }
@@ -2082,12 +2186,16 @@ int Audio::read_ID3_Header(uint8_t* data, size_t len)
         return -1;
 
       log_i("ID3 extended header");
-      readid3_ehsz = bigEndian(data, 4);
+      readid3_ehsz = bigEndian(data, 4, read_ID3version == 4 ? 7 : 8);
       if (readid3_ehsz < 4 || static_cast<size_t>(readid3_ehsz) > remainingHeaderBytes)
         return -1;
 
       remainingHeaderBytes -= 4;
-      readid3_ehsz -= 4;
+      if (read_ID3version == 4)
+        readid3_ehsz -= 4;
+      if (readid3_ehsz > remainingHeaderBytes)
+        return -1;
+
       return 4;
     }
     else
@@ -2130,20 +2238,11 @@ int Audio::read_ID3_Header(uint8_t* data, size_t len)
       return -1;
 
     m_controlCounter++;
-    readid3_frameid[0] = *(data + 0);
-    readid3_frameid[1] = *(data + 1);
-    readid3_frameid[2] = *(data + 2);
-    readid3_frameid[3] = *(data + 3);
-    readid3_frameid[4] = 0;
-    for (uint8_t i = 0; i < 4; i++)
-      readid3_tag[i] = readid3_frameid[i];  // tag = frameid
-
+    memcpy(readid3_tag, data, 4);
     remainingHeaderBytes -= 4;
-    if (readid3_frameid[0] == 0 && readid3_frameid[1] == 0 && readid3_frameid[2] == 0 && readid3_frameid[3] == 0)
-    {
-      // We're in padding
-      m_controlCounter = 98;  // all ID3 metadata processed
-    }
+    if (!readid3_tag[0])
+      m_controlCounter = 98;
+
     return 4;
   }
   // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -2152,32 +2251,10 @@ int Audio::read_ID3_Header(uint8_t* data, size_t len)
     if (len < 6 || remainingHeaderBytes < 6)
       return -1;
 
-    const bool compressed = (*(data + 5)) & 0x80;
-    if (compressed && (len < 10 || remainingHeaderBytes < 10))
-      return -1;
-
-    m_controlCounter = 6;
-
-    if (read_ID3version == 4)
-    {
-      read_framesize = bigEndian(data, 4, 7);  // << 7
-    }
-    else
-    {
-      read_framesize = bigEndian(data, 4);  // << 8
-    }
-    remainingHeaderBytes -= 4;
-    remainingHeaderBytes--;
-    remainingHeaderBytes--;
-    uint32_t decompsize = 0;
-    if (compressed)
-    {
-      log_i("iscompressed");
-      decompsize = bigEndian(data + 6, 4);
-      remainingHeaderBytes -= 4;
-      log_i("decompsize=%u", decompsize);
-      return 6 + 4;
-    }
+    // Skip frames requiring transformations such as decompression or decryption.
+    m_controlCounter = data[5] ? 5 : 6;
+    read_framesize = bigEndian(data, 4, read_ID3version == 4 ? 7 : 8);
+    remainingHeaderBytes -= 6;
     if (read_framesize > remainingHeaderBytes)
       return -1;
 
@@ -2194,7 +2271,7 @@ int Audio::read_ID3_Header(uint8_t* data, size_t len)
     }
     else
     {
-      m_controlCounter = 3;  // check next frame
+      m_controlCounter = read_ID3version == 2 ? 10 : 3;
       remainingHeaderBytes -= read_framesize;
       return read_framesize;
     }
@@ -2213,7 +2290,8 @@ int Audio::read_ID3_Header(uint8_t* data, size_t len)
     // $03 – UTF-8 encoded Unicode, in ID3v2.4.
 
     if (startsWith(readid3_tag, "APIC"))
-    {  // a image embedded in file, passing it to external function
+    {
+      readCoverHeader(data, len, read_framesize);
       return 0;
     }
 
@@ -2255,54 +2333,25 @@ int Audio::read_ID3_Header(uint8_t* data, size_t len)
   if (m_controlCounter == 10)
   {  // frames in V2.2, 3bytes identifier, 3bytes size descriptor
 
-    if (universal_tmp > 0)
+    if (remainingHeaderBytes < 6 || (len && !data[0]))
     {
-      if (universal_tmp > len)
-      {
-        universal_tmp -= len;
-        return len;
-      }  // Throw it away
-      else
-      {
-        uint32_t t = universal_tmp;
-        universal_tmp = 0;
-        return t;
-      }  // Throw it away
+      m_controlCounter = 98;
+      return 0;
     }
 
-    if (len < 6 || remainingHeaderBytes < 6)
+    if (len < 6)
       return -1;
 
-    readid3_frameid[0] = *(data + 0);
-    readid3_frameid[1] = *(data + 1);
-    readid3_frameid[2] = *(data + 2);
-    readid3_frameid[3] = 0;
-    for (uint8_t i = 0; i < 4; i++)
-      readid3_tag[i] = readid3_frameid[i];  // tag = frameid
-    remainingHeaderBytes -= 3;
-    size_t dataLen = bigEndian(data + 3, 3);
-    if (dataLen > remainingHeaderBytes - 3)
+    remainingHeaderBytes -= 6;
+    read_framesize = bigEndian(data + 3, 3);
+    if (read_framesize > remainingHeaderBytes)
       return -1;
 
-    universal_tmp = dataLen;
-    remainingHeaderBytes -= 3;
-    if (dataLen > 249)
-    {
-      dataLen = 249;
-    }
-    if (dataLen > len - 6)
-      dataLen = len - 6;
-    m_chbuf[0] = 0;
+    if (memcmp(data, "PIC", 3) == 0)
+      readCoverHeader(data + 6, len - 6, read_framesize);
 
-    remainingHeaderBytes -= universal_tmp;
-    universal_tmp -= dataLen;
-
-    if (dataLen == 0)
-      m_controlCounter = 98;
-    if (remainingHeaderBytes == 0)
-      m_controlCounter = 98;
-
-    return 3 + 3 + dataLen;
+    m_controlCounter = 5;
+    return 6;
   }
   // -- end section V2.2 -----------
 
@@ -2753,6 +2802,7 @@ size_t Audio::process_m3u8_ID3_Header(uint8_t* packet)
 //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 uint32_t Audio::stopSong()
 {
+  clearCover();
   m_f_lockInBuffer = true;  // wait for the decoding to finish
   uint8_t maxWait = 0;
   while (m_f_audioTaskIsDecoding)
@@ -4197,16 +4247,32 @@ void Audio::processLocalFile()
         m_f_running = false;
         goto exit;
       }
-      if (InBuff.bufferFilled() > maxFrameSize || (InBuff.bufferFilled() == _file_size))
-      {  // at least one complete frame or the file is smaller
-        InBuff.bytesWasRead(readAudioHeader(min(InBuff.bufferFilled(), static_cast<size_t>(InBuff.getMaxBlockSize()))));
-      }
-      if (m_controlCounter == 100)
+      const size_t buffered = InBuff.bufferFilled();
+      if (buffered < maxFrameSize && !m_f_allDataReceived)
+        return;
+
+      if (!buffered)
+        goto exit;
+
+      InBuff.bytesWasRead(readAudioHeader(min(buffered, static_cast<size_t>(maxFrameSize))));
+      if (m_controlCounter != 100 || !m_f_running)
+        return;
+
+      if (_cover_length)
       {
-        loc_audioHeaderFound = true;
-        if (!m_audioDataSize)
-          m_audioDataSize = _file_size;
+        const size_t position = _fs.getPos(_audio_file);
+        if (position && position <= INT32_MAX)
+        {
+          auto decode = _cover_is_png ? PngLoader::decode : JpegLoader::decode;
+          _cover.data = decode(_audio_file, _cover_offset, _cover_length, _cover.width, _cover.height, true);
+          if (!_fs.seekPos(_audio_file, position))
+            goto exit;
+        }
       }
+      loc_audioHeaderFound = true;
+      if (!m_audioDataSize)
+        m_audioDataSize = _file_size;
+
       return;
     }
     else
@@ -7228,8 +7294,11 @@ bool Audio::streamDetection(uint32_t bytesAvail)
   return false;
 }
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-uint32_t Audio::find_m4a_atom(uint32_t fileSize, const char* atomName, uint32_t depth)
+uint32_t Audio::find_m4a_atom(uint32_t fileSize, const char* atomName, uint32_t& end, uint32_t depth)
 {
+  if (depth > 12)
+    return 0;
+
   size_t f_pos = _fs.getPos(_audio_file);
 
   while (f_pos < fileSize)
@@ -7271,7 +7340,10 @@ uint32_t Audio::find_m4a_atom(uint32_t fileSize, const char* atomName, uint32_t 
       return 0;
 
     if (strncmp(atomType, atomName, 4) == 0)
+    {
+      end = atomStart + atomSize;
       return atomStart;
+    }
 
     // If the atom is a container, read the atoms contained in it recursively
     if (strncmp(atomType, "moov", 4) == 0 || strncmp(atomType, "trak", 4) == 0 ||
@@ -7279,8 +7351,12 @@ uint32_t Audio::find_m4a_atom(uint32_t fileSize, const char* atomName, uint32_t 
         strncmp(atomType, "stbl", 4) == 0 || strncmp(atomType, "meta", 4) == 0 ||
         strncmp(atomType, "udta", 4) == 0)
     {
-      // Go recursively into the atom, read the contents
-      uint32_t pos = find_m4a_atom(atomStart + atomSize, atomName, depth + 1);
+      // The meta FullBox has four version/flags bytes before its child atoms.
+      if (strncmp(atomType, "meta", 4) == 0 &&
+          (atomSize - header_size < 4 || !_fs.seekPos(_audio_file, atomStart + header_size + 4)))
+        return 0;
+
+      const uint32_t pos = find_m4a_atom(atomStart + atomSize, atomName, end, depth + 1);
       if (pos)
         return pos;
     }
@@ -7293,68 +7369,47 @@ uint32_t Audio::find_m4a_atom(uint32_t fileSize, const char* atomName, uint32_t 
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 void Audio::seek_m4a_ilst()
 {  // ilist - item list atom, contains the metadata
-  if (!_audio_file)
-    return;  // guard
-  _fs.seekPos(_audio_file, 0);
+  if (!_audio_file || !_fs.seekPos(_audio_file, 0))
+    return;
 
-  uint32_t fileSize = _file_size;
-  const char atomName[] = "ilst";
-  uint32_t atomStart = find_m4a_atom(fileSize, atomName);
-  if (!atomStart)
+  uint32_t list_end;
+  const uint32_t start = find_m4a_atom(_file_size, "ilst", list_end);
+  if (!start)
   {
     printProcessLog(AUDIOLOG_M4A_ATOM_NOT_FOUND, "ilst");
-    _fs.seekPos(_audio_file, 0);
-    return;
   }
-
-  uint32_t seekpos = atomStart;
-  seekpos = atomStart;
-  char buff[4];
-  _fs.seekPos(_audio_file, seekpos);
-  if (_fs.readFromFile(_audio_file, buff, sizeof(buff)) != sizeof(buff))
+  else
   {
-    _fs.seekPos(_audio_file, 0);
-    return;
-  }
-
-  uint32_t len = bigEndian((uint8_t*)buff, 4);
-  if (!len)
-  {
-    if (_fs.readFromFile(_audio_file, buff, sizeof(buff)) != sizeof(buff))
+    uint32_t cover_end, data_end;
+    if (_cover_enabled && m_f_psramFound && find_m4a_atom(list_end, "covr", cover_end) &&
+        find_m4a_atom(cover_end, "data", data_end))
     {
-      _fs.seekPos(_audio_file, 0);
-      return;
+      const size_t position = _fs.getPos(_audio_file);
+      uint8_t format[4];
+      if (position && position < data_end && data_end - position > 8 &&
+          _fs.readFromFileExact(_audio_file, format, sizeof(format)))
+      {
+        const uint32_t type = bigEndian(format, 4);
+        if (type == 13 || type == 14)
+        {
+          _cover_is_png = type == 14;
+          _cover_offset = position + 8;
+          _cover_length = data_end - _cover_offset;
+        }
+      }
     }
-    len = bigEndian((uint8_t*)buff, 4) + 16;
+
+    const size_t length = min(list_end - start, 1024u);
+    if (_fs.readFromFileExact(_audio_file, m_ibuff, length, start))
+    {
+      readM4aMetadata(reinterpret_cast<const uint8_t*>(m_ibuff), length, false);
+      m_f_m4aID3dataAreRead = true;
+    }
+    m_ibuff[0] = 0;
   }
 
-  if (len > 1024)
-    len = 1024;
-
-  if (len < 4)
-  {
-    _fs.seekPos(_audio_file, 0);
-    return;
-  }
-
-  log_e("found at pos %i, len %i", seekpos, len);
-
-  uint8_t* data = (uint8_t*)calloc(len, sizeof(uint8_t));
-  if (!data)
-  {
-    log_e("out od memory");
-    _fs.seekPos(_audio_file, 0);
-    return;
-  }
-  len -= 4;
-  _fs.seekPos(_audio_file, seekpos);
-  len = _fs.readFromFile(_audio_file, data, len);
-
-  readM4aMetadata(data, len, false);
-  m_f_m4aID3dataAreRead = true;
-  x_ps_free(&data);
-  _fs.seekPos(_audio_file, 0);
-  return;
+  if (!_fs.seekPos(_audio_file, 0))
+    stopSong();
 }
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 void Audio::seek_m4a_stsz()

@@ -35,9 +35,26 @@ public:
    * @brief Відкриває аудіофайл.
    *
    * @param path Шлях до файлу.
+   * @param cover Чи декодувати вбудовану обкладинку.
    * @return true Якщо файл відкрито; false при помилці.
    */
-  bool connecttoFS(const char* path);
+  bool connecttoFS(const char* path, bool cover = false);
+
+  /**
+   * @brief Змінює режим читання обкладинки в аудіозадачі.
+   *
+   * @param enabled Увімкнути пошук під час читання заголовка або звільнити обкладинку.
+   */
+  void setCoverEnabled(bool enabled);
+
+  /**
+   * @brief Обрізає готову обкладинку в аудіозадачі та звільняє оригінал.
+   *
+   * @param radius Радіус кола в пікселях.
+   * @return Буфер RGB565 зі стороною 2 * radius для звільнення через free()
+   * або nullptr, якщо обкладинка недоступна чи сталася помилка.
+   */
+  uint16_t* takeCircleCover(uint16_t radius);
 
   /**
    * @brief Перемикає паузу.
@@ -179,6 +196,8 @@ private:
     INIT,
     CONNECT_HOST,
     CONNECT_FILE,
+    SET_COVER_ENABLED,
+    TAKE_CIRCLE_COVER,
     PAUSE_RESUME,
     STOP,
     SEEK_POSITION,
@@ -198,6 +217,7 @@ private:
     CommandType type;
     const char* text{nullptr};
     String result_text;
+    uint16_t* result_cover{nullptr};
     float values[3]{};
     int32_t value{0};
     uint32_t result{0};
@@ -246,6 +266,7 @@ private:
   uint8_t _spectrum[16]{};
   uint8_t _max_volume{0};
   bool _running{false};
+  bool _cover_ready{false};
   bool _new_stream_title{false};
   bool _spectrum_requested{false};
   bool _spectrum_valid{false};

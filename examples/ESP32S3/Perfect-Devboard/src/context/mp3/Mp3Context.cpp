@@ -1,6 +1,7 @@
 #include "Mp3Context.h"
 
 #include <algorithm>
+#include <iterator>
 
 #include "../WidgetCreator.h"
 #include "./res/clock.h"
@@ -14,6 +15,15 @@
 #include "widget/menu/item/ToggleItem.h"
 
 static constexpr BaseType_t AUDIO_TASK_CORE = 1;
+static constexpr int32_t LABEL_HEIGHT = 20;
+static constexpr int32_t PLAY_SIZE = 32;
+static constexpr int32_t PLAYER_GAP = 5;
+static constexpr int32_t SPECTRUM_HEIGHT = std::min<int32_t>(55, UI_HEIGHT / 5);
+static constexpr int32_t SPECTRUM_Y = UI_HEIGHT - 40 - SPECTRUM_HEIGHT;
+static constexpr int32_t CONTROLS_Y = SPECTRUM_Y - PLAY_SIZE - PLAYER_GAP;
+static constexpr int32_t HEADER_HEIGHT = LABEL_HEIGHT * 2 + 2;
+static constexpr int32_t COVER_SPACE = std::min<int32_t>(UI_WIDTH, CONTROLS_Y - HEADER_HEIGHT);
+static constexpr uint16_t COVER_RADIUS = std::max<int32_t>(0, COVER_SPACE / 2 - PLAYER_GAP);
 static constexpr unsigned long UPD_TRACK_INF_INTERVAL = 1000UL;
 static constexpr uint8_t TRACKS_ITEMS_NUM = 7;
 static constexpr uint32_t MINUTE_MS = 60000UL;
@@ -26,6 +36,7 @@ static const char STR_VOLUME_PREF[] = "volume";
 static const char STR_TRACK_POS_PREF[] = "trackpos";
 static const char STR_TRACK_TIME_PREF[] = "tracktime";
 static const char STR_EQ_ENABLED_PREF[] = "eqenabled";
+static const char STR_COVER_ENABLED_PREF[] = "coverenabled";
 static const char STR_EQ_GAINS_PREF[] = "eqgains";
 static const char STR_VISUALIZER_PREF[] = "visualizer";
 static const char STR_STOP_TIMER_ENABLED_PREF[] = "stoptimer";
@@ -63,8 +74,10 @@ static constexpr char MP3_DIRECTORY_OPEN_ERROR[] = "Не вдалося відк
 static constexpr char MP3_RESUME_UNAVAILABLE[] = "Відновлення позиції недоступне";
 static constexpr char MP3_SEEK_UNAVAILABLE[] = "Перемотування недоступне";
 static constexpr char MP3_SAVED_TRACK_NOT_FOUND[] = "Збережений трек не знайдено";
-static constexpr const char* MP3_SETTINGS_LABELS[] = {"Монозвук", "Підсилювач звуку", "Увімкнути еквалайзер", MP3_STOP_TIMER_LABEL};
-static constexpr const char* MP3_SETTINGS_KEYS[] = {STR_PREF_MONO_AUDIO, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF, STR_STOP_TIMER_ENABLED_PREF};
+static constexpr const char* MP3_SETTINGS_LABELS[] = {
+    "Монозвук", "Підсилювач звуку", "Увімкнути еквалайзер", "Обкладинки треків", MP3_STOP_TIMER_LABEL};
+static constexpr const char* MP3_SETTINGS_KEYS[] = {
+    STR_PREF_MONO_AUDIO, STR_PREF_AUDIO_AMP, STR_EQ_ENABLED_PREF, STR_COVER_ENABLED_PREF, STR_STOP_TIMER_ENABLED_PREF};
 static constexpr const char* MP3_VISUALIZER_TOGGLE_LABELS[] = {"Екран", "Світлодіоди"};
 static constexpr const char* MP3_VISUALIZER_SPIN_LABELS[] = {"Чутливість", "Спадання", "Різкість", "Високі", "Низькі", "Середні", "Яскравість LED", "Стовпчик LED"};
 static constexpr const char* MP3_EQUALIZER_LABELS[] = {"Низькі, дБ", "Середні, дБ", "Високі, дБ"};
@@ -101,6 +114,7 @@ void Mp3Context::loadPlayerSettings()
     _track_time = atoi(SettingsManager::get(STR_TRACK_TIME_PREF).c_str());
     _playlist_name = SettingsManager::get(STR_PLAYLIST_PREF);
     _track_name = SettingsManager::get(STR_TRACK_NAME_PREF);
+    _cover_enabled = SettingsManager::get(STR_COVER_ENABLED_PREF).equals(STR_VALUE_ONE);
     _stop_timer_enabled = SettingsManager::get(STR_STOP_TIMER_ENABLED_PREF).equals(STR_VALUE_ONE);
     const int timer_minutes = atoi(SettingsManager::get(STR_STOP_TIMER_MINUTES_PREF).c_str());
     if (timer_minutes >= STOP_TIMER_MIN && timer_minutes <= STOP_TIMER_MAX)
@@ -195,7 +209,7 @@ void Mp3Context::showSettingsTmpl()
   _settings_menu->setHeight(UI_HEIGHT);
   _settings_menu->setItemHeight((UI_HEIGHT - 2) / 5);
 
-  for (uint8_t i = 0; i < 4; i++)
+  for (uint8_t i = 0; i < std::size(MP3_SETTINGS_KEYS); ++i)
   {
     ToggleItem* item = new ToggleItem(ID_SETTINGS_MONO + i);
     item->setBackColor(COLOR_MENU_ITEM);
@@ -486,6 +500,7 @@ void Mp3Context::saveEqualizer()
 //-------------------------------------------------------------------------------------------
 
 Mp3Context::Mp3Context(const String& directory, const String& track)
+    : _visualizer(&_display, 10, SPECTRUM_Y, UI_WIDTH - 20, SPECTRUM_HEIGHT)
 {
   setCpuFrequency(FREQ_BALANCED);
 
@@ -565,6 +580,8 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
 
 Mp3Context::~Mp3Context()
 {
+  clearCover();
+
   uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_SPK_PWR};
   if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
     log_e("%s", MP3_SPEAKER_OFF_ERROR);
@@ -580,6 +597,22 @@ Mp3Context::~Mp3Context()
 }
 
 //-------------------------------------------------------------------------------------------
+
+void Mp3Context::clearCover()
+{
+  if (!_cover_pixels)
+    return;
+
+  if (_state_handler == &Mp3Context::handlePlaying)
+  {
+    _cover_img->setVisibility(IWidget::INVISIBLE);
+    _cover_img->setTransparent(false);
+    _cover_img->setSrc(nullptr);
+  }
+
+  free(_cover_pixels);
+  _cover_pixels = nullptr;
+}
 
 void Mp3Context::showPlaying(bool refresh)
 {
@@ -601,9 +634,26 @@ void Mp3Context::showPlaying(bool refresh)
   _track_name_lbl->setBackColor(COLOR_MAIN_BACK);
   _track_name_lbl->setTextColor(THEME_TEXT_ACCENT);
   _track_name_lbl->setWidth(UI_WIDTH);
-  _track_name_lbl->setHeight(20);
+  _track_name_lbl->setHeight(LABEL_HEIGHT);
   _track_name_lbl->setAutoscroll(true);
   _track_name_lbl->setPos(getCenterX(_track_name_lbl), 0);
+
+  const bool show_cover = !_is_radio_mode && _cover_enabled && COVER_RADIUS > 0;
+  const int32_t header_height = _stop_timer_enabled ? HEADER_HEIGHT : LABEL_HEIGHT;
+  _cover_img = nullptr;
+  if (show_cover)
+  {
+    _cover_img = new Image(ID_TRACK_COVER);
+    layout->addWidget(_cover_img);
+    _cover_img->setWidth(COVER_RADIUS * 2);
+    _cover_img->setHeight(COVER_RADIUS * 2);
+    _cover_img->setPos(getCenterX(_cover_img), (header_height + CONTROLS_Y) / 2 - COVER_RADIUS);
+    _cover_img->setTransparent(true);
+    if (_cover_pixels)
+      _cover_img->setSrc(_cover_pixels);
+    else
+      _cover_img->setVisibility(IWidget::INVISIBLE);
+  }
 
   if (!_is_radio_mode)
   {
@@ -662,9 +712,9 @@ void Mp3Context::showPlaying(bool refresh)
     _stop_timer_lbl->setBackColor(COLOR_MAIN_BACK);
     _stop_timer_lbl->setTextColor(THEME_TEXT_ACCENT);
     _stop_timer_lbl->setWidth(UI_WIDTH);
-    _stop_timer_lbl->setHeight(20);
+    _stop_timer_lbl->setHeight(LABEL_HEIGHT);
     _stop_timer_lbl->setAlign(IWidget::ALIGN_CENTER);
-    _stop_timer_lbl->setPos(0, 90);
+    _stop_timer_lbl->setPos(0, _is_radio_mode ? 90 : HEADER_HEIGHT - LABEL_HEIGHT);
     char text[32];
     snprintf(text, sizeof(text), MP3_STOP_TIMER_FORMAT, static_cast<unsigned long>((_stop_timer_remaining + MINUTE_MS - 1) / MINUTE_MS));
     _stop_timer_lbl->setText(text);
@@ -673,12 +723,13 @@ void Mp3Context::showPlaying(bool refresh)
 
   _play_btn = new Image(ID_PLAY_BTN);
   layout->addWidget(_play_btn);
-  _play_btn->setWidth(32);
-  _play_btn->setHeight(32);
+  _play_btn->setWidth(PLAY_SIZE);
+  _play_btn->setHeight(PLAY_SIZE);
   _play_btn->setSrc(_is_playing ? PAUSE_IMG : PLAY_IMG);
   _play_btn->setBackColor(COLOR_MAIN_BACK);
   _play_btn->setTransparent(true);
-  _play_btn->setPos(getCenterX(_play_btn), getCenterY(_play_btn));
+  const int32_t controls_y = show_cover ? CONTROLS_Y : (header_height + SPECTRUM_Y - PLAY_SIZE) / 2;
+  _play_btn->setPos(getCenterX(_play_btn), _is_radio_mode ? getCenterY(_play_btn) : std::max<int32_t>(header_height, controls_y));
 
   Image* forward_img = new Image(ID_FORWARD_IMG);
   layout->addWidget(forward_img);
@@ -687,7 +738,8 @@ void Mp3Context::showPlaying(bool refresh)
   forward_img->setSrc(FORWARD_IMG);
   forward_img->setBackColor(COLOR_MAIN_BACK);
   forward_img->setTransparent(true);
-  forward_img->setPos(_play_btn->getXPos() + 32 * 2, _play_btn->getYPos() + 4);
+  const int32_t button_gap = std::min<int32_t>(PLAY_SIZE, (UI_WIDTH - PLAY_SIZE - 2 * forward_img->getWidth()) / 4);
+  forward_img->setPos(_play_btn->getRightXPos() + button_gap, _play_btn->getYPos() + 4);
 
   Image* rewind_img = new Image(ID_REWIND_IMG);
   layout->addWidget(rewind_img);
@@ -696,7 +748,7 @@ void Mp3Context::showPlaying(bool refresh)
   rewind_img->setSrc(REWIND_IMG);
   rewind_img->setBackColor(COLOR_MAIN_BACK);
   rewind_img->setTransparent(true);
-  rewind_img->setPos(_play_btn->getXPos() - 32 - 24, _play_btn->getYPos() + 4);
+  rewind_img->setPos(_play_btn->getXPos() - button_gap - rewind_img->getWidth(), _play_btn->getYPos() + 4);
 
   //
 
@@ -1039,7 +1091,14 @@ void Mp3Context::selectSetting()
   if (SettingsManager::set(MP3_SETTINGS_KEYS[id - ID_SETTINGS_MONO], enabled ? STR_VALUE_ONE : STR_VALUE_ZERO))
   {
     item->setOn(enabled);
-    if (id == ID_SETTINGS_TIMER_ENABLED)
+    if (id == ID_SETTINGS_COVER_ENABLED)
+    {
+      _cover_enabled = enabled;
+      _audio.setCoverEnabled(enabled && COVER_RADIUS > 0);
+      if (!enabled)
+        clearCover();
+    }
+    else if (id == ID_SETTINGS_TIMER_ENABLED)
     {
       _stop_timer_enabled = enabled;
       resetStopTimer();
@@ -1106,6 +1165,7 @@ void Mp3Context::leaveSettings()
 
 void Mp3Context::leavePlayback()
 {
+  clearCover();
   if (!_is_radio_mode)
     _track_time = _resume_time ? _resume_time : _audio.getAudioCurrentTime();
   else
@@ -1424,6 +1484,16 @@ void Mp3Context::update()
     return;
   }
 
+  if (_cover_img && !_cover_pixels)
+  {
+    _cover_pixels = _audio.takeCircleCover(COVER_RADIUS);
+    if (_cover_pixels)
+    {
+      _cover_img->setSrc(_cover_pixels);
+      _cover_img->setVisibility(IWidget::VISIBLE);
+    }
+  }
+
   if (!_is_new_track)
   {
     if (millis() - _upd_msg_time > UPD_TRACK_INF_INTERVAL)
@@ -1548,6 +1618,7 @@ bool Mp3Context::playTrack(bool contn)
 
   bool result{false};
 
+  clearCover();
   String track_path = getTrackPath(_playlist_name.c_str(), _track_name.c_str());
   const bool radio_mode = _track_name.endsWith(STR_FM_EXT);
   updateCpuFrequency(radio_mode);
@@ -1561,7 +1632,7 @@ bool Mp3Context::playTrack(bool contn)
   }
   else
   {
-    result = _audio.connecttoFS(track_path.c_str());
+    result = _audio.connecttoFS(track_path.c_str(), _cover_enabled && COVER_RADIUS > 0);
   }
 
   if (!result)
@@ -1616,6 +1687,7 @@ void Mp3Context::volumeDown()
 
 void Mp3Context::setStopState()
 {
+  clearCover();
   _audio.stopSong();
 
   _is_playing = false;
