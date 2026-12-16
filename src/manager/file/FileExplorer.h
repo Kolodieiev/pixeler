@@ -37,6 +37,20 @@ namespace pixeler
     void setExtensions(const std::vector<String>& extensions);
 
     /**
+     * @brief Встановлює видимість прихованих елементів для наступної індексації.
+     *
+     * @param show_hidden true для показу прихованих елементів; false для приховування (типово).
+     */
+    void setShowHidden(bool show_hidden);
+
+    /**
+     * @brief Перевіряє налаштування видимості прихованих елементів.
+     *
+     * @return true, якщо показ увімкнено; false, якщо вимкнено.
+     */
+    bool isShowingHidden() const;
+
+    /**
      * @brief Відкриває каталог у межах кореня.
      *
      * @param path Абсолютний шлях без точки монтування.
@@ -74,7 +88,7 @@ namespace pixeler
     const String& getPath() const;
 
     /**
-     * @brief Повертає список поточного каталогу з урахуванням розширень і спільного налаштування прихованих елементів.
+     * @brief Повертає список поточного каталогу з урахуванням фільтрів останньої індексації.
      *
      * @return Посилання, дійсне до наступної зміни списку.
      */
@@ -148,5 +162,6 @@ namespace pixeler
     String _path{"/"};
     std::vector<String> _extensions;
     std::vector<FileInfo> _entries;
+    bool _show_hidden{false};
   };
 }  // namespace pixeler

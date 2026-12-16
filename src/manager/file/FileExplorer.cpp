@@ -4,10 +4,6 @@
 #include <utility>
 
 #include "manager/FileManager.h"
-#include "manager/SettingsManager.h"
-
-static constexpr char FILE_SETTINGS_DIR[] = "files";
-static constexpr char SHOW_HIDDEN_SETTING[] = "show_hidden";
 
 namespace pixeler
 {
@@ -49,17 +45,18 @@ namespace pixeler
   {
     if (!_fs.isMounted())
       return NOT_MOUNTED;
+
     if (!_fs.dirExistSilently(path.c_str()))
       return NOT_FOUND;
-    const bool show_hidden = SettingsManager::get(SHOW_HIDDEN_SETTING, FILE_SETTINGS_DIR) == "1";
-    if (!_fs.indexAll(path.c_str(), &entries))
+
+    if (!_fs.indexAll(path.c_str(), entries))
       return READ_ERROR;
 
-    if (!show_hidden || !_extensions.empty())
+    if (!_show_hidden || !_extensions.empty())
     {
-      entries.erase(std::remove_if(entries.begin(), entries.end(), [this, show_hidden](const FileInfo& entry)
+      entries.erase(std::remove_if(entries.begin(), entries.end(), [this](const FileInfo& entry)
                                    {
-        if (!show_hidden && entry.getName()[0] == '.')
+        if (!_show_hidden && entry.getName()[0] == '.')
           return true;
         if (_extensions.empty())
           return false;
@@ -94,6 +91,16 @@ namespace pixeler
   void FileExplorer::setExtensions(const std::vector<String>& extensions)
   {
     _extensions = extensions;
+  }
+
+  void FileExplorer::setShowHidden(bool show_hidden)
+  {
+    _show_hidden = show_hidden;
+  }
+
+  bool FileExplorer::isShowingHidden() const
+  {
+    return _show_hidden;
   }
 
   FileExplorer::Result FileExplorer::open(const String& path)
