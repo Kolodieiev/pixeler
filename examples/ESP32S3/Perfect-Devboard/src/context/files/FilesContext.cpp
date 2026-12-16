@@ -17,6 +17,7 @@
 #include "manager/WiFiManager.h"
 #include "manager/res/BmpLoader.h"
 #include "manager/res/JpegLoader.h"
+#include "manager/res/PngLoader.h"
 #include "util/string_util.h"
 #include "widget/menu/item/MenuItem.h"
 #include "widget/menu/item/ToggleItem.h"
@@ -130,6 +131,17 @@ static bool isAudio(const char* filename)
 }
 
 /**
+ * @brief Перевіряє розширення PNG.
+ *
+ * @param filename Назва або шлях до файлу.
+ * @return true для PNG, false для решти файлів.
+ */
+static bool isPng(const char* filename)
+{
+  return endsWith(filename, STR_PNG_EXT) || endsWith(filename, STR_PNG_EXT_UPPER);
+}
+
+/**
  * @brief Перевіряє підтримку перегляду зображення.
  *
  * @param filename Ім'я файлу.
@@ -137,7 +149,7 @@ static bool isAudio(const char* filename)
  */
 static bool isImage(const char* filename)
 {
-  return endsWith(filename, STR_BMP_EXT) || endsWith(filename, STR_JPEG_EXT) ||
+  return isPng(filename) || endsWith(filename, STR_BMP_EXT) || endsWith(filename, STR_JPEG_EXT) ||
       endsWith(filename, STR_JPG_EXT) || endsWith(filename, STR_JPEG_EXT_UPPER) || endsWith(filename, STR_JPG_EXT_UPPER);
 }
 
@@ -947,18 +959,26 @@ void FilesContext::openSelectedFile()
   }
 }
 
+/**
+ * @brief Завантажує зображення для перегляду або перевірки шпалер.
+ *
+ * @param path Шлях до підтримуваного зображення.
+ * @return Ресурс зображення або nullptr у разі помилки.
+ */
+static ImageResource* loadImage(const char* path)
+{
+  if (isPng(path))
+    return PngLoader().load(path);
+
+  if (endsWith(path, STR_BMP_EXT))
+    return BmpLoader().load(path);
+
+  return JpegLoader().load(path);
+}
+
 void FilesContext::showImagePreview(const String& path)
 {
-  if (endsWith(path.c_str(), STR_BMP_EXT))
-  {
-    BmpLoader loader;
-    _preview_resource = loader.load(path.c_str());
-  }
-  else
-  {
-    JpegLoader loader;
-    _preview_resource = loader.load(path.c_str());
-  }
+  _preview_resource = loadImage(path.c_str());
   if (!_preview_resource)
   {
     showResultToast(false);
@@ -971,6 +991,7 @@ void FilesContext::showImagePreview(const String& path)
   Image* image = new Image(CHILD_ID);
   image->setWidth(_preview_resource->getWidth());
   image->setHeight(_preview_resource->getHeight());
+  image->setTransparent(isPng(path.c_str()));
   image->setSrc(static_cast<const uint16_t*>(_preview_resource->getData()));
   image->setPos(image->getWidth() < UI_WIDTH ? (UI_WIDTH - image->getWidth()) / 2 : 0,
                 image->getHeight() < UI_HEIGHT ? (UI_HEIGHT - image->getHeight()) / 2 : 0);
@@ -1315,8 +1336,7 @@ void FilesContext::saveWallpaperSettings()
 
   if (!endsWith(path.c_str(), STR_BMP_EXT))
   {
-    JpegLoader loader;
-    ImageResource* image = loader.load(path.c_str());
+    ImageResource* image = loadImage(path.c_str());
     if (!image)
     {
       showToast(STR_FAIL);

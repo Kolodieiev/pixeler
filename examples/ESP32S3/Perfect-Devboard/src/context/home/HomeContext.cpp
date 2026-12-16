@@ -5,6 +5,7 @@
 #include "context/menu/MenuContext.h"
 #include "manager/SettingsManager.h"
 #include "manager/res/JpegLoader.h"
+#include "manager/res/PngLoader.h"
 #include "util/string_util.h"
 #include "util/volt_util.h"
 
@@ -24,10 +25,16 @@ HomeContext::HomeContext()
 
   if (!walpp_path.isEmpty())
   {
-    if (endsWith(walpp_path.c_str(), STR_JPG_EXT) ||
-        endsWith(walpp_path.c_str(), STR_JPEG_EXT) ||
-        endsWith(walpp_path.c_str(), STR_JPG_EXT_UPPER) ||
-        endsWith(walpp_path.c_str(), STR_JPEG_EXT_UPPER))
+    const bool png = endsWith(walpp_path.c_str(), STR_PNG_EXT) || endsWith(walpp_path.c_str(), STR_PNG_EXT_UPPER);
+    if (png)
+    {
+      PngLoader loader;
+      _wall_res = loader.load(walpp_path.c_str());
+    }
+    else if (endsWith(walpp_path.c_str(), STR_JPG_EXT) ||
+             endsWith(walpp_path.c_str(), STR_JPEG_EXT) ||
+             endsWith(walpp_path.c_str(), STR_JPG_EXT_UPPER) ||
+             endsWith(walpp_path.c_str(), STR_JPEG_EXT_UPPER))
     {
       JpegLoader loader;
       _wall_res = loader.load(walpp_path.c_str());
@@ -44,6 +51,7 @@ HomeContext::HomeContext()
       layout->addWidget(wallpp_img);
       wallpp_img->setWidth(_wall_res->getWidth());
       wallpp_img->setHeight(_wall_res->getHeight());
+      wallpp_img->setTransparent(png);
       wallpp_img->setSrc(static_cast<const uint16_t*>(_wall_res->getData()));
     }
   }
