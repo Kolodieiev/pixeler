@@ -128,6 +128,18 @@ namespace pixeler
     void setAlign(Alignment alignment);
 
     /**
+     * @brief Розміщує один рядок по колу з центром у центрі віджета.
+     * Літери повертаються по дотичній за годинниковою стрілкою.
+     * Видно щонайбільше один оберт. Автопрокручування зміщує напис
+     * на один піксель уздовж кола проти годинникової стрілки за крок.
+     *
+     * @param radius Радіус базової лінії в пікселях. 0 повертає звичайний режим.
+     * @param angle Кут у градусах від верхньої точки за годинниковою стрілкою.
+     * setAlign() прив'язує до нього початок, середину або кінець напису.
+     */
+    void setCircularText(uint16_t radius, int16_t angle = 0);
+
+    /**
      * @brief Встановлює горизонтальні відступи для тексту (в пікселях).
      *
      * @param padding Значення відступу.
@@ -145,8 +157,9 @@ namespace pixeler
     /**
      * @brief Встановлює прапор, який керує механізмом прокручування тексту,
      * якщо ширини віджета не достатньо для його відображення.
+     * У круговому режимі рухається навіть короткий напис.
      *
-     * @param state Якщо true - текст буде прокручуватися автоматично.
+     * @param state true вмикає прокручування, false вимикає.
      */
     void setAutoscroll(bool state);
 
@@ -232,6 +245,7 @@ namespace pixeler
 
     /**
      * @brief Встановлює тип прокручування тексту.
+     * На колі true означає безперервний рух, false — рух туди й назад.
      *
      * @param state Якщо передано true - текст у віджеті буде прокручуватися до останнього символу.
      * Інакше на 3/4 від ширини віджета.
@@ -259,6 +273,7 @@ namespace pixeler
     String _text;
 
     unsigned long _last_autoscroll_ts{0};
+    uint32_t _circular_scroll_px{0};
     Image* _back_img{nullptr};
     const uint8_t* _font{font_unifont};
 
@@ -269,6 +284,8 @@ namespace pixeler
     uint16_t _first_draw_char_pos{0};
     uint16_t _char_hgt{0};
     int16_t _y_char_offset{0};
+    uint16_t _text_radius{0};
+    int16_t _text_angle{0};
 
     uint8_t _text_size{1};
     uint8_t _h_padding{0};

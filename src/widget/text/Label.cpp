@@ -24,6 +24,8 @@ namespace pixeler
     clone->_h_padding = _h_padding;
     clone->_text_gravity = _text_gravity;
     clone->_text_alignment = _text_alignment;
+    clone->_text_radius = _text_radius;
+    clone->_text_angle = _text_angle;
     clone->_has_autoscroll = _has_autoscroll;
     clone->_temp_has_autoscroll = _temp_has_autoscroll;
     clone->_has_full_autoscroll = _has_full_autoscroll;
@@ -88,6 +90,8 @@ namespace pixeler
     }
 
     _first_draw_char_pos = 0;
+    _circular_scroll_px = 0;
+    _is_reverse_autoscroll = false;
     _is_changed = true;
   }
 
@@ -107,6 +111,7 @@ namespace pixeler
       size = 1;
 
     _text_size = size;
+    _circular_scroll_px = 0;
     _is_changed = true;
     updateHeight();
   }
@@ -193,6 +198,7 @@ namespace pixeler
       font = font_unifont;
 
     _font = font;
+    _circular_scroll_px = 0;
     _is_changed = true;
 
     updateHeight();
@@ -215,6 +221,17 @@ namespace pixeler
     _is_changed = true;
   }
 
+  void Label::setCircularText(uint16_t radius, int16_t angle)
+  {
+    _text_radius = radius;
+    _text_angle = angle % 360;
+    _circular_scroll_px = 0;
+    _is_reverse_autoscroll = false;
+    _has_autoscroll = _temp_has_autoscroll;
+    _has_autoscroll_in_focus = _temp_has_autoscroll_in_focus;
+    _is_changed = true;
+  }
+
   void Label::setHPadding(uint8_t padding)
   {
     _h_padding = padding;
@@ -230,6 +247,7 @@ namespace pixeler
   {
     _is_changed = true;
     _first_draw_char_pos = 0;
+    _circular_scroll_px = 0;
     _has_full_autoscroll = state;
     _is_reverse_autoscroll = false;
   }
@@ -496,6 +514,46 @@ namespace pixeler
 
     const uint16_t abs_x = getXPos();
     const uint16_t abs_y = getYPos();
+
+    if (_text_radius)
+    {
+      const bool scrolling = _has_autoscroll || (_has_autoscroll_in_focus && _has_focus);
+      if (!scrolling)
+      {
+        _circular_scroll_px = 0;
+        _is_reverse_autoscroll = false;
+      }
+
+      const float anchor = _text_alignment == ALIGN_CENTER ? 0.5f : (_text_alignment == ALIGN_END ? 1.0f : 0.0f);
+      _display.setTextBound(abs_x, abs_y, _width, _height);
+      const uint32_t length = _display.drawCircularText(_text.c_str(), _text_radius, _text_angle, anchor, _circular_scroll_px);
+      _display.resetTextBound();
+
+      const uint32_t now = millis();
+      if (scrolling && length && now - _last_autoscroll_ts >= _autoscroll_update_delay)
+      {
+        const uint32_t circumference = 360.0f * DEGTORAD * _text_radius;
+        if (_has_full_autoscroll)
+        {
+          _circular_scroll_px = (_circular_scroll_px + 1) % max(length, circumference);
+        }
+        else
+        {
+          const uint32_t limit = length > circumference ? length - circumference : circumference;
+          if (_circular_scroll_px >= limit)
+            _is_reverse_autoscroll = true;
+          else if (!_circular_scroll_px)
+            _is_reverse_autoscroll = false;
+
+          if (_is_reverse_autoscroll)
+            --_circular_scroll_px;
+          else
+            ++_circular_scroll_px;
+        }
+        _last_autoscroll_ts = now;
+      }
+      return;
+    }
 
     if (_is_multiline)
     {
