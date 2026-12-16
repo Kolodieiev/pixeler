@@ -115,6 +115,21 @@ int lua_label_set_align(lua_State* L)
   return 0;
 }
 
+int lua_label_set_circular_text(lua_State* L)
+{
+  Label* label = *static_cast<Label**>(lua_check_instance(L, 1, STR_TYPE_NAME_LABEL));
+  const lua_Integer radius = luaL_checkinteger(L, 2);
+  if (radius < 0 || radius > UINT16_MAX)
+    return luaL_argerror(L, 2, "invalid radius value");
+
+  const lua_Integer angle = luaL_optinteger(L, 3, 0);
+  if (angle < INT16_MIN || angle > INT16_MAX)
+    return luaL_argerror(L, 3, "invalid angle value");
+
+  label->setCircularText(static_cast<uint16_t>(radius), static_cast<int16_t>(angle));
+  return 0;
+}
+
 int lua_label_set_h_padding(lua_State* L)
 {
   Label* label = *static_cast<Label**>(lua_check_instance(L, 1, STR_TYPE_NAME_LABEL));
@@ -171,6 +186,14 @@ int lua_label_set_autoscroll_delay(lua_State* L)
   return 0;
 }
 
+int lua_label_set_full_autoscroll(lua_State* L)
+{
+  Label* label = *static_cast<Label**>(lua_check_instance(L, 1, STR_TYPE_NAME_LABEL));
+  const bool state = lua_toboolean(L, 2);
+  label->setFullAutoscroll(state);
+  return 0;
+}
+
 int lua_label_unload(lua_State* L)
 {
   lua_pushnil(L);
@@ -188,11 +211,13 @@ const struct luaL_Reg TYPE_METH_LABEL[] = {
     {"setFont", lua_label_set_font},
     {"setGravity", lua_label_set_gravity},
     {"setAlign", lua_label_set_align},
+    {"setCircularText", lua_label_set_circular_text},
     {"setHPadding", lua_label_set_h_padding},
     {"getLen", lua_label_get_text_len},
     {"setAutoscroll", lua_label_set_autoscroll},
     {"setAutoscrollInFocus", lua_label_set_autoscroll_in_focus},
     {"setAutoscrollDelay", lua_label_set_autoscroll_delay},
+    {"setFullAutoscroll", lua_label_set_full_autoscroll},
     {"setBackImg", lua_label_set_back_img},
     {"setMultiline", lua_label_set_multiline},
     {STR_LUA_WIDGET_CLONE, lua_label_clone},
