@@ -48,8 +48,8 @@
 // Written by Larry Bank
 // Copyright (c) 2020 BitBank Software, Inc.
 // 
-// Designed to decode baseline JPEG images (8 or 24-bpp)
-// using less than 22K of RAM
+// Baseline JPEG uses less than 22K of RAM. Progressive JPEG additionally
+// stores 128 bytes per padded 8x8 component block until rendering finishes.
 //
 
 /* Defines and variables */

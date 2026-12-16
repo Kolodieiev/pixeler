@@ -2,18 +2,13 @@
 
 #include <climits>
 #include <cstring>
+#include <memory>
 
+#include "ImageFile.h"
 #include "lib/jpeg/JPEGDEC/JPEGDEC.h"
-#include "manager/FileManager.h"
 
 namespace pixeler
 {
-  struct JpegFileContext
-  {
-    FILE* file;
-    bool failed;
-  };
-
   struct JpegImageContext
   {
     uint16_t* pixels;
@@ -22,37 +17,6 @@ namespace pixeler
     uint32_t pixels_written;
     bool failed;
   };
-
-  int32_t JpegLoader::readFile(jpeg_file_tag* file, uint8_t* buffer, int32_t length)
-  {
-    JpegFileContext* context = static_cast<JpegFileContext*>(file->fHandle);
-    const int32_t remaining = file->iSize - file->iPos;
-    if (remaining <= 0 || length <= 0)
-      return 0;
-
-    if (length > remaining)
-      length = remaining;
-
-    const size_t read = _fs.readFromFile(context->file, buffer, static_cast<size_t>(length));
-    if (read != static_cast<size_t>(length))
-      context->failed = true;
-
-    file->iPos += static_cast<int32_t>(read);
-    return static_cast<int32_t>(read);
-  }
-
-  int32_t JpegLoader::seekFile(jpeg_file_tag* file, int32_t position)
-  {
-    JpegFileContext* context = static_cast<JpegFileContext*>(file->fHandle);
-    if (position < 0 || position > file->iSize || !_fs.seekPos(context->file, position))
-    {
-      context->failed = true;
-      return -1;
-    }
-
-    file->iPos = position;
-    return position;
-  }
 
   int JpegLoader::drawBlock(jpeg_draw_tag* block)
   {
@@ -89,26 +53,32 @@ namespace pixeler
 
   ImageResource* JpegLoader::load(const char* path, const char* name)
   {
-    struct stat file_stat;
-    if (!_fs.readStat(file_stat, path) || file_stat.st_size <= 0 || file_stat.st_size > INT32_MAX)
+    return ImageFile::load(path, name, decode);
+  }
+
+  uint16_t* JpegLoader::decode(FILE* file, size_t offset, size_t length, uint16_t& out_width, uint16_t& out_height, bool psram_only)
+  {
+    out_width = 0;
+    out_height = 0;
+    if (!length || offset > INT32_MAX || length > INT32_MAX - offset)
       return nullptr;
 
-    FILE* file = _fs.openFile(path, "rb");
-    if (!file)
+    const bool use_psram = psramInit();
+    if ((psram_only && !use_psram) || !_fs.seekPos(file, offset))
       return nullptr;
 
-    JpegFileContext file_context{file, false};
-    JPEGDEC* decoder = new JPEGDEC;
-    const bool opened = decoder->open(&file_context, static_cast<int32_t>(file_stat.st_size), nullptr, readFile, seekFile, drawBlock);
-    if (!opened || file_context.failed || decoder->getJPEGType() != JPEG_MODE_BASELINE)
+    ImageFile file_context{file, static_cast<int32_t>(offset)};
+    const std::unique_ptr<JPEGDEC> decoder(new (std::nothrow) JPEGDEC);
+    if (!decoder)
+      return nullptr;
+
+    const bool opened = decoder->open(&file_context, static_cast<int32_t>(length), nullptr,
+                                      ImageFile::read<JPEGFILE>, ImageFile::seek<JPEGFILE>, drawBlock);
+    if (!opened || file_context.failed)
     {
-      if (!file_context.failed && opened && decoder->getJPEGType() == JPEG_MODE_PROGRESSIVE)
-        log_e("Прогресивний JPEG не підтримується: %s", path);
-      else if (!file_context.failed && decoder->getLastError() == JPEG_UNSUPPORTED_FEATURE)
-        log_e("Непідтримуваний формат JPEG: %s", path);
+      if (!file_context.failed && decoder->getLastError() == JPEG_UNSUPPORTED_FEATURE)
+        log_e("Непідтримуваний формат JPEG");
 
-      delete decoder;
-      _fs.closeFile(file);
       return nullptr;
     }
 
@@ -122,28 +92,20 @@ namespace pixeler
         static_cast<uint32_t>(width) > SIZE_MAX / sizeof(uint16_t) / static_cast<uint32_t>(height))
     {
       if (!supported_subsampling)
-        log_e("Непідтримувана субдискретизація JPEG (0x%02x): %s", static_cast<unsigned int>(subsampling), path);
+        log_e("Непідтримувана субдискретизація JPEG (0x%02x)", static_cast<unsigned int>(subsampling));
 
-      delete decoder;
-      _fs.closeFile(file);
       return nullptr;
     }
 
     const size_t data_size = static_cast<size_t>(width) * static_cast<size_t>(height) * sizeof(uint16_t);
-    uint16_t* pixels = psramInit() ? static_cast<uint16_t*>(ps_malloc(data_size)) : static_cast<uint16_t*>(malloc(data_size));
+    uint16_t* pixels = use_psram ? static_cast<uint16_t*>(ps_malloc(data_size)) : static_cast<uint16_t*>(malloc(data_size));
     if (!pixels)
-    {
-      delete decoder;
-      _fs.closeFile(file);
       return nullptr;
-    }
 
     JpegImageContext image_context{pixels, static_cast<uint32_t>(width), static_cast<uint32_t>(height), 0, false};
     decoder->setPixelType(RGB565_LITTLE_ENDIAN);
     decoder->setUserPointer(&image_context);
     const bool decoded = decoder->decode(0, 0, 0);
-    delete decoder;
-    _fs.closeFile(file);
 
     if (!decoded || file_context.failed || image_context.failed ||
         image_context.pixels_written != static_cast<uint32_t>(width) * static_cast<uint32_t>(height))
@@ -152,6 +114,8 @@ namespace pixeler
       return nullptr;
     }
 
-    return new ImageResource(name ? name : path, pixels, data_size, static_cast<uint16_t>(width), static_cast<uint16_t>(height));
+    out_width = static_cast<uint16_t>(width);
+    out_height = static_cast<uint16_t>(height);
+    return pixels;
   }
 }  // namespace pixeler

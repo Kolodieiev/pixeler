@@ -21,6 +21,9 @@
 //===========================================================================
 //
 #include "JPEGDEC.h"
+#if defined(ARDUINO_ARCH_ESP32)
+#include <esp32-hal-psram.h>
+#endif
 
 // forward references
 JPEG_STATIC int JPEGInit(JPEGIMAGE *pJPEG);

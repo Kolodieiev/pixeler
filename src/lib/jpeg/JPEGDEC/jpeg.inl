@@ -82,7 +82,6 @@ static void closeFile(void *handle);
 #endif
 static void JPEGDither(JPEGIMAGE *pJPEG, int iWidth, int iHeight);
 /* JPEG tables */
-const int iBitMasks[33] = {0,1,3,7,0xf,0x1f,0x3f,0x7f,0xff,0x1ff,0x3ff,0x7ff,0x0fff,0x1fff,0x3fff,0x7fff,0xffff,0x1ffff,0x3ffff,0x7ffff,0xfffff,0x1fffff,0x3fffff,0x7fffff,0xffffff,0x1ffffff,0x3ffffff,0x7ffffff,0xfffffff,0x1fffffff,0x3fffffff,0x7fffffff,1};
 // zigzag ordering of DCT coefficients
 static const unsigned char cZigZag[64] = {0,1,5,6,14,15,27,28,
     2,4,7,13,16,26,29,42,
@@ -853,6 +852,8 @@ static int JPEGGetHuffTables(uint8_t *pBuf, int iLen, JPEGIMAGE *pJPEG)
     while (iLen > 17)  // while there are tables to copy (we may have combined more than 1 table together)
     {
         ucTable = pBuf[iOffset++]; // get table index
+        if (ucTable & 0xec)
+            return -1;
         if (ucTable & 0x10) // convert AC offset of 0x10 into offset of 4
             ucTable ^= 0x14;
         pJPEG->ucHuffTableUsed |= (1 << ucTable); // mark this table as being defined
@@ -860,8 +861,12 @@ static int JPEGGetHuffTables(uint8_t *pBuf, int iLen, JPEGIMAGE *pJPEG)
         {
             iTableOffset = ucTable * HUFF_TABLEN;
             j = 0; // total bits
+            int available = 1;
             for (i=0; i<16; i++)
             {
+                available = available * 2 - pBuf[iOffset];
+                if (available <= 0)
+                    return -1;
                 j += pBuf[iOffset];
                 pHuffVals[iTableOffset+i] = pBuf[iOffset++];
             }
@@ -873,12 +878,14 @@ static int JPEGGetHuffTables(uint8_t *pBuf, int iLen, JPEGIMAGE *pJPEG)
             iTableOffset += 16;
             for (i=0; i<j; i++)
             {  // copy huffman table
+                if (ucTable < 4 ? pBuf[iOffset] > 11 : (pBuf[iOffset] & 15) > 10)
+                    return -1;
                 pHuffVals[iTableOffset+i] = pBuf[iOffset++];
             }
             iLen -= j;
         }
     }
-    return 0;
+    return iLen == 0 ? 0 : -1;
 } /* JPEGGetHuffTables() */
 #ifdef FUTURE
 //
@@ -932,7 +939,7 @@ static int JPEGMakeHuffTables_Slow(JPEGIMAGE *pJPEG, int bThumbnail)
                 while (iLen)
                 {
                     //               if (iBitNum > 6) // do long table
-                    if ((cc >> (iBitNum-5)) == 0x1f) // first 5 bits are 1 - use long table
+                    if (iBitNum >= 5 && (cc >> (iBitNum-5)) == 0x1f) // first 5 bits are 1 - use long table
                     {
                         count = iMaxLength - iBitNum;
                         codestart = cc << count;
@@ -1123,7 +1130,7 @@ static int JPEGMakeHuffTables(JPEGIMAGE *pJPEG, int bThumbnail)
                 while (iLen)
                 {
                     //               if (iBitNum > 6) // do long table
-                    if ((cc >> (iBitNum-5)) == 0x1f) // first 5 bits are 1 - use long table
+                    if (iBitNum >= 5 && (cc >> (iBitNum-5)) == 0x1f) // first 5 bits are 1 - use long table
                     {
                         count = iMaxLength - iBitNum;
                         codestart = cc << count;
@@ -1208,7 +1215,7 @@ static int JPEGMakeHuffTables(JPEGIMAGE *pJPEG, int bThumbnail)
                 iLen = *pBits++; // get number of codes for this bit length
                 while (iLen)
                 {
-                    if ((cc >> (iBitNum-6)) == 0x3f) // first 6 bits are 1 - use long table
+                    if (iBitNum >= 6 && (cc >> (iBitNum-6)) == 0x3f) // first 6 bits are 1 - use long table
                     {
                         count = 16 - iBitNum;
                         codestart = cc << count;
@@ -1310,9 +1317,9 @@ static uint32_t TIFFLONG(unsigned char *p, int bMotorola)
     uint32_t l;
 
     if (bMotorola)
-        l = *p * 0x1000000 + *(p+1) * 0x10000 + *(p+2) * 0x100 + *(p+3); // big endian
+        l = *p * 0x1000000u + *(p+1) * 0x10000 + *(p+2) * 0x100 + *(p+3); // big endian
     else
-        l = *p + *(p+1) * 0x100 + *(p+2) * 0x10000 + *(p+3) * 0x1000000; // little endian
+        l = *p + *(p+1) * 0x100 + *(p+2) * 0x10000 + *(p+3) * 0x1000000u; // little endian
     return l;
 } /* TIFFLONG() */
 //
@@ -1354,14 +1361,14 @@ static int TIFFVALUE(unsigned char *p, int bMotorola)
     return i;
     
 } /* TIFFVALUE() */
-static void GetTIFFInfo(JPEGIMAGE *pPage, int bMotorola, int iOffset)
+static void GetTIFFInfo(JPEGIMAGE *pPage, int bMotorola, int iOffset, int end)
 {
     int iTag, iTagCount, i;
     uint8_t *cBuf = pPage->ucFileBuf;
     
-    if (iOffset + 2 >= JPEG_FILE_BUF_SIZE) return;
+    if (iOffset < 0 || iOffset > end - 2) return;
     iTagCount = TIFFSHORT(&cBuf[iOffset], bMotorola);  /* Number of tags in this dir */
-    if (iTagCount < 1 || iTagCount > 256) // invalid tag count
+    if (iTagCount < 1 || iTagCount > (end - iOffset - 2) / 12)
         return; /* Bad header info */
     /*--- Search the TIFF tags ---*/
     for (i=0; i<iTagCount; i++)
@@ -1405,21 +1412,23 @@ static int JPEGGetSOS(JPEGIMAGE *pJPEG, int *iOff)
     uc = buf[iOffset++]; // get number of components
     pJPEG->ucComponentsInScan = uc;
     sLen -= 3;
-    if (uc < 1 || uc > MAX_COMPS_IN_SCAN || sLen != (uc*2+3)) // check length of data packet
+    if (uc != pJPEG->ucNumComponents || sLen != (uc*2+3))
         return 1; // error
     for (i=0; i<uc; i++)
     {
         cc = buf[iOffset++];
         c = buf[iOffset++];
         sLen -= 2;
-        for (j=0; j<4; j++) // search for component id
+        for (j=0; j<uc; j++) // search for component id
         {
             if (pJPEG->JPCI[j].component_id == cc)
                 break;
         }
-        if (j == 4) // error, not found
+        if (j == uc || pJPEG->JPCI[j].component_needed)
             return 1;
-        if ((c & 0xf) > 3 || (c & 0xf0) > 0x30)
+        if ((c & 0xee) || !(pJPEG->ucHuffTableUsed & (1 << (c >> 4))) ||
+            !(pJPEG->ucHuffTableUsed & (16 << (c & 15))) ||
+            !pJPEG->sQuantTable[pJPEG->JPCI[j].quant_tbl_no * DCTSIZE])
             return 1; // bogus table numbers
         pJPEG->JPCI[j].dc_tbl_no = c >> 4;
         pJPEG->JPCI[j].ac_tbl_no = c & 0xf;
@@ -1428,6 +1437,8 @@ static int JPEGGetSOS(JPEGIMAGE *pJPEG, int *iOff)
     pJPEG->iScanStart = buf[iOffset++]; // Get the scan start (or lossless predictor) for this scan
     pJPEG->iScanEnd = buf[iOffset++]; // Get the scan end for this scan
     c = buf[iOffset++]; // successive approximation bits
+    if (pJPEG->iScanStart != 0 || pJPEG->iScanEnd != 63 || c != 0)
+        return 1;
     pJPEG->cApproxBitsLow = c & 0xf; // also point transform in lossless mode
     pJPEG->cApproxBitsHigh = c >> 4;
     
@@ -1442,6 +1453,8 @@ static int JPEGGetSOS(JPEGIMAGE *pJPEG, int *iOff)
 //
 static int JPEGFilter(uint8_t *pBuf, uint8_t *d, int iLen, uint8_t *bFF)
 {
+    if (iLen <= 0)
+        return 0;
 #ifdef HAS_SSE
 	__m128i xmmIn, xmmOut;
         __m128i xmmFF = _mm_cmpeq_epi8(xmmIn, xmmIn);
@@ -1590,6 +1603,10 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
     int iFilePos = 0;
     
     pPage->pFramebuffer = NULL; // this must be set AFTER calling this function
+    pPage->iError = JPEG_DECODE_ERROR;
+    pPage->ucHuffTableUsed = 0;
+    pPage->ucMode = 0;
+    pPage->iResInterval = 0;
     // make sure usPixels is 16-byte aligned for S3 SIMD (and possibly others)
     i = (int)(int64_t)pPage->usUnalignedPixels;
     i &= 15;
@@ -1604,10 +1621,11 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
     if (bExtractThumb) // seek to the start of the thumbnail image
     {
         iFilePos = pPage->iThumbData;
-        (*pPage->pfnSeek)(&pPage->JPEGFile, iFilePos);
+        if (!pPage->pfnSeek || (*pPage->pfnSeek)(&pPage->JPEGFile, iFilePos) != iFilePos)
+            return 0;
     }
     iBytesRead = (*pPage->pfnRead)(&pPage->JPEGFile, s, JPEG_FILE_BUF_SIZE);
-    if (iBytesRead < 256) // a JPEG file this tiny? probably bad
+    if (iBytesRead < 6 || iBytesRead > JPEG_FILE_BUF_SIZE || iBytesRead > pPage->JPEGFile.iSize - iFilePos)
     {
         pPage->iError = JPEG_INVALID_FILE;
         return 0;
@@ -1629,7 +1647,8 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
             {
                 iFilePos += (iOffset - iBytesRead);
                 iOffset = 0;
-                (*pPage->pfnSeek)(&pPage->JPEGFile, iFilePos);
+                if (!pPage->pfnSeek || (*pPage->pfnSeek)(&pPage->JPEGFile, iFilePos) != iFilePos)
+                    return 0;
                 iBytesRead = 0; // throw away any old data
             }
             if (iOffset > iBytesRead) { // something went wrong
@@ -1639,22 +1658,42 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
             // move existing bytes down
             if (iOffset)
             {
-                memcpy(pPage->ucFileBuf, &pPage->ucFileBuf[iOffset], iBytesRead - iOffset);
+                memmove(pPage->ucFileBuf, &pPage->ucFileBuf[iOffset], iBytesRead - iOffset);
                 iBytesRead -= iOffset;
                 iOffset = 0;
             }
             i = (*pPage->pfnRead)(&pPage->JPEGFile, &pPage->ucFileBuf[iBytesRead], JPEG_FILE_BUF_SIZE-iBytesRead);
+            if (i < 0 || i > JPEG_FILE_BUF_SIZE - iBytesRead || i > pPage->JPEGFile.iSize - iFilePos)
+                return 0;
             iFilePos += i;
             iBytesRead += i;
+        }
+        if (iBytesRead - iOffset < 4)
+            return 0;
+        if (s[iOffset] == 0xff && s[iOffset+1] == 0xff) {
+            ++iOffset;
+            continue;
         }
         usMarker = MOTOSHORT(&s[iOffset]);
         iOffset += 2;
         usLen = MOTOSHORT(&s[iOffset]); // marker length
-
-        if (usMarker < 0xffc0 || usMarker == 0xffff) // invalid marker, could be generated by "Arles Image Web Page Creator" or Accusoft
-        {
-            iOffset++;
-            continue; // skip 1 byte and try to resync
+        if (usMarker < 0xffc0 || (usMarker >= 0xffd0 && usMarker <= 0xffd9) || usLen < 2 ||
+            usLen > pPage->JPEGFile.iSize - (iFilePos - iBytesRead + iOffset))
+            return 0;
+        if ((usMarker == 0xffc4 || usMarker == 0xffdb || usMarker == 0xffc2 || usMarker == 0xffc0 ||
+             usMarker == 0xffdd || usMarker == 0xffda) && usLen > iBytesRead - iOffset)
+            return 0;
+        if (usMarker == 0xffda && (!pPage->ucMode || usLen < 8 || usLen != 6 + 2 * s[iOffset+2] ||
+                                 s[iOffset+2] > pPage->ucNumComponents))
+            return 0;
+        if (usMarker == 0xffda && pPage->ucMode == 0xc2) {
+            if (s[iOffset+usLen-3] || s[iOffset+usLen-2] || s[iOffset+usLen-1] > 10)
+                return 0;
+            // Keep the first SOS and subsequent markers intact for multi-scan decoding.
+            pPage->iVLCOff = iOffset - 2;
+            pPage->iVLCSize = iBytesRead;
+            pPage->iError = JPEG_SUCCESS;
+            return 1;
         }
         switch (usMarker)
         {
@@ -1664,41 +1703,50 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
                 return 0; // currently unsupported modes
                 
             case 0xffe1: // App1 (EXIF?)
-                if (s[iOffset+2] == 'E' && s[iOffset+3] == 'x' && (s[iOffset+8] == 'M' || s[iOffset+8] == 'I')) // the EXIF data we want
+                if (usLen >= 16 && iBytesRead - iOffset >= 16 && !memcmp(&s[iOffset+2], "Exif\0\0", 6) &&
+                    (s[iOffset+8] == 'M' || s[iOffset+8] == 'I') && s[iOffset+8] == s[iOffset+9])
                 {
-                    int bMotorola, IFD, iTagCount;
-                    pPage->iEXIF = iFilePos - iBytesRead + iOffset + 8; // start of TIFF file
-                    // Get the orientation value (if present)
-                    bMotorola = (s[iOffset+8] == 'M');
-                    IFD = TIFFLONG(&s[iOffset+12], bMotorola);
-                    iTagCount = TIFFSHORT(&s[iOffset+16], bMotorola);
-                    if (IFD != 0 && (IFD + iOffset + 8) < JPEG_FILE_BUF_SIZE) {
-                        GetTIFFInfo(pPage, bMotorola, IFD+iOffset+8);
-                    }
-                    // The second IFD defines the thumbnail (if present)
-                    if (iTagCount >= 1 && iTagCount < 32) // valid number of tags for EXIF data 'page'
-                    {
-                       // point to next IFD
-                        IFD += (12 * iTagCount) + 2;
-                        IFD = TIFFLONG(&s[IFD + iOffset + 8], bMotorola);
-                        if (IFD != 0 && IFD + iOffset + 8 < JPEG_FILE_BUF_SIZE) // Thumbnail present?
-                        {
-                            pPage->ucHasThumb = 1;
-                            GetTIFFInfo(pPage, bMotorola, IFD+iOffset+8); // info for second 'page' of TIFF
-                            pPage->iThumbData += iOffset + 8; // absolute offset in the file
-                        }
+                    const int base = iOffset + 8;
+                    const int end = iOffset + usLen < iBytesRead ? iOffset + usLen : iBytesRead;
+                    const int motorola = s[base] == 'M';
+                    pPage->iEXIF = iFilePos - iBytesRead + base;
+                    const uint32_t first = TIFFLONG(&s[base+4], motorola);
+                    if (first < 8 || first > (uint32_t)(end - base - 2))
+                        break;
+                    const int directory = base + first;
+                    GetTIFFInfo(pPage, motorola, directory, end);
+                    const int next = directory + 2 + 12 * TIFFSHORT(&s[directory], motorola);
+                    if (next > end - 4)
+                        break;
+                    const uint32_t second = TIFFLONG(&s[next], motorola);
+                    if (second < 8 || second > (uint32_t)(end - base - 2))
+                        break;
+                    pPage->iThumbData = 0;
+                    GetTIFFInfo(pPage, motorola, base + second, end);
+                    if (pPage->iThumbData > 0 && pPage->iThumbData < usLen - 8) {
+                        pPage->ucHasThumb = 1;
+                        pPage->iThumbData += pPage->iEXIF;
+                    } else {
+                        pPage->iThumbData = 0;
                     }
                 }
                 break;
             case 0xffc0: // SOFx - start of frame (baseline)
             case 0xffc2: // (progressive)
+                if (pPage->ucMode || usLen < 8 || usLen != 8 + 3 * s[iOffset+7])
+                    return 0;
+                if (s[iOffset+2] != 8 || (s[iOffset+7] != 1 && s[iOffset+7] != 3))
+                {
+                    pPage->iError = JPEG_UNSUPPORTED_FEATURE;
+                    return 0;
+                }
                 pPage->ucMode = (uint8_t)usMarker;
                 pPage->ucBpp = s[iOffset+2]; // bits per sample
                 pPage->iCropX = pPage->iCropY = 0; // initialize crop rectangle to full image size
                 pPage->iCropCY = pPage->iHeight = MOTOSHORT(&s[iOffset+3]);
                 pPage->iCropCX = pPage->iWidth = MOTOSHORT(&s[iOffset+5]);
                 i = s[iOffset+7]; // number of components
-                if (i < 1 || i > MAX_COMPS_IN_SCAN) {
+                if (!pPage->iWidth || !pPage->iHeight) {
                     pPage->iError = JPEG_DECODE_ERROR;
                     return 0; // invalid header, stop here
                 }
@@ -1714,6 +1762,14 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
                         pPage->JPCI[i].component_id = s[iOffset++];
                         pPage->JPCI[i].component_index = (unsigned char)i;
                         ucSamp = s[iOffset++]; // get the h+v sampling factor
+                        if ((i && ucSamp != 0x11) || (ucSamp != 0x11 && ucSamp != 0x12 && ucSamp != 0x21 && ucSamp != 0x22))
+                        {
+                            pPage->iError = JPEG_UNSUPPORTED_FEATURE;
+                            return 0;
+                        }
+                        for (int j = 0; j < i; ++j)
+                            if (pPage->JPCI[j].component_id == pPage->JPCI[i].component_id)
+                                return 0;
                         if (i == 0) // Y component?
                             pPage->ucSubSample = ucSamp;
 //                        pPage->JPCI[i].h_samp_factor = ucSamp >> 4;
@@ -1732,10 +1788,13 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
                 }
                 break;
             case 0xffdd: // Restart Interval
-                if (usLen == 4)
-                    pPage->iResInterval = MOTOSHORT(&s[iOffset+2]);
+                if (usLen != 4)
+                    return 0;
+                pPage->iResInterval = MOTOSHORT(&s[iOffset+2]);
                 break;
             case 0xffc4: /* M_DHT */ // get Huffman tables
+                if (usLen < 20)
+                    return 0;
                 iOffset += 2; // skip length
                 usLen -= 2; // subtract length length
                 if (JPEGGetHuffTables(&s[iOffset], usLen, pPage) != 0) // bad tables?
@@ -1745,6 +1804,8 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
                 }
                 break;
             case 0xffdb: /* M_DQT */
+                if (usLen < 67)
+                    return 0;
                 /* Get the quantization tables */
                 /* first byte has PPPPNNNN where P = precision and N = table number 0-3 */
                 iOffset += 2; // skip length
@@ -1752,7 +1813,9 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
                 while (usLen > 0 && usLen < 32768) // don't let it wrap around to negative values
                 {
                     ucTable = s[iOffset++]; // table number
-                    if ((ucTable & 0xf) > 3) // invalid table number
+                    if (usLen < ((ucTable & 0xf0) ? 129 : 65))
+                        return 0;
+                    if (ucTable & 0xec)
                     {
                         pPage->iError = JPEG_DECODE_ERROR;
                         return 0;
@@ -1762,7 +1825,10 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
                     {
                         for (i=0; i<DCTSIZE; i++)
                         {
-                            pPage->sQuantTable[i+iTableOffset] = MOTOSHORT(&s[iOffset]);
+                            const uint16_t value = MOTOSHORT(&s[iOffset]);
+                            if (!value || value > INT16_MAX)
+                                return 0;
+                            pPage->sQuantTable[i+iTableOffset] = value;
                             iOffset += 2;
                         }
                         usLen -= (DCTSIZE*2 + 1);
@@ -1771,6 +1837,8 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
                     {
                         for (i=0; i<DCTSIZE; i++)
                         {
+                            if (!s[iOffset])
+                                return 0;
                             pPage->sQuantTable[i+iTableOffset] = (unsigned short)s[iOffset++];
                         }
                         usLen -= (DCTSIZE + 1);
@@ -1782,11 +1850,9 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
     } // while
     if (usMarker == 0xffda) // start of image
     {
-//        if (pPage->ucBpp != 8) // need to match up table IDs
-//        {
-            iOffset -= usLen;
-            JPEGGetSOS(pPage, &iOffset); // get Start-Of-Scan info for decoding
-//        }
+        iOffset -= usLen;
+        if (JPEGGetSOS(pPage, &iOffset))
+            return 0;
         if (!JPEGMakeHuffTables(pPage, 0)) //int bThumbnail) DEBUG
         {
             pPage->iError = JPEG_UNSUPPORTED_FEATURE;
@@ -1797,6 +1863,7 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
         pPage->iVLCOff = 0;
         pPage->iVLCSize = i;
         JPEGGetMoreData(pPage); // read more VLC data
+        pPage->iError = JPEG_SUCCESS;
         return 1;
     }
     pPage->iError = JPEG_DECODE_ERROR;
@@ -1812,7 +1879,7 @@ static void JPEGFixQuantD(JPEGIMAGE *pJPEG)
     int i;
     uint16_t *p;
     
-    for (iTable=0; iTable<pJPEG->ucNumComponents; iTable++)
+    for (iTable=0; iTable<(pJPEG->ucMode == 0xc2 ? 4 : pJPEG->ucNumComponents); iTable++)
     {
         iTableOffset = iTable * DCTSIZE;
         p = (uint16_t *)&pJPEG->sQuantTable[iTableOffset];
@@ -1828,282 +1895,6 @@ static void JPEGFixQuantD(JPEGIMAGE *pJPEG)
         }
     }
 } /* JPEGFixQuantD() */
-/****************************************************************************
- *                                                                          *
- *  FUNCTION   : JPEGDecodeMCU_P(char *, int *, int *, int *, JPEGDATA *)   *
- *                                                                          *
- *  PURPOSE    : Decompress a macro block of Progressive JPEG data.         *
- *                                                                          *
- ****************************************************************************/
-static int JPEGDecodeMCU_P(JPEGIMAGE *pJPEG, int iMCU, int *iDCPredictor)
-{
-    int iCount;
-    int iIndex;
-    unsigned char ucHuff, *pFastDC;
-    unsigned short *pFast;
-    uint32_t usHuff; // this prevents an unnecessary & 65535 for shorts
-    signed int iPositive, iNegative, iCoeff;
-    signed short *pMCU = &pJPEG->sMCUs[iMCU]; // no support for skipped "P" blocks, so just decode as usual
-    uint32_t ulBitOff;
-    my_ulong ulCode, ulBits, ulTemp; // local copies to allow compiler to use register vars
-    uint8_t *pBuf;
-
-    ulBitOff = pJPEG->bb.ulBitOff;
-    ulBits = pJPEG->bb.ulBits;
-    pBuf = pJPEG->bb.pBuf;
-    
-    if (iMCU & 0x80000000) { // supposed to be skipped
-        pMCU = &pJPEG->sMCUs[0]; // the output will be generated, but ignored
-    }
-    if (ulBitOff > (REGISTER_WIDTH-17)) { // need to get more data
-        pBuf += (ulBitOff >> 3);
-        ulBitOff &= 7;
-        ulBits = MOTOLONG(pBuf);
-    }
-
-    iPositive = (1 << pJPEG->cApproxBitsLow); // positive bit position being coded
-    iNegative = ((-1) << pJPEG->cApproxBitsLow); // negative bit position being coded
-        
-    if (pJPEG->iScanStart == 0)
-    {
-        if (pJPEG->cApproxBitsHigh) // successive approximation - simply encodes the specified bit
-        {
-            ulCode = (ulBits >> (31-ulBitOff)) & 1; // just get 1 bit
-            ulBitOff += 1;
-            if (ulCode)
-            {
-                //            (*iDCPredictor) |= iPositive;  // in case the scan is run more than once
-                //            pMCU[0] = *iDCPredictor; // store in MCU[0]
-                pMCU[0] |= iPositive;
-            }
-            goto mcu_done; // that's it
-        }
-        // get the DC component
-        ulCode = (ulBits >> (REGISTER_WIDTH - 12 - ulBitOff)) & 0xfff; // get as lower 12 bits
-        if (ulCode >= 0xf80) // long code
-            ulCode = (ulCode & 0xff); // point to long table
-        else
-            ulCode >>= 6; // use first 6 bits of short code
-        pFastDC = &pJPEG->ucHuffDC[pJPEG->ucDCTable * DC_TABLE_SIZE];
-        ucHuff = pFastDC[ulCode]; // get the length+code
-        if (ucHuff == 0) // invalid code
-            return -1;
-        ulBitOff += (ucHuff >> 4); // add the Huffman length
-        ucHuff &= 0xf; // get the actual code (SSSS)
-        if (ucHuff) // if there is a change to the DC value
-        { // get the 'extra' bits
-            if (ulBitOff > (REGISTER_WIDTH - 17)) // need to get more data
-            {
-                pBuf += (ulBitOff >> 3);
-                ulBitOff &= 7;
-                ulBits = MOTOLONG(pBuf);
-            }
-            ulCode = ulBits << ulBitOff;
-            ulTemp = ~(my_ulong)(((my_long)ulCode)>>(REGISTER_WIDTH-1)); // slide sign bit across other 63/31 bits
-            ulCode >>= (REGISTER_WIDTH - ucHuff);
-            ulCode -= ulTemp>>(REGISTER_WIDTH-ucHuff);
-            ulBitOff += ucHuff; // add bit length
-            ulCode <<= pJPEG->cApproxBitsLow; // successive approximation shift value
-            (*iDCPredictor) += ulCode;
-        }
-        pMCU[0] = (short)*iDCPredictor; // store in MCU[0]
-    }
-    // Now get the other 63 AC coefficients
-    pFast = &pJPEG->usHuffAC[pJPEG->ucACTable * HUFF11SIZE];
-    if (pJPEG->iScanStart)
-        iIndex = pJPEG->iScanStart; // starting index of this scan (progressive JPEG)
-    else
-        iIndex = 1; // special case when the DC component is included
-    if (pJPEG->cApproxBitsHigh) // successive approximation - different method
-    {
-        if (1)
-//        if (*iSkip == 0) // only decode this block if not being skipped in EOB run
-        {
-            for (; iIndex <= pJPEG->iScanEnd; iIndex++)
-            {
-                if (ulBitOff > (REGISTER_WIDTH-17)) { // need to get more data
-                    pBuf += (ulBitOff >> 3);
-                    ulBitOff &= 7;
-                    ulBits = MOTOLONG(pBuf);
-                }
-                ulCode = (ulBits >> (REGISTER_WIDTH - 16 - ulBitOff)) & 0xffff; // get as lower 16 bits
-                if (ulCode >= 0xf000) // first 4 bits = 1, use long table
-                    ulCode = (ulCode & 0x1fff);
-                else
-                    ulCode >>= 4; // use lower 12 bits (short table)
-                usHuff = pFast[ulCode];
-                if (usHuff == 0) // invalid code
-                    return -1;
-                ulBitOff += (usHuff >> 8); // add length
-                usHuff &= 0xff; // get code (RRRR/SSSS)
-                iCoeff = 0;
-                if (usHuff & 0xf)
-                {
-                    if ((usHuff & 0xf) != 1)   // size of new coefficient should always be one
-                        return -1;
-                    ulCode = (ulBits >> (REGISTER_WIDTH-1-ulBitOff)) & 1; // just get 1 bit
-                    ulBitOff += 1;
-                    if (ulCode) // 1 means use positive value; 0 = use negative
-                        iCoeff = iPositive;
-                    else
-                        iCoeff = iNegative;
-                }
-                else // since SSSS = 0, must be a ZRL or EOBn code
-                {
-                    if (usHuff != 0xf0) // ZRL
-                    { // EOBn code
-                        usHuff = (usHuff >> 4); // get the number of extra bits needed to code the count
-                        ulCode = ulBits >> (REGISTER_WIDTH - usHuff - ulBitOff); // shift down by (SSSS) - extra length
-                        ulCode &= iBitMasks[usHuff];
-                        ulCode += (1 << usHuff); // plus base amount
-                        ulBitOff += usHuff; // add extra length
-                        //*iSkip = ulCode; // return this skip amount
-                        break;
-                    }
-                }
-                // Advance over already-nonzero coefficients and RRRR still-zero coefficients
-                // appending correction bits to the nonzeroes.  A correction bit is 1 if the abs
-                // value of the coefficient must be increased.
-                iCount = (usHuff >> 4); // get RRRR in lower 4 bits
-                do {
-                    if (pMCU[iIndex])
-                    {
-                        if (ulBitOff > (REGISTER_WIDTH-17)) { // need to get more data
-                            pBuf += (ulBitOff >> 3);
-                            ulBitOff &= 7;
-                            ulBits = MOTOLONG(pBuf);
-                        }
-                        ulCode = (ulBits >> (REGISTER_WIDTH-1-ulBitOff)) & 1; // just get 1 bit
-                        ulBitOff++;
-                        if (ulCode)
-                        {
-                            if ((pMCU[iIndex] & iPositive) == 0) // only combine if not already done
-                            {
-                                if (pMCU[iIndex] >= 0)
-                                    pMCU[iIndex] += (short)iPositive;
-                                else
-                                    pMCU[iIndex] += (short)iNegative;
-                            }
-                        }
-                    }
-                    else // count the zero coeffs to skip
-                    {
-                        if (--iCount < 0)
-                            break;      // done skipping zeros
-                    }
-                    iIndex++;
-                } while (iIndex <= pJPEG->iScanEnd);
-                if (iCoeff && iIndex < 0x40) // store the non-zero coefficient
-                    pMCU[iIndex] = (short) iCoeff;
-            } // for - AC coeffs
-        } // if not skipped
-        if (0)
-//        if (*iSkip) // scan any remaining coefficient positions after the end-of-band
-        {
-            for (; iIndex <= pJPEG->iScanEnd; iIndex++)
-            {
-                if (pMCU[iIndex]) // only non-zero ones need correction
-                {
-                    if (ulBitOff > 15) // need to grab more bytes to nibble on
-                    {
-                        pBuf += 2; // grab 2 more bytes since that's what we really need
-                        ulBitOff -= 16;
-                        ulBits <<= 16;
-                        ulBits |= MOTOSHORT(&pBuf[2]);
-                    }
-                    ulCode = ulBits >> (REGISTER_WIDTH - 1 - ulBitOff); // get 1 bit
-                    ulBitOff++;
-                    if (ulCode & 1)   // correction bit
-                    {
-                        if ((pMCU[iIndex] & iPositive) == 0) // only combine if not already done
-                        {
-                            if (pMCU[iIndex] >= 0)
-                                pMCU[iIndex] += (short)iPositive;
-                            else
-                                pMCU[iIndex] += (short)iNegative;
-                        }
-                    }  // if correction bit
-                }  // if coeff is non-zero
-            } // for the rest of the AC coefficients
-         //   (*iSkip)--; // count this block as completed
-        }  // if this block is being skipped
-    } // if successive approx
-    else // normal AC decoding
-    {
-       // if (*iSkip == 0) // if this block is not being skipped in a EOB run
-        {
-            while (iIndex <= pJPEG->iScanEnd)
-            {
-                if (ulBitOff > 15) // need to grab more bytes to nibble on
-                {
-                    pBuf += 2; // grab 2 more bytes since that's what we really need
-                    ulBitOff -= 16;
-                    ulBits <<= 16;
-                    ulBits |= MOTOSHORT(&pBuf[2]);
-                }
-                ulCode = (ulBits >> (REGISTER_WIDTH - 16 - ulBitOff)) & 0xffff; // get as lower 16 bits
-                if (ulCode >= 0xf000) // first 4 bits = 1, use long table
-                    ulCode = (ulCode & 0x1fff);
-                else
-                    ulCode >>= 4; // use lower 12 bits (short table)
-                usHuff = pFast[ulCode];
-                if (usHuff == 0) // invalid code
-                    return -1;
-                ulBitOff += (usHuff >> 8); // add length
-                usHuff &= 0xff; // get code (RRRR/SSSS)
-                //            if (usHuff == 0) // no more AC components
-                //               {
-                //               goto mcu_done;
-                //               }
-                if (usHuff == 0xf0) // is it ZRL?
-                {
-                    iIndex += 16; // skip 16 AC coefficients
-                }
-                else
-                {
-                    if (ulBitOff > 15)
-                    {
-                        pBuf += 2; // grab 2 more bytes since that's what we really need
-                        ulBitOff -= 16;
-                        ulBits <<= 16;
-                        ulBits |= MOTOSHORT(&pBuf[2]);
-                    }
-                    if ((usHuff & 0xf) == 0) // special case for encoding EOB (end-of-band) codes (SSSS=0)
-                    {
-                        usHuff = (usHuff >> 4); // get the number of extra bits needed to code the count
-                        ulCode = ulBits >> (REGISTER_WIDTH - usHuff - ulBitOff); // shift down by (SSSS) - extra length
-                        ulCode &= iBitMasks[usHuff];
-                        ulCode += (1 << usHuff); // plus base amount
-                        ulBitOff += usHuff; // add extra length
-                       // *iSkip = ulCode; // return this skip amount
-                        break;
-                    }
-                    else
-                    {
-                        iIndex += (usHuff >> 4); // skip amount
-                        usHuff &= 0xf; // get (SSSS) - extra length
-                        ulCode = ulBits << ulBitOff;
-                        ulCode >>= (32 - usHuff);
-                        if (!(ulCode & 0x80000000>>(REGISTER_WIDTH - 16 - -usHuff))) // test for negative
-                            ulCode -= 0xffffffff>>(REGISTER_WIDTH - 16 - -usHuff);
-                        ulBitOff += usHuff; // add (SSSS) extra length
-                        ulCode <<= pJPEG->cApproxBitsLow; // successive approximation shift value
-                        pMCU[iIndex++] = (signed short)ulCode; // store AC coefficient
-                    }
-                }
-            } // while
-        } // if this block not skipped
-    //    if (*iSkip)
-    //        (*iSkip)--; // count this block as being completed (or skipped)
-    } // end of non-successive approx code
-mcu_done:
-    pJPEG->bb.pBuf = pBuf;
-    pJPEG->iVLCOff = (int)(pBuf - pJPEG->ucFileBuf);
-    pJPEG->bb.ulBitOff = ulBitOff;
-    pJPEG->bb.ulBits = ulBits;
-    return 0;
-    
-} /* JPEGDecodeMCU_P() */
 //
 // Decode the DC and 2-63 AC coefficients of the current DCT block
 // For 1/4 and 1/8 scaled images, we don't store most of the AC values since we
@@ -5015,6 +4806,8 @@ uint8_t pixelmask=0, shift=0;
     } // for y
 } /* JPEGDither() */
 
+#include "ProgressiveJpeg.inl"
+
 //
 // Decode the image
 // returns 0 for error, 1 for success
@@ -5037,9 +4830,6 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
     int iMaxFill = 16, iScaleShift = 0;
 
     // Requested the Exif thumbnail
-    if (pJPEG->ucMode == 0xc2) { // progressive mode - we only decode the first scan (DC values)
-        pJPEG->iOptions |= JPEG_SCALE_EIGHTH; // return 1/8 sized image
-    }
     if (pJPEG->iOptions & JPEG_EXIF_THUMBNAIL)
     {
         if (pJPEG->iThumbData == 0 || pJPEG->iThumbWidth == 0) // doesn't exist
@@ -5050,6 +4840,13 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
         if (!JPEGParseInfo(pJPEG, 1)) // parse the embedded thumbnail file header
             return 0; // something went wrong
     }
+    int16_t *coefficients = nullptr;
+    if (pJPEG->ucMode == 0xc2) {
+        coefficients = ProgressiveJpeg(*pJPEG).decode();
+        if (!coefficients)
+            return 0;
+    }
+    const int16_t *block = coefficients;
     // Fast downscaling options
     if (pJPEG->iOptions & JPEG_SCALE_HALF)
         iScaleShift = 1;
@@ -5214,8 +5011,8 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
             pJPEG->ucACTable = cACTable0;
             pJPEG->ucDCTable = cDCTable0;
             // do the first luminance component
-            if (pJPEG->ucMode == 0xc2) { // progressive
-                iErr = JPEGDecodeMCU_P(pJPEG, iLum0 | iSkipMask, &iDCPred0);
+            if (coefficients) {
+                iDCPred0 = loadProgressiveBlock(*pJPEG, block, iLum0);
             } else {
                 iErr = JPEGDecodeMCU(pJPEG, iLum0 | iSkipMask, &iDCPred0);
             }
@@ -5235,8 +5032,8 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
             // do the second luminance component
             if (pJPEG->ucSubSample > 0x11) // subsampling
             {
-                if (pJPEG->ucMode == 0xc2) { // progressive
-                    iErr |= JPEGDecodeMCU_P(pJPEG, iLum1 | iSkipMask, &iDCPred0);
+                if (coefficients) {
+                    iDCPred0 = loadProgressiveBlock(*pJPEG, block, iLum1);
                 } else {
                     iErr |= JPEGDecodeMCU(pJPEG, iLum1 | iSkipMask, &iDCPred0);
                 }
@@ -5255,8 +5052,8 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
                 }
                 if (pJPEG->ucSubSample == 0x22)
                 {
-                    if (pJPEG->ucMode == 0xc2) { // progressive
-                        iErr |= JPEGDecodeMCU_P(pJPEG, iLum2 | iSkipMask, &iDCPred0);
+                    if (coefficients) {
+                        iDCPred0 = loadProgressiveBlock(*pJPEG, block, iLum2);
                     } else {
                         iErr |= JPEGDecodeMCU(pJPEG, iLum2 | iSkipMask, &iDCPred0);
                     }
@@ -5273,8 +5070,8 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
                     {
                         JPEGIDCT(pJPEG, iLum2, pJPEG->JPCI[0].quant_tbl_no); // first quantization table
                     }
-                    if (pJPEG->ucMode == 0xc2) { // progressive
-                        iErr |= JPEGDecodeMCU_P(pJPEG, iLum3 | iSkipMask, &iDCPred0);
+                    if (coefficients) {
+                        iDCPred0 = loadProgressiveBlock(*pJPEG, block, iLum3);
                     } else {
                         iErr |= JPEGDecodeMCU(pJPEG, iLum3 | iSkipMask, &iDCPred0);
                     }
@@ -5300,16 +5097,15 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
                 pJPEG->ucDCTable = cDCTable1;
                 if (pJPEG->ucPixelType >= EIGHT_BIT_GRAYSCALE) {
                     // We're not going to use the color channels, so avoid as much work as possible
-                    if (pJPEG->ucMode == 0xc2) { // progressive
-                        iErr |= JPEGDecodeMCU_P(pJPEG, MCU_SKIP, &iDCPred1);
-                        iErr |= JPEGDecodeMCU_P(pJPEG, MCU_SKIP, &iDCPred2);
+                    if (coefficients) {
+                        block += 2 * DCTSIZE;
                     } else {
                         iErr |= JPEGDecodeMCU(pJPEG, MCU_SKIP, &iDCPred1); // decode Cr block
                         iErr |= JPEGDecodeMCU(pJPEG, MCU_SKIP, &iDCPred2); // decode Cb block
                     }
                 } else {
-                    if (pJPEG->ucMode == 0xc2) { // progressive
-                        iErr |= JPEGDecodeMCU_P(pJPEG, iCr | iSkipMask, &iDCPred1);
+                    if (coefficients) {
+                        iDCPred1 = loadProgressiveBlock(*pJPEG, block, iCr);
                     } else {
                         iErr |= JPEGDecodeMCU(pJPEG, iCr | iSkipMask, &iDCPred1);
                     }
@@ -5329,8 +5125,8 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
                     // second chroma
                     pJPEG->ucACTable = cACTable2;
                     pJPEG->ucDCTable = cDCTable2;
-                    if (pJPEG->ucMode == 0xc2) { // progressive
-                        iErr |= JPEGDecodeMCU_P(pJPEG, iCb | iSkipMask, &iDCPred2);
+                    if (coefficients) {
+                        iDCPred2 = loadProgressiveBlock(*pJPEG, block, iCb);
                     } else {
                         iErr |= JPEGDecodeMCU(pJPEG, iCb | iSkipMask, &iDCPred2);
                     }
@@ -5427,6 +5223,7 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
                 JPEGGetMoreData(pJPEG); // need more 'filtered' VLC data
         } // for x
     } // for y
+    free(coefficients);
     if (iErr != 0)
         pJPEG->iError = JPEG_DECODE_ERROR;
     return (iErr == 0);
