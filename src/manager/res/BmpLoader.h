@@ -38,10 +38,11 @@ namespace pixeler
     virtual ~BmpLoader() override {}
 
     /**
-     * @brief Завантажує BMP з SD-карти в PSRAM. BMP повинен мати глибину кольору 16 біт, а кодування кольору формат 565.
+     * @brief Завантажує нестиснений BMP (1, 4, 8, 16, 24 або 32 біти) або BMP зі стисненням RLE4 чи RLE8 у RGB565 без альфа-каналу.
      *
-     * @param path_to_bmp Шлях до файлу на карті пам'яті без точки монтування.
-     * @return IResource* - Якщо BMP-файл було успішно розпізнано та завантажено.
+     * @param path Шлях до файлу на карті пам'яті без точки монтування.
+     * @param name Назва ресурсу. Якщо не задана, використовується шлях до файлу.
+     * @return ImageResource* - Якщо BMP-файл було успішно розпізнано та завантажено.
      * @return nullptr - Інакше.
      */
     virtual ImageResource* load(const char* path, const char* name = nullptr) override;
@@ -49,7 +50,7 @@ namespace pixeler
     /**
      * @brief Зберігає BMP до SD-карти. BMP повинен мати глибину кольору 16 біт, а кодування кольору формат 565.
      *
-     * @param header Заголовок BMP-файлу.
+     * @param[in,out] header Заголовок із розмірами зображення. Оновлюється для формату RGB565.
      * @param buff Буфер з даними BMP.
      * @param path_to_bmp Шлях, куди повинен бути збережений файл без точки монтування.
      * @param swap_data_bytes Прапор, який вказує на необхідність свапу байтів в масиві даних(BE/LE).
@@ -66,16 +67,13 @@ namespace pixeler
     static BmpHeader getDefaultHeader();
 
     /**
-     * @brief Перевіряє BMP-файл, на відповідність вимогам системи.
+     * @brief Перевіряє заголовок BMP-файлу на відповідність підтримуваним форматам.
      *
      * @param bmp_file Вказівник на відкритий для читання файл.
-     * @param out_bmp_header Адреса об'єкта, куди будуть записані заголовкові дані bmp-файлу, якщо він є валідним.
+     * @param[out] out_bmp_header Заголовок вхідного BMP-файлу.
      * @return true - Якщо BMP-файл валідний та може бути використаний в системі.
      * @return false - Інакше.
      */
     static bool checkBmpFile(FILE* bmp_file, BmpHeader& out_bmp_header);
-
-  private:
-    static bool validateHeader(const BmpHeader& bmp_header);
   };
 }  // namespace pixeler
