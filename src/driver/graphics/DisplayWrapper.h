@@ -149,6 +149,18 @@ namespace pixeler
     void calcTextBounds(const char* str, int16_t x, int16_t y, int16_t& x_out, int16_t& y_out, uint16_t& w_out, uint16_t& h_out);
 
     /**
+     * @brief Малює текст по колу навколо центра поточних меж тексту.
+     *
+     * @param str Рядок UTF-8.
+     * @param radius Радіус базової лінії в пікселях.
+     * @param angle Кут у градусах за годинниковою стрілкою від верхньої точки.
+     * @param anchor Частка довжини рядка перед заданим кутом (0..1).
+     * @param scroll_px Зміщення вздовж кола в пікселях.
+     * @return Повна довжина рядка в пікселях.
+     */
+    uint32_t drawCircularText(const char* str, uint16_t radius, int16_t angle, float anchor, uint32_t scroll_px = 0);
+
+    /**
      * @brief Встановлює колір пікселя на канвасі.
      *
      * @param x X-координата пікселя для якого необхідно встановити колір.

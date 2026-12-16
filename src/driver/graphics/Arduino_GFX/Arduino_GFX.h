@@ -137,6 +137,17 @@ public:
   void drawRoundRect(int16_t x0, int16_t y0, int16_t w, int16_t h, int16_t radius, uint16_t color);
   void fillRoundRect(int16_t x0, int16_t y0, int16_t w, int16_t h, int16_t radius, uint16_t color);
   void getTextBounds(const char* string, int16_t x, int16_t y, int16_t& x1, int16_t& y1, uint16_t& w, uint16_t& h);
+  /**
+   * @brief Draw one clockwise turn of U8g2 text centered in the text bounds.
+   *
+   * @param str Text in the current encoding.
+   * @param radius Baseline radius in pixels.
+   * @param angle Clockwise degrees from the top.
+   * @param anchor Fraction of the text advance preceding the angle (0..1).
+   * @param scroll_px Distance scrolled along the baseline in pixels.
+   * @return Full line advance in pixels.
+   */
+  uint32_t drawCircularText(const char* str, uint16_t radius, int16_t angle, float anchor, uint32_t scroll_px = 0);
   void setTextSize(uint8_t s);
   void setTextSize(uint8_t sx, uint8_t sy);
   void setTextSize(uint8_t sx, uint8_t sy, uint8_t pixel_margin);
@@ -357,6 +368,14 @@ public:
       int16_t framebuffer_h);
 
 protected:
+  /**
+   * @brief Consume a byte and prepare the U8g2 decoder for a complete glyph.
+   *
+   * @param c Next input byte.
+   * @return True if a glyph is ready, false for incomplete or missing glyphs and line breaks.
+   */
+  bool loadGlyph(uint8_t c);
+
   void drawBitmapToFramebuffer(
       const uint16_t* from_bitmap,
       int16_t bitmap_w,

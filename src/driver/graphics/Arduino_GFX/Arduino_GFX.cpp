@@ -1590,13 +1590,7 @@ void Arduino_GFX::resetTextBound()
   _max_text_y = _max_y;
 }
 
-/**************************************************************************/
-/*!
-  @brief  Print one byte/character of data, used to support print()
-  @param  c   The 8-bit ascii character to write
-*/
-/**************************************************************************/
-size_t Arduino_GFX::write(uint8_t c)
+bool Arduino_GFX::loadGlyph(uint8_t c)
 {
   if (u8g2Font)
   {
@@ -1649,13 +1643,8 @@ size_t Arduino_GFX::write(uint8_t c)
 
     if (_utf8_state == 0)
     {
-      if (_encoding == '\n')
+      if (_encoding != '\n' && _encoding != '\r')
       {
-        cursor_x = _min_text_x;
-        cursor_y += (int16_t)textsize_y * _u8g2_max_char_height;
-      }
-      else if (_encoding != '\r')
-      {  // Ignore carriage returns
         const uint8_t* font = u8g2Font;
         const uint8_t* glyph_data = 0;
 
@@ -1726,19 +1715,39 @@ size_t Arduino_GFX::write(uint8_t c)
           _u8g2_char_y = u8g2_font_decode_get_signed_bits(_u8g2_bits_per_char_y);
           _u8g2_delta_x = u8g2_font_decode_get_signed_bits(_u8g2_bits_per_delta_x);
 
-          if (_u8g2_char_width > 0)
-          {
-            if (wrap && ((cursor_x + (textsize_x * _u8g2_char_width) - 1) > _max_text_x))
-            {
-              cursor_x = _min_text_x;
-              cursor_y += (int16_t)textsize_y * _u8g2_max_char_height;
-            }
-          }
-
-          drawChar(cursor_x, cursor_y, c, textcolor, textbgcolor);
-          cursor_x += (int16_t)textsize_x * _u8g2_delta_x;
+          return true;
         }
       }
+    }
+  }
+  return false;
+}
+
+/**************************************************************************/
+/*!
+  @brief  Print one byte/character of data, used to support print()
+  @param  c   The 8-bit ascii character to write
+*/
+/**************************************************************************/
+size_t Arduino_GFX::write(uint8_t c)
+{
+  if (u8g2Font)
+  {
+    if (loadGlyph(c))
+    {
+      if (wrap && _u8g2_char_width && cursor_x + textsize_x * _u8g2_char_width - 1 > _max_text_x)
+      {
+        cursor_x = _min_text_x;
+        cursor_y += textsize_y * _u8g2_max_char_height;
+      }
+
+      drawChar(cursor_x, cursor_y, c, textcolor, textbgcolor);
+      cursor_x += textsize_x * _u8g2_delta_x;
+    }
+    else if (!_utf8_state && _encoding == '\n')
+    {
+      cursor_x = _min_text_x;
+      cursor_y += textsize_y * _u8g2_max_char_height;
     }
   }
   else  // glcdfont
@@ -1760,6 +1769,116 @@ size_t Arduino_GFX::write(uint8_t c)
     }
   }
   return 1;
+}
+
+uint32_t Arduino_GFX::drawCircularText(const char* str, uint16_t radius, int16_t angle, float anchor, uint32_t scroll_px)
+{
+  if (!u8g2Font || !radius)
+    return 0;
+
+  const int32_t circumference = 360.0f * DEGTORAD * radius;
+  int32_t length = 0;
+  int32_t max_pixels = 0;
+  const char* end = str;
+  _utf8_state = 0;
+  for (const char* p = str; *p && *p != '\n'; ++p)
+  {
+    if (!loadGlyph(*p))
+      continue;
+
+    end = p + 1;
+    length += textsize_x * _u8g2_delta_x;
+    const int32_t pixels = _u8g2_char_width * _u8g2_char_height;
+    max_pixels = max(max_pixels, pixels);
+  }
+  _utf8_state = 0;
+  if (!max_pixels)
+    return length > 0 ? length : 0;
+
+  uint8_t local_mask[32];
+  const uint32_t mask_bytes = (max_pixels + 7) / 8;
+  uint8_t* mask = mask_bytes <= sizeof(local_mask) ? local_mask : static_cast<uint8_t*>(malloc(mask_bytes));
+  if (!mask)
+  {
+    log_e("Не вдалося виділити пам'ять для маски символу");
+    return 0;
+  }
+
+  const float cx = (_min_text_x + _max_text_x) * 0.5f;
+  const float cy = (_min_text_y + _max_text_y) * 0.5f;
+  const float start = angle * DEGTORAD - anchor * min(length, circumference) / radius;
+  int32_t offset = -int32_t(scroll_px % max(length, circumference));
+  startWrite();
+  while (str < end)
+  {
+    if (!loadGlyph(*str++))
+      continue;
+
+    const int32_t advance = textsize_x * _u8g2_delta_x;
+    int32_t position = offset;
+    offset += advance;
+    if (length > circumference)
+    {
+      if (position < 0)
+        position += length;
+
+      if (position + advance > circumference)
+        continue;
+    }
+
+    const int32_t pixels = _u8g2_char_width * _u8g2_char_height;
+    if (!pixels)
+      continue;
+
+    const float theta = start + (position + advance * 0.5f) / radius;
+    // Decode at native resolution; scaling and rotation share one inverse mapping.
+    memset(mask, 0, (pixels + 7) / 8);
+    int32_t pos = 0;
+    while (pos < pixels)
+    {
+      const int32_t zeros = u8g2_font_decode_get_unsigned_bits(_u8g2_bits_per_0);
+      const int32_t ones = u8g2_font_decode_get_unsigned_bits(_u8g2_bits_per_1);
+      do
+      {
+        pos += zeros;
+        const int32_t limit = min(pos + ones, pixels);
+        for (; pos < limit; ++pos)
+          mask[pos >> 3] |= 1 << (pos & 7);
+      } while (u8g2_font_decode_get_unsigned_bits(1));
+    }
+
+    const float s = sinf(theta);
+    const float c = cosf(theta);
+    const float w = _u8g2_char_width * textsize_x;
+    const float h = _u8g2_char_height * textsize_y;
+    const float tangent = _u8g2_char_x * textsize_x + (w - advance) * 0.5f;
+    const float radial = radius + _u8g2_char_y * textsize_y + h * 0.5f;
+    const float gx = cx + radial * s + tangent * c;
+    const float gy = cy - radial * c + tangent * s;
+    const float dx = (fabsf(c) * w + fabsf(s) * h) * 0.5f;
+    const float dy = (fabsf(s) * w + fabsf(c) * h) * 0.5f;
+    const int32_t left = max(int32_t(_min_text_x), int32_t(ceilf(gx - dx)));
+    const int32_t right = min(int32_t(_max_text_x), int32_t(floorf(gx + dx)));
+    const int32_t top = max(int32_t(_min_text_y), int32_t(ceilf(gy - dy)));
+    const int32_t bottom = min(int32_t(_max_text_y), int32_t(floorf(gy + dy)));
+    for (int32_t y = top; y <= bottom; ++y)
+      for (int32_t x = left; x <= right; ++x)
+      {
+        const float u = (x - gx) * c + (y - gy) * s + w * 0.5f;
+        const float v = (y - gy) * c - (x - gx) * s + h * 0.5f;
+        if (u < 0 || u >= w || v < 0 || v >= h)
+          continue;
+
+        const int32_t bit = (int32_t(v) / textsize_y) * _u8g2_char_width + int32_t(u) / textsize_x;
+        if (mask[bit >> 3] & (1 << (bit & 7)))
+          writePixel(x, y, textcolor);
+      }
+  }
+  endWrite();
+  if (mask != local_mask)
+    free(mask);
+
+  return length > 0 ? length : 0;
 }
 
 /**************************************************************************/

@@ -148,6 +148,20 @@ namespace pixeler
 #endif  // #ifdef GRAPHICS_ENABLED
   }
 
+  uint32_t DisplayWrapper::drawCircularText(const char* str, uint16_t radius, int16_t angle, float anchor, uint32_t scroll_px)
+  {
+#ifdef GRAPHICS_ENABLED
+#ifdef DIRECT_DRAWING
+    return _output.drawCircularText(str, radius, angle, anchor, scroll_px);
+#else
+    _is_buff_changed = true;
+    return _canvas.drawCircularText(str, radius, angle, anchor, scroll_px);
+#endif  // #ifdef DIRECT_DRAWING
+#else
+    return 0;
+#endif  // #ifdef GRAPHICS_ENABLED
+  }
+
   void DisplayWrapper::drawPixel(int16_t x, int16_t y, uint16_t color)
   {
 #ifdef GRAPHICS_ENABLED
