@@ -1410,6 +1410,12 @@ void Mp3Context::handleStorageError()
     openContext(new MenuContext());
 }
 
+void Mp3Context::handleTimerLock()
+{
+  if (_input.isPressed(BtnID::BTN_OK))
+    changeBackLight();
+}
+
 void Mp3Context::update()
 {
   const uint32_t now = millis();
@@ -1418,9 +1424,20 @@ void Mp3Context::update()
   if (_stop_timer_enabled && _is_playing)
   {
     if (elapsed >= _stop_timer_remaining)
+    {
       setStopState();
-    else
-      _stop_timer_remaining -= elapsed;
+      if (!_is_locked)
+        changeBackLight();
+
+      if (_is_locked)
+        _state_handler = &Mp3Context::handleTimerLock;
+
+      _seek_direction = 0;
+      setCpuFrequency(FREQ_MIN);
+      return;
+    }
+
+    _stop_timer_remaining -= elapsed;
   }
 
   if (_state_handler != &Mp3Context::handlePlaying)

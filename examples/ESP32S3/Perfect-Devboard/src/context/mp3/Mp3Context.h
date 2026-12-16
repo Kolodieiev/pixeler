@@ -80,6 +80,9 @@ private:
   /** @brief Обробляє налаштування часу таймера зупинки. */
   void handleStopTimer();
 
+  /** @brief Відновлює екран після спрацювання таймера за довгим натисканням OK. */
+  void handleTimerLock();
+
   /** @brief Обробляє вихід з екрана помилки. */
   void handleStorageError();
 
