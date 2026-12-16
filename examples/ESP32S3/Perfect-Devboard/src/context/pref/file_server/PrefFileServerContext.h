@@ -1,6 +1,5 @@
 #pragma once
 
-#include "../../FileServerSettings.h"
 #include "../../InputKeyboard.h"
 #include "context/IContext.h"
 #include "widget/text/TextBox.h"
@@ -35,7 +34,8 @@ private:
     MODE_DIALOG
   };
 
-  FileServerSettings _settings;
+  String _ssid;
+  String _pwd;
   Label* _ssid_lbl{nullptr};
   TextBox* _ssid_txt{nullptr};
   Label* _pwd_lbl{nullptr};
@@ -56,30 +56,6 @@ private:
 
   /** @brief Зберігає введене значення та повертає до полів. */
   void hideDialog();
-
-  /** @brief Обробляє переміщення вгору. */
-  void up();
-
-  /** @brief Обробляє переміщення вниз. */
-  void down();
-
-  /** @brief Обробляє переміщення ліворуч. */
-  void left();
-
-  /** @brief Обробляє переміщення праворуч. */
-  void right();
-
-  /** @brief Обробляє коротке натискання OK. */
-  void ok();
-
-  /** @brief Обробляє утримання OK. */
-  void okPressed();
-
-  /** @brief Обробляє коротке натискання BACK. */
-  void back();
-
-  /** @brief Обробляє утримання BACK. */
-  void backPressed();
 
   /** @brief Перемикає фокус між SSID та паролем. */
   void changeTbFocus();

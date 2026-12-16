@@ -26,6 +26,7 @@ extern "C" bool verifyRollbackLater()
 FirmwareContext::FirmwareContext()
 {
   setCpuFrequency(FREQ_MAX);
+  _explorer.setShowHidden(SettingsManager::get("show_hidden", "files") == "1");
   _explorer.setExtensions({".bin"});
   if (_explorer.setRoot("/") != FileExplorer::OK)
   {

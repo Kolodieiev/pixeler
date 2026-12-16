@@ -15,9 +15,6 @@ static const char STR_BOOK_DIR_OPEN_FAILED[] = "Не вдалося відкри
 static const char STR_BOOK_DIR_REFRESH_FAILED[] = "Файл видалено, але не вдалося оновити каталог";
 static const char STR_INITIAL_PROGRESS[] = "0000/0000";
 static const char BOOK_TASK_NAME[] = "cbpt";
-static const char BOOK_OPEN_MODE[] = "rb";
-static const char ROOT_PATH[] = "/";
-static const char BOOK_EXT[] = ".txt";
 static constexpr uint8_t BOOKS_ITEMS_NUM = 7;
 static constexpr uint16_t BOOK_ROWS_PER_PAGE = 18;
 static constexpr uint16_t BOOK_CHARS_PER_LINE = 28;
@@ -205,7 +202,7 @@ void ReaderContext::showSDErrTmpl()
 
 void ReaderContext::indexDirs()
 {
-  if (_explorer.setRoot(ROOT_PATH) != FileExplorer::OK)
+  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
     showToast(STR_FAIL);
 }
 
@@ -323,8 +320,8 @@ void ReaderContext::openBook(bool continue_reading)
 String ReaderContext::getBookPath(const char* dirname, const char* book_name)
 {
   String book_path = dirname;
-  if (book_path != ROOT_PATH)
-    book_path += ROOT_PATH;
+  if (book_path != STR_ROOT)
+    book_path += STR_ROOT;
   book_path += book_name;
   return book_path;
 }
@@ -361,7 +358,8 @@ ReaderContext::ReaderContext(const String& directory, const String& book)
   _book_name = SettingsManager::get(STR_BOOK_NAME_PREF);
   _cur_book_page = atoi(SettingsManager::get(STR_READ_BOOK_PAGE).c_str());
 
-  _explorer.setExtensions({BOOK_EXT});
+  _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
+  _explorer.setExtensions({STR_TXT_EXT});
   showBooksListTmpl();
   indexDirs();
   fillBooks();
@@ -381,7 +379,7 @@ ReaderContext::ReaderContext(const String& directory, const String& book)
     fillBooks();
     openBook(true);
   }
-  else if (directory.isEmpty() && !_dirname.isEmpty() && _dirname != ROOT_PATH)
+  else if (directory.isEmpty() && !_dirname.isEmpty() && _dirname != STR_ROOT)
   {
     const FileExplorer::Result result = _explorer.open(_dirname);
     if (result == FileExplorer::OK)
@@ -554,7 +552,7 @@ void ReaderContext::leaveBook()
 
 void ReaderContext::openParent()
 {
-  if (_explorer.getPath() == ROOT_PATH)
+  if (_explorer.getPath() == STR_ROOT)
   {
     openContext(new MenuContext());
   }
@@ -562,7 +560,7 @@ void ReaderContext::openParent()
   {
     showToast(STR_FAIL);
   }
-  else if (_explorer.getPath() == ROOT_PATH)
+  else if (_explorer.getPath() == STR_ROOT)
   {
     showBooksListTmpl();
     fillBooks();
@@ -711,7 +709,7 @@ void ReaderContext::updateReadProgress()
 {
   String prog_txt;
   prog_txt += _cur_book_page + 1;
-  prog_txt += ROOT_PATH;
+  prog_txt += STR_ROOT;
   prog_txt += _pages.size();
 
   _progress_lbl->setText(prog_txt);
@@ -774,7 +772,7 @@ void ReaderContext::createBookPagesTask(void* params)
     const String book_path = getBookPath(self->_dirname.c_str(), self->_book_name.c_str());
     size_t seek_pos = 0;
     unsigned long ts = millis();
-    FILE* file = _fs.openFile(book_path.c_str(), BOOK_OPEN_MODE);
+    FILE* file = _fs.openFile(book_path.c_str(), STR_READ_MODE);
 
     while (file)
     {

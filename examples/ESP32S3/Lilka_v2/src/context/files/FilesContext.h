@@ -209,5 +209,4 @@ private:
   bool _task_done{false};
   bool _task_done_result{false};
   bool _removal_pending{false};
-  bool _show_hidden{false};
 };

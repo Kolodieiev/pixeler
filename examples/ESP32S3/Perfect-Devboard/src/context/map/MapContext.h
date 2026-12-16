@@ -41,15 +41,6 @@ private:
    */
   MenuAction readMenuAction();
 
-  enum class InputAction : uint8_t { NONE, BACK, SUBMIT, TYPE };
-
-  /**
-   * @brief Переміщує фокус клавіатури, видаляє символ або повертає дію поля.
-   *
-   * @return Дія введення або NONE, якщо подальша обробка не потрібна.
-   */
-  InputAction readInputAction();
-
   /** @brief Зупиняє GPS, очищує стан приймача та вимикає його живлення. */
   void stopGps();
 

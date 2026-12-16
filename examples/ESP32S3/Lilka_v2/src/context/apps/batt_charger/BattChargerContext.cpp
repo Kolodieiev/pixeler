@@ -248,7 +248,7 @@ void BattChargerContext::showMainTmpl()
     return;
 
   std::vector<FileInfo> profiles;
-  if (!_fs.indexFiles(dir_path.c_str(), &profiles))
+  if (!_fs.indexFiles(dir_path.c_str(), profiles))
   {
     log_e("Не вдалося прочитати профілі");
     return;

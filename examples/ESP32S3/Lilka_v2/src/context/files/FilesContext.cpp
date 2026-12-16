@@ -116,7 +116,7 @@ FilesContext::FilesContext()
 
   _fs.onTaskDone(taskDone, this);
 
-  _show_hidden = SettingsManager::get(SHOW_HIDDEN_SETTING, FILE_SETTINGS_DIR) == "1";
+  _explorer.setShowHidden(SettingsManager::get(SHOW_HIDDEN_SETTING, FILE_SETTINGS_DIR) == "1");
   if (_explorer.setRoot("/") != FileExplorer::OK)
   {
     showSDErrTmpl();
@@ -541,7 +541,7 @@ void FilesContext::showSettings()
   item->getToggle()->setWidth(40);
   item->getToggle()->setHeight(20);
   item->getToggle()->setCornerRadius(7);
-  item->setOn(_show_hidden);
+  item->setOn(_explorer.isShowingHidden());
   _mode = MODE_SETTINGS;
   setLayout(layout);
 }
@@ -889,10 +889,10 @@ void FilesContext::ok()
   }
   else if (_mode == MODE_SETTINGS)
   {
-    const bool show_hidden = !_show_hidden;
+    const bool show_hidden = !_explorer.isShowingHidden();
     if (SettingsManager::set(SHOW_HIDDEN_SETTING, show_hidden ? "1" : "0", FILE_SETTINGS_DIR))
     {
-      _show_hidden = show_hidden;
+      _explorer.setShowHidden(show_hidden);
       _settings_menu->getCurrItem()->castTo<ToggleItem>()->setOn(show_hidden);
       if (_explorer.refresh() != FileExplorer::OK)
         showToast(STR_FAIL);

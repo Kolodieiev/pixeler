@@ -14,6 +14,7 @@ namespace chess
 
   ClientChessScene::~ClientChessScene()
   {
+    stopGame();
   }
 
   void ClientChessScene::update()
@@ -114,6 +115,9 @@ namespace chess
 
   void ClientChessScene::stopGame()
   {
+    if (_is_released)
+      return;
+
     unsubscribeClientHandlers();
     _is_released = true;
   }

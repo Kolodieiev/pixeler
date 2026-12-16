@@ -17,7 +17,6 @@ static const char STR_FORGET[] = "Забути";
 static const char STR_CONNECTING[] = "З'єднання...";
 static const char STR_CONNECT_ERR[] = "Помилка з'єднання";
 static const char STR_SAVE_PASSWORD_ERR[] = "Не вдалося зберегти пароль WiFi";
-static const char STR_SETTING_ENABLED[] = "1";
 static const char STR_POST_FAILED[] = "Не вдалося передати подію WiFi до контексту";
 static const char STR_SAVE_LAST_SSID_FAILED[] = "Не вдалося зберегти останню мережу WiFi";
 
@@ -45,16 +44,10 @@ WiFiContext::Action WiFiContext::readAction()
     return Action::UP;
   if (_input.isReleased(BtnID::BTN_DOWN))
     return Action::DOWN;
-  if (_input.isReleased(BtnID::BTN_LEFT))
-    return Action::LEFT;
-  if (_input.isReleased(BtnID::BTN_RIGHT))
-    return Action::RIGHT;
   if (_input.isReleased(BtnID::BTN_OK))
     return Action::SELECT;
   if (_input.isPressed(BtnID::BTN_OK))
     return Action::CONFIRM;
-  if (_input.isPressed(BtnID::BTN_UP))
-    return Action::TOGGLE_CASE;
   if (_input.isReleased(BtnID::BTN_BACK))
     return Action::BACK;
   if (_input.isPressed(BtnID::BTN_BACK))
@@ -143,38 +136,11 @@ void WiFiContext::handleMenu()
 
 void WiFiContext::handlePassword()
 {
-  switch (readAction())
-  {
-    case Action::UP:
-      _keyboard->focusUp();
-      break;
-    case Action::DOWN:
-      _keyboard->focusDown();
-      break;
-    case Action::LEFT:
-      _keyboard->focusLeft();
-      break;
-    case Action::RIGHT:
-      _keyboard->focusRight();
-      break;
-    case Action::SELECT:
-      _input_keyboard.press(*_keyboard, *_pwd_txt);
-      break;
-    case Action::CONFIRM:
-      savePressed();
-      break;
-    case Action::TOGGLE_CASE:
-      _input_keyboard.toggleCase(_keyboard);
-      break;
-    case Action::BACK:
-      _pwd_txt->removeLastChar();
-      break;
-    case Action::EXIT:
-      showMainTmpl();
-      break;
-    default:
-      break;
-  }
+  const auto action = _input_keyboard.handleDialog(*_keyboard, *_pwd_txt);
+  if (action == InputKeyboard::Action::SUBMIT)
+    savePressed();
+  else if (action == InputKeyboard::Action::CANCEL)
+    showMainTmpl();
 }
 
 void WiFiContext::handleStorageError()
@@ -540,7 +506,7 @@ void WiFiContext::handleConnectionResult(const String& ssid, wl_status_t status,
     showToast(STR_SAVE_PASSWORD_ERR, TOAST_LENGTH_LONG);
   else
   {
-    if (SettingsManager::get(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR).equals(STR_SETTING_ENABLED) &&
+    if (SettingsManager::get(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR).equals(STR_VALUE_ONE) &&
         !SettingsManager::set(STR_PREF_WIFI_LAST_SSID, ssid, STR_WIFI_SUBDIR))
       log_e("%s", STR_SAVE_LAST_SSID_FAILED);
 

@@ -12,10 +12,6 @@ static constexpr unsigned long UPD_DISPLAY_INTERVAL_MS{5000UL};
 static constexpr uint8_t PIN_VOLT{4};
 static constexpr float R_DIV_K{0.7268f};
 static constexpr uint8_t SAMPLES_NUM{128};
-static constexpr char WALLPAPER_JPG_EXTENSION[]{".jpg"};
-static constexpr char WALLPAPER_JPEG_EXTENSION[]{".jpeg"};
-static constexpr char WALLPAPER_JPG_UPPER_EXTENSION[]{".JPG"};
-static constexpr char WALLPAPER_JPEG_UPPER_EXTENSION[]{".JPEG"};
 
 HomeContext::HomeContext()
 {
@@ -28,10 +24,10 @@ HomeContext::HomeContext()
 
   if (!walpp_path.isEmpty())
   {
-    if (endsWith(walpp_path.c_str(), WALLPAPER_JPG_EXTENSION) ||
-        endsWith(walpp_path.c_str(), WALLPAPER_JPEG_EXTENSION) ||
-        endsWith(walpp_path.c_str(), WALLPAPER_JPG_UPPER_EXTENSION) ||
-        endsWith(walpp_path.c_str(), WALLPAPER_JPEG_UPPER_EXTENSION))
+    if (endsWith(walpp_path.c_str(), STR_JPG_EXT) ||
+        endsWith(walpp_path.c_str(), STR_JPEG_EXT) ||
+        endsWith(walpp_path.c_str(), STR_JPG_EXT_UPPER) ||
+        endsWith(walpp_path.c_str(), STR_JPEG_EXT_UPPER))
     {
       JpegLoader loader;
       _wall_res = loader.load(walpp_path.c_str());

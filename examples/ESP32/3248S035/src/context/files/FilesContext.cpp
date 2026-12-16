@@ -868,7 +868,7 @@ void FilesContext::openPrevlevel()
 void FilesContext::indexCurDir()
 {
   String dir_path = makePathFromBreadcrumbs();
-  if (!_fs.indexAll(dir_path.c_str(), &_files))
+  if (!_fs.indexAll(dir_path.c_str(), _files))
     showToast(STR_FAIL);
 }
 

@@ -462,6 +462,7 @@ ReaderContext::ReaderContext(const String& directory, const String& book)
   _book_name = SettingsManager::get(STR_BOOK_NAME_PREF);
   _cur_book_page = atoi(SettingsManager::get(STR_READ_BOOK_PAGE).c_str());
 
+  _explorer.setShowHidden(SettingsManager::get("show_hidden", "files") == "1");
   _explorer.setExtensions({BOOK_EXT});
   showBookDirsTmpl();
   indexDirs();

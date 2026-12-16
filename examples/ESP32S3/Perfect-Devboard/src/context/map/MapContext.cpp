@@ -14,7 +14,6 @@
 static constexpr char MAP_SETTINGS_DIR[] = "map";
 static constexpr char SUMMER_TIME_SETTING[] = "summer_time";
 static constexpr char CROSSHAIR_SETTING[] = "crosshair";
-static constexpr char LAST_DIRECTORY_SETTING[] = "last_directory";
 static constexpr char POINTS_SETTINGS_DIR[] = "map/points";
 static constexpr char POINT_NAME_CHARS[] = "abcdefghijklmnopqrstuvwxyz0123456789._-";
 static constexpr char COORDINATE_CHARS[] = "0123456789.-";
@@ -25,9 +24,6 @@ static constexpr char LONGITUDE_INPUT_TITLE[] = "Довгота: -180 .. 180";
 static constexpr char LATITUDE_INPUT_TITLE[] = "Широта: -85.051 .. 85.051";
 static constexpr char COORDINATE_INPUT_HINT[] = "Наприклад: 50.4501";
 static constexpr char COORDINATE_CONTROLS_HINT[] = "OK: символ, утримати OK: далі; BACK: стерти/вихід";
-static constexpr char MAP_VALUE_ONE[] = "1";
-static constexpr char MAP_VALUE_ZERO[] = "0";
-static constexpr char MAP_ROOT_PATH[] = "/";
 static constexpr char MAP_EXTENSION[] = ".pmtiles";
 static constexpr char MAP_EXTENSION_UPPER[] = ".PMTILES";
 static constexpr char GPS_POWER_ON_ERROR[] = "Не вдалося увімкнути живлення GPS";
@@ -44,18 +40,15 @@ static constexpr char MAP_POINTS_LOAD_ERROR[] = "Не вдалося заван�
 static constexpr char MAP_POINTS_UNAVAILABLE[] = "Точки недоступні";
 static constexpr char MAP_POINTS_LIMIT[] = "Досягнуто ліміт точок";
 static constexpr char MAP_POINT_SAVE_ERROR[] = "Не вдалося зберегти точку";
-static constexpr char MAP_EMPTY_TEXT[] = "";
 static constexpr char MAP_CURRENT_MARKER[] = "* ";
 static constexpr char MAP_LAYER_VISIBLE[] = "[+] ";
 static constexpr char MAP_LAYER_HIDDEN[] = "[-] ";
 static constexpr char MAP_POINT_PREFIX[] = "point_";
-static constexpr char MAP_POINT_SUFFIX[] = ".txt";
 static constexpr char MAP_LINE_END[] = "\n";
 static constexpr char MAP_COORDINATE_SEPARATOR[] = ", ";
 static constexpr char MAP_COORDINATES_UNSET[] = "Координати не задано";
 static constexpr char MAP_GPS_SIGNAL_LOST[] = "GPS: сигнал втрачено";
 static constexpr char MAP_GPS_OUTSIDE[] = "GPS: координати поза межами мапи";
-static constexpr char MAP_DISPLAY_POWER_ON_ERROR[] = "Не вдалося увімкнути живлення дисплея";
 static constexpr char MAP_DISPLAY_POWER_OFF_ERROR[] = "Не вдалося вимкнути дисплей";
 static constexpr char MAP_SATELLITES_PREFIX[] = "S";
 static constexpr char MAP_ZOOM_PREFIX[] = "Z";
@@ -90,7 +83,6 @@ static constexpr char MAP_POINT_NAME_REQUIRED[] = "Введіть назву т�
 static constexpr char MAP_POINT_SAVED[] = "Точку збережено";
 static constexpr char MAP_POINT_GOTO[] = "Перейти до точки";
 static constexpr char MAP_POINT_DELETE[] = "Видалити точку";
-static constexpr char MAP_BACK_LABEL[] = "Назад";
 static constexpr char MAP_POINT_GOTO_ERROR[] = "Не вдалося перейти до точки";
 static constexpr char MAP_POINT_DELETE_PREFIX[] = "Видалити: ";
 static constexpr char MAP_CANCEL_LABEL[] = "Скасувати";
@@ -165,8 +157,8 @@ bool MapContext::initializeStorage()
     return false;
   }
 
-  _summer_time = SettingsManager::get(SUMMER_TIME_SETTING, MAP_SETTINGS_DIR) == MAP_VALUE_ONE;
-  _crosshair_visible = SettingsManager::get(CROSSHAIR_SETTING, MAP_SETTINGS_DIR) != MAP_VALUE_ZERO;
+  _summer_time = SettingsManager::get(SUMMER_TIME_SETTING, MAP_SETTINGS_DIR) == STR_VALUE_ONE;
+  _crosshair_visible = SettingsManager::get(CROSSHAIR_SETTING, MAP_SETTINGS_DIR) != STR_VALUE_ZERO;
   _points.clear();
   _points_available = loadPoints();
   if (!_points_available)
@@ -180,14 +172,15 @@ bool MapContext::initializeStorage()
     log_e("%s", GPS_START_ERROR);
     showToast(GPS_UNAVAILABLE);
   }
+  _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
   _explorer.setExtensions({MAP_EXTENSION, MAP_EXTENSION_UPPER});
-  if (_explorer.setRoot(MAP_ROOT_PATH) != FileExplorer::OK)
+  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
   {
     showMessage(MAP_CARD_READ_ERROR);
     return false;
   }
-  const String last_directory = SettingsManager::get(LAST_DIRECTORY_SETTING, MAP_SETTINGS_DIR);
-  if (!last_directory.isEmpty() && last_directory != MAP_ROOT_PATH)
+  const String last_directory = SettingsManager::get(STR_PREF_LAST_DIRECTORY, MAP_SETTINGS_DIR);
+  if (!last_directory.isEmpty() && last_directory != STR_ROOT)
   {
     const FileExplorer::Result result = _explorer.open(last_directory);
     if (result != FileExplorer::OK && result != FileExplorer::NOT_FOUND)
@@ -427,7 +420,7 @@ void MapContext::changeBackLight()
     uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_DISPLAY_PWR};
     if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
     {
-      log_e("%s", MAP_DISPLAY_POWER_ON_ERROR);
+      log_e("%s", STR_DISPLAY_ON_ERROR);
       return;
     }
     _gui_enabled = true;
@@ -615,7 +608,7 @@ void MapContext::handleMenu()
       {
         const uint16_t focus = _menu->getCurrFocusPos();
         const bool next = !_crosshair_visible;
-        if (SettingsManager::set(CROSSHAIR_SETTING, next ? MAP_VALUE_ONE : MAP_VALUE_ZERO, MAP_SETTINGS_DIR))
+        if (SettingsManager::set(CROSSHAIR_SETTING, next ? STR_VALUE_ONE : STR_VALUE_ZERO, MAP_SETTINGS_DIR))
           _crosshair_visible = next;
         else
           showToast(MAP_SETTINGS_SAVE_ERROR);
@@ -663,7 +656,7 @@ void MapContext::showMaps()
   {
     const FileInfo& entry = entries[start + i];
     const String path = _explorer.getEntryPath(entry.getName());
-    String label = path == _map_path ? MAP_CURRENT_MARKER : MAP_EMPTY_TEXT;
+    String label = path == _map_path ? MAP_CURRENT_MARKER : STR_EMPTY;
     label += entry.getName();
     addMenuItem(menu, static_cast<uint16_t>(i + 1), label, entry.isDir(), true);
   }
@@ -675,7 +668,7 @@ void MapContext::handleMaps()
   const MenuAction action = readMenuAction();
   if (action == MenuAction::BACK)
   {
-    if (_explorer.getPath() != MAP_ROOT_PATH)
+    if (_explorer.getPath() != STR_ROOT)
     {
       if (_explorer.openParent() == FileExplorer::OK)
       {
@@ -752,7 +745,7 @@ bool MapContext::openMap(const char* name)
   if (result != MapGenerator::Result::OK)
   {
     if (!_map_path.isEmpty() && _generator.open(_map_path.c_str()) != MapGenerator::Result::OK)
-      _map_path = MAP_EMPTY_TEXT;
+      _map_path = STR_EMPTY;
     log_e("%s%u", MAP_OPEN_ERROR_PREFIX, static_cast<unsigned int>(result));
     showToast(MAP_OPEN_ERROR);
     return false;
@@ -776,7 +769,7 @@ bool MapContext::openMap(const char* name)
   }
 
   _map_path = path;
-  if (!SettingsManager::set(LAST_DIRECTORY_SETTING, _explorer.getPath(), MAP_SETTINGS_DIR))
+  if (!SettingsManager::set(STR_PREF_LAST_DIRECTORY, _explorer.getPath(), MAP_SETTINGS_DIR))
     showToast(MAP_DIRECTORY_SAVE_ERROR);
 
   if (!_initial_zoom_set)
@@ -827,7 +820,7 @@ String MapContext::pointFilename(uint8_t id) const
 {
   String filename = MAP_POINT_PREFIX;
   filename += String(id);
-  filename += MAP_POINT_SUFFIX;
+  filename += STR_TXT_EXT;
   return filename;
 }
 
@@ -840,7 +833,7 @@ bool MapContext::loadPoints()
   for (uint8_t id = 0; id < MAX_POINTS; ++id)
   {
     String path = directory;
-    path += MAP_ROOT_PATH;
+    path += STR_ROOT;
     path += pointFilename(id);
     if (!_fs.fileExistSilently(path.c_str()))
       continue;
@@ -952,39 +945,14 @@ void MapContext::showInput(const char* title_text, const char* input_hint, const
   layout->addWidget(hint);
 }
 
-MapContext::InputAction MapContext::readInputAction()
-{
-  if (_input.isPressed(BtnID::BTN_BACK))
-    return InputAction::BACK;
-  if (_input.isPressed(BtnID::BTN_OK))
-    return InputAction::SUBMIT;
-
-  if (_input.isHolded(BtnID::BTN_UP))
-    _keyboard->focusUp();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    _keyboard->focusDown();
-  else if (_input.isHolded(BtnID::BTN_LEFT))
-    _keyboard->focusLeft();
-  else if (_input.isHolded(BtnID::BTN_RIGHT))
-    _keyboard->focusRight();
-  else if (_input.isReleased(BtnID::BTN_BACK))
-    _input_box->removeLastChar();
-  else if (_input.isReleased(BtnID::BTN_OK))
-    return InputAction::TYPE;
-
-  return InputAction::NONE;
-}
-
 void MapContext::handlePointInput()
 {
-  const InputAction action = readInputAction();
-  if (action == InputAction::BACK)
+  const auto action = _input_keyboard.handleDialog(*_keyboard, *_input_box, [](const String& text, const String& key)
+                                                   { return text.length() < MAX_POINT_NAME_LENGTH && key.length() == 1 && strchr(POINT_NAME_CHARS, key[0]); });
+  if (action == InputKeyboard::Action::CANCEL)
     showMenu();
-  else if (action == InputAction::SUBMIT)
+  else if (action == InputKeyboard::Action::SUBMIT)
     savePoint();
-  else if (action == InputAction::TYPE)
-    _input_keyboard.press(*_keyboard, *_input_box, [](const String& text, const String& key)
-                          { return text.length() < MAX_POINT_NAME_LENGTH && key.length() == 1 && strchr(POINT_NAME_CHARS, key[0]); });
 }
 
 void MapContext::savePoint()
@@ -1005,7 +973,7 @@ void MapContext::savePoint()
   for (; id < MAX_POINTS; ++id)
   {
     String path = directory;
-    path += MAP_ROOT_PATH;
+    path += STR_ROOT;
     path += pointFilename(id);
     if (!_fs.existsSilently(path.c_str()))
       break;
@@ -1065,7 +1033,7 @@ void MapContext::showPointActions()
   FixedMenu* menu = createMenu();
   addMenuItem(menu, 1, MAP_POINT_GOTO);
   addMenuItem(menu, 2, MAP_POINT_DELETE);
-  addMenuItem(menu, 3, MAP_BACK_LABEL);
+  addMenuItem(menu, 3, STR_BACK);
   _state_handler = &MapContext::handlePointActions;
 }
 
@@ -1159,14 +1127,12 @@ bool MapContext::parseCoordinate(const String& text, float& result) const
 
 void MapContext::handleCoordinateInput()
 {
-  const InputAction action = readInputAction();
-  if (action == InputAction::BACK)
+  const auto action = _input_keyboard.handleDialog(*_keyboard, *_input_box, [](const String& text, const String& key)
+                                                   { return text.length() < MAX_COORD_LENGTH && key.length() == 1 && strchr(COORDINATE_CHARS, key[0]); });
+  if (action == InputKeyboard::Action::CANCEL)
     showMenu();
-  else if (action == InputAction::SUBMIT)
+  else if (action == InputKeyboard::Action::SUBMIT)
     applyCoordinate();
-  else if (action == InputAction::TYPE)
-    _input_keyboard.press(*_keyboard, *_input_box, [](const String& text, const String& key)
-                          { return text.length() < MAX_COORD_LENGTH && key.length() == 1 && strchr(COORDINATE_CHARS, key[0]); });
 }
 
 void MapContext::applyCoordinate()
@@ -1284,7 +1250,7 @@ void MapContext::handleTime()
   if (_input.isReleased(BtnID::BTN_OK))
   {
     const bool next = !_summer_time;
-    if (SettingsManager::set(SUMMER_TIME_SETTING, next ? MAP_VALUE_ONE : MAP_VALUE_ZERO, MAP_SETTINGS_DIR))
+    if (SettingsManager::set(SUMMER_TIME_SETTING, next ? STR_VALUE_ONE : STR_VALUE_ZERO, MAP_SETTINGS_DIR))
       _summer_time = next;
     else
       showToast(MAP_SETTINGS_SAVE_ERROR);

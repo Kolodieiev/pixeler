@@ -27,13 +27,7 @@ static constexpr uint16_t ID_SAVE_KEEP{4};
 static constexpr uint16_t ID_SHORTCUTS{5};
 static constexpr uint16_t ID_COLORS{6};
 static constexpr uint16_t ID_COLOR_BACK{100};
-static constexpr uint8_t CHORD_BACK{1u};
-static constexpr uint8_t CHORD_LEFT{2u};
-static constexpr uint8_t CHORD_DOWN{4u};
-static constexpr uint8_t CHORD_UP{8u};
-static constexpr uint8_t CHORD_RIGHT{16u};
 static constexpr char EDITOR_SETTINGS_DIR[]{"editor"};
-static constexpr char BACK_LABEL[]{"Назад"};
 static constexpr char SHORTCUTS_TITLE[]{"Комбінації клавіш"};
 static constexpr char SHORTCUTS_MESSAGE[]{"Утримуйте OK та відпустіть:\nBACK - скасувати дію\nLEFT - видалити зліва\nDOWN - новий рядок\nUP - регістр\nRIGHT - пробіл"};
 static constexpr char BACK_BUTTON[]{"BACK"};
@@ -42,8 +36,6 @@ static constexpr char SAVE_EXIT_LABEL[]{"Зберегти і вийти"};
 static constexpr char DISCARD_LABEL[]{"Вийти без збереження"};
 static constexpr char EXIT_LABEL[]{"Вийти з редактора"};
 static constexpr char COLORS_LABEL[]{"Кольори редактора"};
-static constexpr char LUA_EXTENSION[]{".lua"};
-static constexpr char READ_MODE[]{"rb"};
 static constexpr char WRITE_MODE[]{"wb"};
 static constexpr char COLOR_FORMAT[]{"%04X"};
 static constexpr char TEMP_FILE_PREFIX[]{".pixeler-"};
@@ -137,7 +129,7 @@ EditorContext::EditorContext(const String& path) : _PATH{path}
   _editor->setSelectionBackColor(THEME_EDITOR_SELECTION_BACK);
   _editor->setSelectionTextColor(THEME_EDITOR_SELECTION_TEXT);
   _editor->setShowLineNumbers(true);
-  _editor->setLuaSyntaxHighlighting(_PATH.endsWith(LUA_EXTENSION));
+  _editor->setLuaSyntaxHighlighting(_PATH.endsWith(STR_LUA_EXT));
   loadSyntaxColors();
   _editor_container->addWidget(_editor);
 
@@ -183,7 +175,7 @@ void EditorContext::loadFile()
   if (_PATH.isEmpty() || !_fs.readStat(file_stat, _PATH.c_str()) || file_stat.st_size < 0)
     return;
 
-  FILE* file = _fs.openFile(_PATH.c_str(), READ_MODE);
+  FILE* file = _fs.openFile(_PATH.c_str(), STR_READ_MODE);
   if (!file)
     return;
 
@@ -230,112 +222,17 @@ void EditorContext::update()
   (this->*_state_handler)();
 }
 
-EditorContext::Action EditorContext::readAction(bool allow_chords)
+void EditorContext::handleEditingInput()
 {
-  // Зчитуємо комбінації без блокування кнопок драйвером.
-  _input.setHoldLockTime(0);
-  const bool left_held = _input.isHolded(BtnID::BTN_LEFT);
-  const bool ok_held = _input.isHolded(BtnID::BTN_OK);
-  const bool ok_released = !ok_held && _ok_active;
-  const bool chord_mode = ok_held && allow_chords;
-  const bool releasing_back_chord = ok_released && (_chord_buttons & CHORD_BACK);
-  uint8_t held_buttons = 0;
-  bool back_held = false;
-  if (chord_mode || _suppress_back || releasing_back_chord)
-    back_held = _input.isHolded(BtnID::BTN_BACK);
-
-  if (chord_mode)
-  {
-    if (back_held)
-      held_buttons |= CHORD_BACK;
-    if (left_held)
-      held_buttons |= CHORD_LEFT;
-    if (_input.isHolded(BtnID::BTN_DOWN))
-      held_buttons |= CHORD_DOWN;
-    if (_input.isHolded(BtnID::BTN_UP))
-      held_buttons |= CHORD_UP;
-    if (_input.isHolded(BtnID::BTN_RIGHT))
-      held_buttons |= CHORD_RIGHT;
-  }
-  _input.setHoldLockTime(HOLD_LOCK_TIME_MS);
-
-  const bool left_pressed = left_held && !_left_active;
-  const uint8_t released_buttons = chord_mode ? (_chord_buttons & ~held_buttons) : 0;
-  if (held_buttons)
-    _shortcut_used = true;
-
-  _suppress_back = back_held && (_suppress_back || releasing_back_chord);
-  _chord_buttons = held_buttons;
-  _left_active = left_held;
-  _ok_active = ok_held;
-
-  if (released_buttons)
-  {
-    if (released_buttons & CHORD_BACK)
-    {
-      const bool can_undo = _editor->canUndo();
-      if (_editor->undo())
-        _dirty = true;
-      else if (can_undo)
-        showToast(STR_FAIL);
-    }
-    else if (released_buttons & CHORD_LEFT)
-    {
-      _dirty |= _editor->rmChar();
-    }
-    else if (released_buttons & (CHORD_DOWN | CHORD_RIGHT))
-    {
-      const char ch = (released_buttons & CHORD_DOWN) ? '\n' : ' ';
-      if (_editor->addChar(ch))
-        _dirty = true;
-      else
-        showToast(STR_FAIL);
-    }
-    else if (released_buttons & CHORD_UP)
-    {
-      _input_keyboard.toggleCase(_keyboard);
-    }
-  }
-
-  if (chord_mode)
-    return Action::NONE;
-
-  if (ok_released)
-  {
-    if (!_shortcut_used)
-      return Action::CONFIRM;
-
-    _shortcut_used = false;
-    return Action::NONE;
-  }
-
-  if (_input.isHolded(BtnID::BTN_UP))
-    return Action::UP;
-
-  if (_input.isHolded(BtnID::BTN_DOWN))
-    return Action::DOWN;
-
-  if (left_held && !ok_held && (left_pressed || millis() - _left_move_time >= HOLD_LOCK_TIME_MS))
-  {
-    _left_move_time = millis();
-    return Action::LEFT;
-  }
-
-  if (_input.isHolded(BtnID::BTN_RIGHT))
-    return Action::RIGHT;
-
-  if (!_suppress_back && _input.isReleased(BtnID::BTN_BACK))
-    return Action::BACK;
-
-  return Action::NONE;
-}
-
-void EditorContext::handleCursorInput()
-{
-  switch (readAction(true))
+  using Action = InputKeyboard::Action;
+  const Action action = _input_keyboard.readAction(_keyboard);
+  switch (action)
   {
     case Action::CONFIRM:
-      showKeyboard();
+      if (_keyboard)
+        keyboardClick();
+      else
+        showKeyboard();
       break;
     case Action::UP:
       _editor->moveCursorUp();
@@ -349,64 +246,52 @@ void EditorContext::handleCursorInput()
     case Action::RIGHT:
       _editor->moveCursorRight();
       break;
+    case Action::UNDO:
+    {
+      const bool can_undo = _editor->canUndo();
+      if (_editor->undo())
+        _dirty = true;
+      else if (can_undo)
+        showToast(STR_FAIL);
+      break;
+    }
+    case Action::ERASE:
+      _dirty |= _editor->rmChar();
+      break;
+    case Action::ENTER:
+    case Action::SPACE:
+      if (_editor->addChar(action == Action::ENTER ? '\n' : ' '))
+        _dirty = true;
+      else
+        showToast(STR_FAIL);
+      break;
     case Action::BACK:
-      showMenu();
-      break;
-    case Action::NONE:
-      break;
-  }
-}
+      if (!_keyboard)
+      {
+        showMenu();
+        break;
+      }
 
-void EditorContext::handleKeyboardInput()
-{
-  switch (readAction(true))
-  {
-    case Action::CONFIRM:
-      keyboardClick();
-      break;
-    case Action::UP:
-      _keyboard->focusUp();
-      break;
-    case Action::DOWN:
-      _keyboard->focusDown();
-      break;
-    case Action::LEFT:
-      _keyboard->focusLeft();
-      break;
-    case Action::RIGHT:
-      _keyboard->focusRight();
-      break;
-    case Action::NONE:
-      break;
-    case Action::BACK:
       getLayout()->delWidgetByID(ID_KEYBOARD);
       _keyboard = nullptr;
       _editor->setHeight(UI_HEIGHT);
-      _state_handler = &EditorContext::handleCursorInput;
       getLayout()->drawForced();
+      break;
+    default:
       break;
   }
 }
 
 void EditorContext::handleMenuInput()
 {
-  switch (readAction(false))
-  {
-    case Action::CONFIRM:
-      selectMenuItem();
-      break;
-    case Action::UP:
-      _menu->focusUp();
-      break;
-    case Action::DOWN:
-      _menu->focusDown();
-      break;
-    case Action::BACK:
-      goBackInMenu();
-      break;
-    default:
-      break;
-  }
+  if (_input.isReleased(BtnID::BTN_OK))
+    selectMenuItem();
+  else if (_input.isHolded(BtnID::BTN_UP))
+    _menu->focusUp();
+  else if (_input.isHolded(BtnID::BTN_DOWN))
+    _menu->focusDown();
+  else if (_input.isReleased(BtnID::BTN_BACK))
+    goBackInMenu();
 }
 
 void EditorContext::showKeyboard()
@@ -414,7 +299,6 @@ void EditorContext::showKeyboard()
   _keyboard = _input_keyboard.createEditor(ID_KEYBOARD);
   getLayout()->addWidget(_keyboard);
   _editor->setHeight(_keyboard->getYPosLoc());
-  _state_handler = &EditorContext::handleKeyboardInput;
   getLayout()->drawForced();
 }
 
@@ -530,7 +414,7 @@ void EditorContext::createMenu()
 void EditorContext::showColorPage(MenuPage page)
 {
   MenuItem* back = WidgetCreator::getMenuItem(ID_COLOR_BACK);
-  back->setLabel(WidgetCreator::getItemLabel(BACK_LABEL));
+  back->setLabel(WidgetCreator::getItemLabel(STR_BACK));
   _menu->addItem(back);
   getLayout()->addWidget(_menu);
   _menu_page = page;
@@ -545,7 +429,7 @@ void EditorContext::hideMenu()
   getLayout()->delWidgetByID(ID_MENU);
   _menu = nullptr;
   _editor_container->enable();
-  _state_handler = &EditorContext::handleCursorInput;
+  _state_handler = &EditorContext::handleEditingInput;
   getLayout()->drawForced();
 }
 

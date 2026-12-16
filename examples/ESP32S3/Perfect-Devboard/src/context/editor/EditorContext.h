@@ -63,30 +63,8 @@ private:
 
   using StateHandler = void (EditorContext::*)();
 
-  enum class Action : uint8_t
-  {
-    NONE,
-    CONFIRM,
-    UP,
-    DOWN,
-    LEFT,
-    RIGHT,
-    BACK
-  };
-
-  /**
-   * @brief Зчитує одну дію та обробляє комбінації редагування.
-   *
-   * @param allow_chords Чи дозволені комбінації з утриманням OK.
-   * @return Дія для поточного стану або NONE, якщо окремої дії немає.
-   */
-  Action readAction(bool allow_chords);
-
-  /** @brief Обробляє переміщення курсора та відкриття клавіатури чи меню. */
-  void handleCursorInput();
-
-  /** @brief Обробляє навігацію, вибір клавіші та закриття клавіатури. */
-  void handleKeyboardInput();
+  /** @brief Обробляє переміщення курсора, клавіатуру та комбінації редагування. */
+  void handleEditingInput();
 
   /** @brief Обробляє навігацію сторінками меню. */
   void handleMenuInput();
@@ -191,21 +169,15 @@ private:
 
 private:
   const String _PATH;
-  StateHandler _state_handler{&EditorContext::handleCursorInput};
+  StateHandler _state_handler{&EditorContext::handleEditingInput};
   IWidgetContainer* _editor_container{nullptr};
   TextArea* _editor{nullptr};
   Keyboard* _keyboard{nullptr};
   FixedMenu* _menu{nullptr};
   Notification* _shortcuts{nullptr};
-  unsigned long _left_move_time{0};
   InputKeyboard _input_keyboard;
   MenuPage _menu_page{MENU_MAIN};
   uint8_t _color_index{0};
-  uint8_t _chord_buttons{0};
-  bool _left_active{false};
-  bool _ok_active{false};
-  bool _shortcut_used{false};
-  bool _suppress_back{false};
   bool _ready{false};
   bool _dirty{false};
   bool _crlf{false};

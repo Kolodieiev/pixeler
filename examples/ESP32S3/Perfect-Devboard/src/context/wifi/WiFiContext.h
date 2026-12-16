@@ -35,11 +35,8 @@ private:
     NONE,
     UP,
     DOWN,
-    LEFT,
-    RIGHT,
     SELECT,
     CONFIRM,
-    TOGGLE_CASE,
     BACK,
     EXIT
   };

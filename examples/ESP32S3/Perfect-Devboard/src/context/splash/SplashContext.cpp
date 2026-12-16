@@ -7,6 +7,9 @@
 #include "manager/SettingsManager.h"
 #include "manager/WiFiManager.h"
 
+static constexpr char STR_INIT_SD[] = "Ініціалізація SD";
+static constexpr char STR_INIT_PSRAM[] = "Ініціалізація PSRAM";
+
 #define OFFSET_LBL_INFO 0
 #define OFFSET_LBL_RESULT 70
 #define SHOW_INIT_TIME 1500
@@ -32,7 +35,7 @@ SplashContext::SplashContext()
 
     String bright = SettingsManager::get(STR_PREF_BRIGHT);
 
-    if (bright.equals("") || bright.equals("0"))
+    if (bright.isEmpty() || bright.equals(STR_VALUE_ZERO))
       _display.setBrightness(240);
     else
       _display.setBrightness(atoi(bright.c_str()));
@@ -42,7 +45,7 @@ SplashContext::SplashContext()
     addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, THEME_ERROR);
   }
 
-  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація SD", THEME_TEXT);
+  addLabel(OFFSET_LBL_RESULT, y_pos, STR_INIT_SD, THEME_TEXT);
 
   y_pos += _display.getFontHeight(font_unifont) + 7;
 
@@ -53,7 +56,7 @@ SplashContext::SplashContext()
   else
     addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, THEME_ERROR);
 
-  addLabel(OFFSET_LBL_RESULT, y_pos, "Ініціалізація PSRAM", THEME_TEXT);
+  addLabel(OFFSET_LBL_RESULT, y_pos, STR_INIT_PSRAM, THEME_TEXT);
 
   blinkLED();
 }
@@ -70,7 +73,7 @@ void SplashContext::update()
     if (_fs.isMounted())
     {
       String wifi_autoconn = SettingsManager::get(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR);
-      if (wifi_autoconn.equals("1"))
+      if (wifi_autoconn.equals(STR_VALUE_ONE))
       {
         String last_ssid = SettingsManager::get(STR_PREF_WIFI_LAST_SSID, STR_WIFI_SUBDIR);
         if (!last_ssid.isEmpty())
@@ -106,7 +109,7 @@ void SplashContext::addLabel(uint16_t x_pos, uint16_t y_pos, const char* str, ui
 void SplashContext::blinkLED()
 {
   String led_greet_str = SettingsManager::get(STR_PREF_LED_GREET);
-  if (led_greet_str.equals("") || led_greet_str.equals("0"))
+  if (led_greet_str.isEmpty() || led_greet_str.equals(STR_VALUE_ZERO))
     return;
 
   pinMode(LED_EN_PIN, OUTPUT);

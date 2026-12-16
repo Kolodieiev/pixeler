@@ -244,22 +244,6 @@ private:
   void finishTaskState(bool result);
 
   /**
-   * @brief Передає результат операції задачі інтерфейсу.
-   *
-   * @param result Результат операції.
-   * @param[in,out] arg Контекст файлового менеджера.
-   */
-  static void taskDoneHandler(bool result, void* arg);
-
-  /**
-   * @brief Передає відсоток копіювання задачі інтерфейсу.
-   *
-   * @param progress Прогрес у відсотках.
-   * @param[in,out] arg Контекст файлового менеджера.
-   */
-  static void copyProgressHandler(uint8_t progress, void* arg);
-
-  /**
    * @brief Завантажує наступну сторінку.
    *
    * @param[out] items Пункти сторінки.
@@ -352,5 +336,4 @@ private:
   InputKeyboard _input_keyboard;
   bool _canceling{false};
   bool _removal_pending{false};
-  bool _show_hidden{false};
 };

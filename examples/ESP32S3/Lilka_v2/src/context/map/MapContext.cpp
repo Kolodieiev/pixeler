@@ -70,6 +70,7 @@ MapContext::MapContext()
     log_e("Не вдалося запустити GPS");
     showToast("GPS недоступний");
   }
+  _explorer.setShowHidden(SettingsManager::get("show_hidden", "files") == "1");
   _explorer.setExtensions({".pmtiles", ".PMTILES"});
   if (_explorer.setRoot("/") != FileExplorer::OK)
   {

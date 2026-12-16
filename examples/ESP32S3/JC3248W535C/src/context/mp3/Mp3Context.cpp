@@ -313,6 +313,7 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
   _visualizer.setTransientMode(true);
   loadPlayerSettings();
 
+  _explorer.setShowHidden(SettingsManager::get("show_hidden", "files") == "1");
   _explorer.setExtensions({AUDIO_MP3_EXT, AUDIO_FLAC_EXT, AUDIO_AAC_EXT, AUDIO_RADIO_EXT});
   indexPlaylists();
   showPlaylistsTmpl();
@@ -1295,7 +1296,7 @@ void Mp3Context::indexTracks()
   if (_playlist_name.isEmpty())
     return;
 
-  if (!_fs.indexFilesByExt(_playlist_name.c_str(), {AUDIO_MP3_EXT, AUDIO_FLAC_EXT, AUDIO_AAC_EXT, AUDIO_RADIO_EXT}, &_tracks))
+  if (!_fs.indexFilesByExt(_playlist_name.c_str(), {AUDIO_MP3_EXT, AUDIO_FLAC_EXT, AUDIO_AAC_EXT, AUDIO_RADIO_EXT}, _tracks))
     showToast(STR_FAIL);
 }
 

@@ -236,10 +236,11 @@ SynthContext::SynthContext()
 
 SynthContext::~SynthContext()
 {
-  _is_exiting = true;
-
-  _input.onKeyPressed(nullptr, nullptr);
-  _input.onKeyReleased(nullptr, nullptr);
+  if (!isReleased())
+  {
+    _input.onKeyPressed(nullptr, nullptr);
+    _input.onKeyReleased(nullptr, nullptr);
+  }
 
   if (_io_done_sem)
   {
@@ -926,7 +927,7 @@ bool SynthContext::loadPreset(const String& filename)
 
 void SynthContext::startWavIoTask(const String& full_path, bool is_export, bool overlay)
 {
-  if (_io_busy || _synth.isLoopIoBusy())
+  if (_synth.isLoopIoBusy())
   {
     showToast(STR_ERR_IO_BUSY);
     return;
@@ -947,14 +948,12 @@ void SynthContext::startWavIoTask(const String& full_path, bool is_export, bool 
   _io_path = full_path;
   _io_export = is_export;
   _io_overlay = overlay;
-  _io_busy = true;
 
   showToast(is_export ? STR_MSG_EXPORTING : STR_MSG_IMPORTING);
 
-  const BaseType_t created = xTaskCreatePinnedToCore(__wavIoTask, "synth_wav_io", 4096u, this, 2, &_io_task_handle, 0);
+  const BaseType_t created = xTaskCreatePinnedToCore(__wavIoTask, "synth_wav_io", 4096u, this, 2, nullptr, 0);
   if (created != pdPASS)
   {
-    _io_busy = false;
     xSemaphoreGive(_io_done_sem);
     showToast(STR_MSG_IO_FAIL);
   }
@@ -970,23 +969,16 @@ void SynthContext::__wavIoTask(void* arg)
   else
     ok = self->_synth.loadLoopFromWav(self->_io_path.c_str(), self->_io_overlay, 1.0f, true);
 
-  self->_io_busy = false;
+  const bool was_export = self->_io_export;
+  if (!self->post([self, ok, was_export]()
+                  {
+                    if (ok)
+                      self->showToast(was_export ? STR_MSG_SAVED : STR_MSG_LOADED);
+                    else
+                      self->showToast(STR_MSG_IO_FAIL); }))
+    log_e("Не вдалося передати результат WAV-операції");
 
-  if (!self->_is_exiting)
-  {
-    const bool was_export = self->_io_export;
-    self->post([self, ok, was_export]()
-               {
-      if (ok)
-        self->showToast(was_export ? STR_MSG_SAVED : STR_MSG_LOADED);
-      else
-        self->showToast(STR_MSG_IO_FAIL); });
-  }
-
-  if (self->_io_done_sem)
-    xSemaphoreGive(self->_io_done_sem);
-
-  self->_io_task_handle = nullptr;
+  xSemaphoreGive(self->_io_done_sem);
   vTaskDelete(nullptr);
 }
 
@@ -1434,7 +1426,7 @@ void SynthContext::refreshMainUi()
   loop_str += LOOPER_NAMES[static_cast<uint8_t>(l_state)];
   if (_synth.isLoopQuantizePending())
     loop_str += "[W]";
-  if (_io_busy)
+  if (_io_done_sem && uxSemaphoreGetCount(_io_done_sem) == 0)
     loop_str += "[IO]";
   loop_str += " ";
   loop_str += String(_preset.loop_speed, 2);
@@ -2649,7 +2641,7 @@ void SynthContext::showFileListTmpl(FileListMode mode)
   _file_menu->setLooped(true);
 
   std::vector<FileInfo> files;
-  const bool indexed = _fs.indexFiles(STR_SYNTH_DIR, &files);
+  const bool indexed = _fs.indexFiles(STR_SYNTH_DIR, files);
   if (!indexed)
     log_e("Не вдалося прочитати каталог синтезатора");
   uint16_t id = 1u;
@@ -3496,13 +3488,12 @@ String SynthContext::midiToNoteName(uint8_t midi_note) const
 
 void SynthContext::exitToMenu()
 {
-  if (_io_busy)
+  if (_io_done_sem && uxSemaphoreGetCount(_io_done_sem) == 0)
   {
     showToast(STR_ERR_IO_BUSY);
     return;
   }
 
-  _is_exiting = true;
   _input.onKeyPressed(nullptr, nullptr);
   _input.onKeyReleased(nullptr, nullptr);
   _synth.stopAllSound();
@@ -3512,25 +3503,23 @@ void SynthContext::exitToMenu()
 void SynthContext::__keyPressedHandler(const EspUsbHostKeyboardEvent& event, void* arg)
 {
   SynthContext* self = static_cast<SynthContext*>(arg);
-  if (self->_is_exiting)
-    return;
-
   const uint8_t keycode = event.keycode;
   const uint8_t modifiers = event.modifiers;
   const uint8_t ascii = event.ascii;
   self->post([self, keycode, modifiers, ascii]()
-             { self->handleKeyDownUi(keycode, modifiers, ascii); });
+             {
+               if (!self->isReleased())
+                 self->handleKeyDownUi(keycode, modifiers, ascii); });
 }
 
 void SynthContext::__keyReleasedHandler(const EspUsbHostKeyboardEvent& event, void* arg)
 {
   SynthContext* self = static_cast<SynthContext*>(arg);
-  if (self->_is_exiting)
-    return;
-
   const uint8_t keycode = event.keycode;
   self->post([self, keycode]()
-             { self->handleKeyUpUi(keycode); });
+             {
+               if (!self->isReleased())
+                 self->handleKeyUpUi(keycode); });
 }
 
 #endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)

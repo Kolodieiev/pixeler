@@ -14,8 +14,6 @@
 static constexpr char STR_WIFI_AUTOCONNECT[] = "Автопідключення до WiFi";
 static constexpr char STR_LED_GREET[] = "Привітання LED";
 static constexpr char STR_FILE_SERVER[] = "Файловий сервер";
-static constexpr char PREF_VALUE_ONE[] = "1";
-static constexpr char PREF_VALUE_ZERO[] = "0";
 
 void PrefSelectContext::showSDErrTmpl()
 {
@@ -72,14 +70,14 @@ void PrefSelectContext::showMainTmpl()
   wifi_toggle->setCornerRadius(7);
 
   const String wifi_autoconn = SettingsManager::get(STR_PREF_WIFI_AUTOCONNECT, STR_WIFI_SUBDIR);
-  wifi_autoconn_item->getToggle()->setOn(wifi_autoconn.equals(PREF_VALUE_ONE));
+  wifi_autoconn_item->getToggle()->setOn(wifi_autoconn.equals(STR_VALUE_ONE));
 
   ToggleItem* led_greet_item = wifi_autoconn_item->clone(ITEM_ID_LED_GREET);
   _menu->addItem(led_greet_item);
   led_greet_item->getLabel()->setText(STR_LED_GREET);
 
   const String led_greet_str = SettingsManager::get(STR_PREF_LED_GREET);
-  led_greet_item->getToggle()->setOn(led_greet_str.equals(PREF_VALUE_ONE));
+  led_greet_item->getToggle()->setOn(led_greet_str.equals(STR_VALUE_ONE));
 
   //
 
@@ -111,7 +109,7 @@ void PrefSelectContext::toggleSetting(const char* key, const String& subdir)
 {
   ToggleItem* toggle = _menu->getCurrItem()->castTo<ToggleItem>();
   const bool enabled = !toggle->isOn();
-  if (SettingsManager::set(key, enabled ? PREF_VALUE_ONE : PREF_VALUE_ZERO, subdir))
+  if (SettingsManager::set(key, enabled ? STR_VALUE_ONE : STR_VALUE_ZERO, subdir))
     toggle->setOn(enabled);
   else
     showToast(STR_FAIL);

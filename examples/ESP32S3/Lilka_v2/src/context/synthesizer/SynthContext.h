@@ -545,7 +545,6 @@ namespace pixeler
 
     String _io_path;
 
-    TaskHandle_t _io_task_handle{nullptr};
     SemaphoreHandle_t _io_done_sem{nullptr};
 
     Label* _osc_info_lbl{nullptr};
@@ -608,8 +607,6 @@ namespace pixeler
     bool _bs_hold_handled{false};
     bool _io_export{false};
     bool _io_overlay{false};
-    volatile bool _io_busy{false};
-    volatile bool _is_exiting{false};
   };
 }  // namespace pixeler
 

@@ -32,11 +32,7 @@ static constexpr uint16_t PROGRESS_OFFSET{2};
 static constexpr uint32_t PROGRESS_MAX{100};
 static constexpr char PREF_NAMESPACE[] = "pixeler_fw";
 static constexpr char FIRMWARE_SETTINGS_DIR[] = "firmware";
-static constexpr char LAST_DIRECTORY_SETTING[] = "last_directory";
-static constexpr char ROOT_PATH[] = "/";
 static constexpr char FIRMWARE_EXTENSION[] = ".bin";
-static constexpr char READ_MODE[] = "rb";
-static constexpr char EMPTY_STRING[] = "";
 static constexpr char PARTITION_KEY[] = "partition";
 static constexpr char SHA256_KEY[] = "sha256";
 static constexpr char NAME_KEY[] = "name";
@@ -71,16 +67,17 @@ extern "C" bool verifyRollbackLater()
 FirmwareContext::FirmwareContext()
 {
   setCpuFrequency(FREQ_MAX);
+  _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
   _explorer.setExtensions({FIRMWARE_EXTENSION});
-  if (_explorer.setRoot(ROOT_PATH) != FileExplorer::OK)
+  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
   {
     if (_fs.isMounted())
       showToast(STR_FAIL);
   }
   else
   {
-    const String last_directory = SettingsManager::get(LAST_DIRECTORY_SETTING, FIRMWARE_SETTINGS_DIR);
-    if (!last_directory.isEmpty() && last_directory != ROOT_PATH)
+    const String last_directory = SettingsManager::get(STR_PREF_LAST_DIRECTORY, FIRMWARE_SETTINGS_DIR);
+    if (!last_directory.isEmpty() && last_directory != STR_ROOT)
     {
       const FileExplorer::Result result = _explorer.open(last_directory);
       if (result != FileExplorer::OK && result != FileExplorer::NOT_FOUND)
@@ -129,7 +126,7 @@ void FirmwareContext::handleFilesInput()
 
   if (action == MenuAction::BACK)
   {
-    if (_explorer.getPath() == ROOT_PATH)
+    if (_explorer.getPath() == STR_ROOT)
       openContext(new MenuContext());
     else if (_explorer.openParent() == FileExplorer::OK)
       showFiles();
@@ -168,7 +165,7 @@ void FirmwareContext::handleFilesInput()
     return;
   }
 
-  if (!SettingsManager::set(LAST_DIRECTORY_SETTING, _explorer.getPath(), FIRMWARE_SETTINGS_DIR))
+  if (!SettingsManager::set(STR_PREF_LAST_DIRECTORY, _explorer.getPath(), FIRMWARE_SETTINGS_DIR))
     showToast(SAVE_DIRECTORY_ERROR);
 
   showInstallMenu();
@@ -309,7 +306,7 @@ void FirmwareContext::startWriting(bool primary)
 {
   const String path = _explorer.getEntryPath(_selected_name);
   const String& directory = _explorer.getPath();
-  const size_t separator_length = directory == ROOT_PATH ? 0 : 1;
+  const size_t separator_length = directory == STR_ROOT ? 0 : 1;
   const size_t expected_length = directory.length() + separator_length + _selected_name.length();
   if (path.length() != expected_length)
   {
@@ -336,7 +333,7 @@ void FirmwareContext::startWriting(bool primary)
     return;
   }
 
-  _file = _fs.openFile(path.c_str(), READ_MODE);
+  _file = _fs.openFile(path.c_str(), STR_READ_MODE);
   if (_file)
     _buffer = static_cast<uint8_t*>(malloc(WRITE_SIZE));
 
@@ -408,7 +405,7 @@ void FirmwareContext::handleWriting()
       return;
     }
 
-    _alternative_name = EMPTY_STRING;
+    _alternative_name = STR_EMPTY;
   }
 
   if (esp_ota_write(_ota_handle, _buffer, length) != ESP_OK)
@@ -484,7 +481,7 @@ void FirmwareContext::finishWriting(const char* message)
 {
   releaseWritingResources();
   if (_written == 0 && !_alternative_name.isEmpty() && !loadAlternative())
-    _alternative_name = EMPTY_STRING;
+    _alternative_name = STR_EMPTY;
 
   showFiles();
   showToast(message);
@@ -511,8 +508,8 @@ const esp_partition_t* FirmwareContext::loadAlternative()
   if (!prefs.begin(PREF_NAMESPACE, true))
     return nullptr;
 
-  const String name = prefs.getString(NAME_KEY, EMPTY_STRING);
-  const String label = prefs.getString(PARTITION_KEY, EMPTY_STRING);
+  const String name = prefs.getString(NAME_KEY, STR_EMPTY);
+  const String label = prefs.getString(PARTITION_KEY, STR_EMPTY);
   uint8_t expected[SHA256_SIZE];
   const size_t length = prefs.getBytes(SHA256_KEY, expected, sizeof(expected));
   prefs.end();
@@ -540,7 +537,7 @@ void FirmwareContext::bootAlternative()
   const esp_partition_t* partition = loadAlternative();
   if (!partition)
   {
-    _alternative_name = EMPTY_STRING;
+    _alternative_name = STR_EMPTY;
     showFiles();
     showToast(STR_FAIL);
     return;

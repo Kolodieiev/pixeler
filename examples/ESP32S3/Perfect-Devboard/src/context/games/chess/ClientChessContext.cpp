@@ -183,31 +183,8 @@ namespace chess
 
   void ClientChessContext::handlePasswordInput()
   {
-    if (_input.isHolded(BtnID::BTN_UP))
-    {
-      _keyboard->focusUp();
-    }
-    else if (_input.isHolded(BtnID::BTN_DOWN))
-    {
-      _keyboard->focusDown();
-    }
-    else if (_input.isHolded(BtnID::BTN_LEFT))
-    {
-      _keyboard->focusLeft();
-    }
-    else if (_input.isHolded(BtnID::BTN_RIGHT))
-    {
-      _keyboard->focusRight();
-    }
-    else if (_input.isReleased(BtnID::BTN_OK))
-    {
-      _input_keyboard.press(*_keyboard, *_password);
-    }
-    else if (_input.isReleased(BtnID::BTN_BACK))
-    {
-      _password->removeLastChar();
-    }
-    else if (_input.isPressed(BtnID::BTN_OK))
+    const auto action = _input_keyboard.handleDialog(*_keyboard, *_password);
+    if (action == InputKeyboard::Action::SUBMIT)
     {
       const String& ssid = _network_title->getText();
       if (_wifi.saveSSID(ssid, _password->getText()))
@@ -215,7 +192,7 @@ namespace chess
       else
         showToast(STR_FAIL);
     }
-    else if (_input.isPressed(BtnID::BTN_BACK))
+    else if (action == InputKeyboard::Action::CANCEL)
     {
       startScan();
     }

@@ -4,7 +4,6 @@
 
 #include <cstring>
 
-#include "../FileServerSettings.h"
 #include "../WidgetCreator.h"
 #include "./res/ico_audio.h"
 #include "./res/ico_img.h"
@@ -15,6 +14,7 @@
 #include "context/reader/ReaderContext.h"
 #include "lib/qr/QR_Gen.h"
 #include "manager/SettingsManager.h"
+#include "manager/WiFiManager.h"
 #include "manager/res/BmpLoader.h"
 #include "manager/res/JpegLoader.h"
 #include "util/string_util.h"
@@ -27,7 +27,6 @@ static constexpr uint16_t CONTEXT_SCROLLBAR_WIDTH{4};
 static constexpr uint16_t CONTEXT_TOGGLE_WIDTH{24};
 static constexpr uint16_t CONTEXT_TOGGLE_HEIGHT{12};
 static constexpr unsigned long TASK_MESSAGE_INTERVAL_MS{1000UL};
-static constexpr unsigned long TASK_POST_TIMEOUT_MS{500UL};
 static constexpr uint16_t FOOTER_HEIGHT{40};
 static constexpr uint16_t CHILD_ID{1};
 static constexpr uint16_t UI_GAP{2};
@@ -50,28 +49,20 @@ static constexpr uint8_t QR_SCALE{3};
 static constexpr uint8_t SERVER_HEADER_PADDING{4};
 static constexpr uint32_t BYTES_PER_KB{1024};
 static constexpr uint32_t BYTES_PER_MB{BYTES_PER_KB * 1024};
-static constexpr const char* TASK_SUFFIXES[]{"", ".", "..", "..."};
+static constexpr const char* TASK_SUFFIXES[]{STR_EMPTY, ".", "..", "..."};
 static constexpr size_t TASK_SUFFIX_COUNT = sizeof(TASK_SUFFIXES) / sizeof(TASK_SUFFIXES[0]);
 static constexpr uint8_t MENU_ITEMS_NUM{6};
 // shortcut: ID пункту має 16 біт; для більших каталогів потрібні окремі індекси записів у DynamicMenu.
 static constexpr size_t MAX_MENU_ENTRIES{UINT16_MAX};
 static constexpr uint8_t NOTICE_WIDTH_REDUCTION{40};
 static constexpr uint8_t NOTICE_HEIGHT_REDUCTION{100};
-static constexpr char FILE_SETTINGS_DIR[] = "files";
 static constexpr char INVALID_FILENAME_CHARS[] = "\\/:*?\"<>|";
-static constexpr char SHOW_HIDDEN_SETTING[] = "show_hidden";
-static constexpr char STR_ROOT[] = "/";
-static constexpr char STR_EMPTY[] = "";
 static constexpr char STR_POSITION_START[] = "[";
 static constexpr char STR_POSITION_END[] = "]";
-static constexpr char STR_VALUE_ONE[] = "1";
-static constexpr char STR_VALUE_ZERO[] = "0";
 static constexpr char STR_EMPTY_POSITION[] = "[0/0]";
 static constexpr char STR_READ[] = "Читати";
 static constexpr char STR_PLAY[] = "Відтворити";
-static constexpr char STR_SETTINGS[] = "Налаштування";
 static constexpr char STR_SHOW_HIDDEN[] = "Показувати приховані";
-static constexpr char STR_READ_MODE[] = "rb";
 static constexpr char STR_HEADER_SEPARATOR[] = ": ";
 static constexpr char STR_SIZE_BYTES[] = "b";
 static constexpr char STR_SIZE_KILOBYTES[] = "kb";
@@ -79,33 +70,23 @@ static constexpr char STR_SIZE_MEGABYTES[] = "mb";
 static constexpr char STR_SCRIPT_EMPTY[] = "Скрипт порожній";
 static constexpr char STR_ALLOC_ERROR[] = "Помилка виділення пам'яті";
 static constexpr char STR_SCRIPT_READ_ERROR[] = "Не вдалося прочитати скрипт";
-static constexpr char STR_TASK_POST_ERROR[] = "Не вдалося передати результат файлової операції";
-static constexpr char STR_JPEG_EXT_UPPER[] = ".JPEG";
-static constexpr char STR_JPG_EXT_UPPER[] = ".JPG";
+static constexpr char STR_AP_SETTINGS_ERROR[] = "Перевірте SSID і пароль файлового сервера";
 
 static const char STR_SIZE[] = "File size:";
 
 // Editable
-static const char STR_LUA_EXT[] = ".lua";
-static const char STR_TXT_EXT[] = ".txt";
 static const char STR_CSV_EXT[] = ".csv";
 static const char STR_LOG_EXT[] = ".log";
 static const char STR_MD_EXT[] = ".md";
 
 // Audio
-static const char STR_MP3_EXT[] = ".mp3";
-static const char STR_AAC_EXT[] = ".aac";
-static const char STR_FLAC_EXT[] = ".flac";
 static const char STR_M4A_EXT[] = ".m4a";
 static const char STR_OGG_EXT[] = ".ogg";
-static const char STR_FM_EXT[] = ".fm";
 static const char STR_ASX_EXT[] = ".asx";
 static const char STR_PLS_EXT[] = ".pls";
 
 // Image
 static const char STR_BMP_EXT[] = ".bmp";
-static const char STR_JPEG_EXT[] = ".jpeg";
-static const char STR_JPG_EXT[] = ".jpg";
 
 static const char STR_SET_WALLPP[] = "На шпалери";
 static const char STR_BACK_IMPORT[] = "Отримати у фоні";
@@ -197,7 +178,8 @@ FilesContext::FilesContext()
 {
   setCpuFrequency(FREQ_MAX);
 
-  if (!_fs.isMounted() || _explorer.setRoot(STR_ROOT) != FileExplorer::OK)
+  _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
+  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
   {
     showSDErrTmpl();
     return;
@@ -213,19 +195,12 @@ FilesContext::FilesContext()
   _ico_img = _dir_img->clone(CHILD_ID);
   _ico_img->setSrc(ICO_IMG);
 
-  _show_hidden = SettingsManager::get(SHOW_HIDDEN_SETTING, FILE_SETTINGS_DIR) == STR_VALUE_ONE;
   showFilesTmpl();
   fillFilesTmpl();
 }
 
 FilesContext::~FilesContext()
 {
-  if (_state_handler == &FilesContext::handleTaskInput)
-  {
-    _fs.onTaskDone(nullptr, nullptr);
-    _fs.onCopyProgress(nullptr, nullptr);
-  }
-
   delete _dir_img;
   delete _ico_audio;
   delete _ico_txt;
@@ -470,7 +445,7 @@ void FilesContext::showContextMenu()
   import_back_toggle->setCornerRadius(CONTEXT_TOGGLE_RADIUS);
 
   addContextMenuItem(ID_ITEM_UPDATE, STR_UPDATE);
-  addContextMenuItem(ID_ITEM_SETTINGS, STR_SETTINGS);
+  addContextMenuItem(ID_ITEM_SETTINGS, STR_PREFERENCES);
 
   const uint16_t menu_bottom = _file_size_lbl->getYPos() - CONTEXT_MENU_MARGIN;
   const uint16_t available_height = menu_bottom - CONTEXT_MENU_MARGIN;
@@ -523,7 +498,7 @@ void FilesContext::showSettings()
   _settings_menu->setHeight(UI_HEIGHT);
   _settings_menu->setItemHeight((UI_HEIGHT - UI_GAP) / SETTINGS_ROWS);
 
-  ToggleItem* item = createToggleItem(ID_ITEM_SHOW_HIDDEN, _show_hidden);
+  ToggleItem* item = createToggleItem(ID_ITEM_SHOW_HIDDEN, _explorer.isShowingHidden());
   _settings_menu->addItem(item);
   item->setLabel(WidgetCreator::getItemLabel(STR_SHOW_HIDDEN, font_10x20));
   ToggleSwitch* toggle = item->getToggle();
@@ -569,41 +544,17 @@ void FilesContext::showDialog(ItemId command)
 
 void FilesContext::handleDialogInput()
 {
+  const auto action = _input_keyboard.handleDialog(*_keyboard, *_dialog_txt, [](const String&, const String& key)
+                                                   { return !strchr(INVALID_FILENAME_CHARS, key[0]); });
+  if (action == InputKeyboard::Action::NONE)
+    return;
+
   bool saved = false;
-  switch (readAction())
+  if (action == InputKeyboard::Action::SUBMIT)
   {
-    case Action::UP:
-      _keyboard->focusUp();
-      return;
-    case Action::DOWN:
-      _keyboard->focusDown();
-      return;
-    case Action::LEFT:
-      _keyboard->focusLeft();
-      return;
-    case Action::RIGHT:
-      _keyboard->focusRight();
-      return;
-    case Action::BACK:
-      _dialog_txt->removeLastChar();
-      return;
-    case Action::NONE:
-      return;
-
-    case Action::OK:
-      _input_keyboard.press(*_keyboard, *_dialog_txt, [](const String&, const String& key)
-                            { return !strchr(INVALID_FILENAME_CHARS, key[0]); });
-      return;
-
-    case Action::HOLD_OK:
-    {
-      const String& name = _dialog_txt->getText();
-      saved = _dialog_command == ID_ITEM_RENAME ? _explorer.rename(_old_name, name) : _explorer.createDir(name);
-      showResultToast(saved);
-      break;
-    }
-    case Action::HOLD_BACK:
-      break;
+    const String& name = _dialog_txt->getText();
+    saved = _dialog_command == ID_ITEM_RENAME ? _explorer.rename(_old_name, name) : _explorer.createDir(name);
+    showResultToast(saved);
   }
 
   _old_name = STR_EMPTY;
@@ -645,15 +596,9 @@ void FilesContext::startFileTask(ItemId command)
   }
 
   const bool copying = command == ID_ITEM_COPY;
-  _fs.onTaskDone(taskDoneHandler, this);
-  if (copying)
-    _fs.onCopyProgress(copyProgressHandler, this);
-
   const bool started = copying ? _explorer.startCopyingFile(_source_path, _source_name) : _explorer.startRemoving(_files_list->getCurrItemText());
   if (!started)
   {
-    _fs.onTaskDone(nullptr, nullptr);
-    _fs.onCopyProgress(nullptr, nullptr);
     showResultToast(false);
     return;
   }
@@ -715,7 +660,10 @@ void FilesContext::handleTaskInput()
 {
   const Action action = readAction();
   if (!_fs.isWorking())
+  {
+    finishTaskState(_fs.lastTaskResult());
     return;
+  }
 
   if (action == Action::BACK && !_canceling)
   {
@@ -724,7 +672,13 @@ void FilesContext::handleTaskInput()
     _fs.cancel();
   }
 
-  if (_task_progress_bar || millis() - _upd_msg_time <= TASK_MESSAGE_INTERVAL_MS)
+  if (_task_progress_bar)
+  {
+    _task_progress_bar->setProgress(_fs.getCopyProgress());
+    return;
+  }
+
+  if (millis() - _upd_msg_time <= TASK_MESSAGE_INTERVAL_MS)
     return;
 
   _upd_msg_time = millis();
@@ -877,6 +831,7 @@ void FilesContext::selectMenuItem()
       break;
 
     case ID_ITEM_PLAY_DIR:
+      _gui_enabled = false;
       openContext(new Mp3Context(_explorer.getEntryPath(_files_list->getCurrItemText())));
       break;
 
@@ -898,14 +853,14 @@ void FilesContext::handleSettingsInput()
   }
   else if (action == Action::OK)
   {
-    const bool show_hidden = !_show_hidden;
-    if (!SettingsManager::set(SHOW_HIDDEN_SETTING, show_hidden ? STR_VALUE_ONE : STR_VALUE_ZERO, FILE_SETTINGS_DIR))
+    const bool show_hidden = !_explorer.isShowingHidden();
+    if (!SettingsManager::set(STR_PREF_SHOW_HIDDEN, show_hidden ? STR_VALUE_ONE : STR_VALUE_ZERO, STR_FILE_SETTINGS_DIR))
     {
       showToast(STR_FAIL);
       return;
     }
 
-    _show_hidden = show_hidden;
+    _explorer.setShowHidden(show_hidden);
     _settings_menu->getCurrItem()->castTo<ToggleItem>()->setOn(show_hidden);
     if (_explorer.refresh() != FileExplorer::OK)
       showToast(STR_FAIL);
@@ -953,6 +908,7 @@ void FilesContext::openSelectedFile()
 
   if (isPlayable(name.c_str()))
   {
+    _gui_enabled = false;
     openContext(new Mp3Context(_explorer.getPath(), name));
     return;
   }
@@ -1110,10 +1066,24 @@ void FilesContext::fillFilesTmpl(uint16_t file_pos)
 
 void FilesContext::startFileServer(FileServer::ServerMode mode, bool in_back)
 {
-  FileServerSettings settings;
-  const bool loaded = settings.load();
-  _server.setSSID(loaded ? settings.ssid.c_str() : nullptr);
-  _server.setPWD(loaded ? settings.pwd.c_str() : nullptr);
+  if (!_wifi.isConnected())
+  {
+    const String ssid = SettingsManager::get(STR_PREF_FS_AP_SSID);
+    const String pwd = SettingsManager::get(STR_PREF_FS_AP_PWD);
+    if (ssid.isEmpty() || pwd.isEmpty())
+    {
+      showToast(STR_AP_SETTINGS_ERROR);
+      return;
+    }
+
+    _server.setSSID(ssid.c_str());
+    _server.setPWD(pwd.c_str());
+  }
+  else
+  {
+    _server.setSSID(nullptr);
+    _server.setPWD(nullptr);
+  }
 
   const String& directory = _explorer.getPath();
   const char* server_path = directory == STR_ROOT ? STR_EMPTY : directory.c_str();
@@ -1147,11 +1117,6 @@ void FilesContext::handleServerInput()
 
 void FilesContext::finishTaskState(bool result)
 {
-  if (_state_handler != &FilesContext::handleTaskInput)
-    return;
-
-  _fs.onTaskDone(nullptr, nullptr);
-  _fs.onCopyProgress(nullptr, nullptr);
   _task_progress_bar = nullptr;
   _canceling = false;
   showResultToast(result);
@@ -1168,25 +1133,6 @@ void FilesContext::finishTaskState(bool result)
   indexCurDir();
   showFilesTmpl();
   fillFilesTmpl(file_pos);
-}
-
-void FilesContext::taskDoneHandler(bool result, void* arg)
-{
-  FilesContext* self = static_cast<FilesContext*>(arg);
-
-  while (!self->post([self, result]()
-                     { self->finishTaskState(result); }, TASK_POST_TIMEOUT_MS))
-    log_e("%s", STR_TASK_POST_ERROR);
-}
-
-void FilesContext::copyProgressHandler(uint8_t progress, void* arg)
-{
-  FilesContext* self = static_cast<FilesContext*>(arg);
-  // Проміжний відсоток можна пропустити, якщо черга інтерфейсу заповнена.
-  self->post([self, progress]()
-             {
-    if (self->_task_progress_bar)
-      self->_task_progress_bar->setProgress(progress); }, 0);
 }
 
 //-------------------------------------------------------------------------------------------

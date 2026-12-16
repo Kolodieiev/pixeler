@@ -1,10 +1,17 @@
 #include "InputKeyboard.h"
 
 #include "driver/graphics/DisplayWrapper.h"
+#include "driver/input/Input.h"
 #include "resources/colors.h"
 #include "widget/text/TextBox.h"
 
 using namespace pixeler;
+
+static constexpr uint8_t CHORD_BACK{1u};
+static constexpr uint8_t CHORD_LEFT{2u};
+static constexpr uint8_t CHORD_DOWN{4u};
+static constexpr uint8_t CHORD_UP{8u};
+static constexpr uint8_t CHORD_RIGHT{16u};
 
 static constexpr uint16_t KEYBOARD_HEIGHT = 100;
 static constexpr uint16_t DIALOG_TOP = 50;
@@ -85,10 +92,8 @@ static void addKey(KeyboardRow& row, uint16_t id, const String& text)
 
 Keyboard* InputKeyboard::createDialog(uint16_t id, bool uppercase)
 {
-  _ukrainian = false;
+  *this = InputKeyboard{};
   _uppercase = uppercase;
-  _symbols = false;
-  _multiline = false;
 
   return create(id);
 }
@@ -203,14 +208,176 @@ String InputKeyboard::readKey(Keyboard& keyboard)
   return emptyString;
 }
 
-void InputKeyboard::press(Keyboard& keyboard, TextBox& field, Filter filter)
+InputKeyboard::Action InputKeyboard::readAction(Keyboard* keyboard)
 {
-  const String key = readKey(keyboard);
-  if (key.isEmpty())
-    return;
+  const bool dialog = keyboard && !_multiline;
+  // Блокування драйвером не повинно переривати комбінацію між кадрами.
+  _input.setHoldLockTime(0);
+  const bool ok = _input.isHolded(BtnID::BTN_OK);
+  uint8_t held = 0;
+  if (ok || _chord_buttons)
+  {
+    if (_input.isHolded(BtnID::BTN_BACK))
+      held |= CHORD_BACK;
+    if (_input.isHolded(BtnID::BTN_LEFT))
+      held |= CHORD_LEFT;
+    if (_input.isHolded(BtnID::BTN_DOWN))
+      held |= CHORD_DOWN;
+    if (_input.isHolded(BtnID::BTN_UP))
+      held |= CHORD_UP;
+    if (_input.isHolded(BtnID::BTN_RIGHT))
+      held |= CHORD_RIGHT;
+  }
+  _input.setHoldLockTime(HOLD_LOCK_TIME_MS);
 
+  if (ok)
+  {
+    if (!_ok_active)
+    {
+      _ok_start = millis();
+      _ok_active = true;
+      _on_ok_release = Action::CONFIRM;
+    }
+
+    const uint8_t released = _chord_buttons & ~held;
+    _chord_buttons = held;
+    if (held)
+      _on_ok_release = Action::NONE;
+
+    if (released & CHORD_BACK)
+      return Action::UNDO;
+    if (released & CHORD_LEFT)
+      return Action::ERASE;
+    if (released & CHORD_DOWN)
+    {
+      if (!dialog)
+        return Action::ENTER;
+
+      _on_ok_release = Action::SUBMIT;
+    }
+    else if (released & CHORD_RIGHT)
+    {
+      return Action::SPACE;
+    }
+    else if (released & CHORD_UP)
+    {
+      toggleCase(keyboard);
+    }
+    return Action::NONE;
+  }
+
+  _chord_buttons &= held;
+  if (_ok_active)
+  {
+    _ok_active = false;
+    // Підтверджуємо після відпускання OK, щоб не передати натискання наступному екрану.
+    if (dialog && _on_ok_release == Action::CONFIRM && millis() - _ok_start >= PRESS_DURATION_TIME_MS)
+      return Action::SUBMIT;
+
+    return _on_ok_release;
+  }
+
+  if (_chord_buttons)
+    return Action::NONE;
+
+  if (dialog && _input.isPressed(BtnID::BTN_BACK))
+    return Action::CANCEL;
+  if (_input.isReleased(BtnID::BTN_BACK))
+    return Action::BACK;
+
+  if (_input.isHolded(BtnID::BTN_UP))
+  {
+    if (!keyboard)
+      return Action::UP;
+
+    keyboard->focusUp();
+  }
+  else if (_input.isHolded(BtnID::BTN_DOWN))
+  {
+    if (!keyboard)
+      return Action::DOWN;
+
+    keyboard->focusDown();
+  }
+  else if (_input.isHolded(BtnID::BTN_LEFT))
+  {
+    if (!keyboard)
+      return Action::LEFT;
+
+    keyboard->focusLeft();
+  }
+  else if (_input.isHolded(BtnID::BTN_RIGHT))
+  {
+    if (!keyboard)
+      return Action::RIGHT;
+
+    keyboard->focusRight();
+  }
+  return Action::NONE;
+}
+
+InputKeyboard::Action InputKeyboard::handleDialog(Keyboard& keyboard, TextBox& field, Filter filter)
+{
+  const Action action = readAction(&keyboard);
+  if (action == Action::NONE || action == Action::SUBMIT || action == Action::CANCEL)
+    return action;
+
+  String key;
+  switch (action)
+  {
+    case Action::UNDO:
+      if (_undo_insert)
+      {
+        field.removeLastChar();
+        _undo_insert = false;
+        return Action::NONE;
+      }
+
+      key = _deleted_char;
+      _deleted_char[0] = '\0';
+      break;
+    case Action::CONFIRM:
+      key = readKey(keyboard);
+      break;
+    case Action::SPACE:
+      key += ' ';
+      break;
+    case Action::BACK:
+    case Action::ERASE:
+      key += '\b';
+      break;
+    default:
+      return Action::NONE;
+  }
+
+  if (key.isEmpty() || key[0] == '\n' || key[0] == '\r')
+    return Action::NONE;
+
+  const String& text = field.getText();
   if (key[0] == '\b')
+  {
+    if (text.isEmpty())
+      return Action::NONE;
+
+    uint32_t start = text.length() - 1;
+    while (start && (text[start] & 0xC0) == 0x80)
+      --start;
+
+    if (strlcpy(_deleted_char, text.c_str() + start, sizeof(_deleted_char)) >= sizeof(_deleted_char))
+      _deleted_char[0] = '\0';
+
+    _undo_insert = false;
     field.removeLastChar();
-  else if (!filter || filter(field.getText(), key))
+  }
+  else if (!filter || filter(text, key))
+  {
+    const uint32_t length = text.length();
     field.addChars(key.c_str());
+    if (action != Action::UNDO && text.length() > length)
+    {
+      _deleted_char[0] = '\0';
+      _undo_insert = true;
+    }
+  }
+  return Action::NONE;
 }

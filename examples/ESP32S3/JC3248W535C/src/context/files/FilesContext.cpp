@@ -108,6 +108,7 @@ FilesContext::FilesContext()
 
   _fs.onTaskDone(taskDone, this);
 
+  _explorer.setShowHidden(SettingsManager::get("show_hidden", "files") == "1");
   if (_explorer.setRoot("/") != FileExplorer::OK)
   {
     showSDErrTmpl();

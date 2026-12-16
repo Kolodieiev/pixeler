@@ -119,37 +119,14 @@ namespace chess
 
   void PrefChessContext::handleDialogInput()
   {
-    if (_input.isHolded(BtnID::BTN_UP))
-    {
-      _keyboard->focusUp();
-    }
-    else if (_input.isHolded(BtnID::BTN_DOWN))
-    {
-      _keyboard->focusDown();
-    }
-    else if (_input.isHolded(BtnID::BTN_LEFT))
-    {
-      _keyboard->focusLeft();
-    }
-    else if (_input.isHolded(BtnID::BTN_RIGHT))
-    {
-      _keyboard->focusRight();
-    }
-    else if (_input.isReleased(BtnID::BTN_OK))
-    {
-      _input_keyboard.press(*_keyboard, *_field);
-    }
-    else if (_input.isReleased(BtnID::BTN_BACK))
-    {
-      _field->removeLastChar();
-    }
-    else if (_input.isPressed(BtnID::BTN_OK))
+    const auto action = _input_keyboard.handleDialog(*_keyboard, *_field);
+    if (action == InputKeyboard::Action::SUBMIT)
     {
       const bool saved = SettingsManager::set(_setting_key, _field->getText(), STR_CHESS_GAME_DIR);
       showMainMenu();
       showToast(saved ? STR_SUCCESS : STR_FAIL);
     }
-    else if (_input.isPressed(BtnID::BTN_BACK))
+    else if (action == InputKeyboard::Action::CANCEL)
     {
       showMainMenu();
     }

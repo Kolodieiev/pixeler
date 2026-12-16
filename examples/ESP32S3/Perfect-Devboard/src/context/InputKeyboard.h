@@ -12,6 +12,23 @@ class InputKeyboard
 public:
   using Filter = bool (*)(const String& text, const String& key);
 
+  enum class Action : uint8_t
+  {
+    NONE,
+    CONFIRM,
+    BACK,
+    UP,
+    DOWN,
+    LEFT,
+    RIGHT,
+    UNDO,
+    ERASE,
+    SPACE,
+    ENTER,
+    SUBMIT,
+    CANCEL
+  };
+
   /**
    * @brief Створює клавіатуру однорядкового поля з початковою англійською розкладкою.
    *
@@ -41,20 +58,22 @@ public:
   pixeler::Keyboard* createEditor(uint16_t id);
 
   /**
-   * @brief Перемикає регістр, зберігаючи позицію фокусу.
+   * @brief Обробляє навігацію, перемикання регістру та комбінації з OK.
    *
-   * @param[in,out] keyboard Поточний віджет або nullptr, якщо клавіатура прихована.
+   * @param[in,out] keyboard Клавіатура або nullptr для керування курсором редактора.
+   * @return Дія для поля або NONE, якщо ввід уже оброблено.
    */
-  void toggleCase(pixeler::Keyboard* keyboard);
+  Action readAction(pixeler::Keyboard* keyboard);
 
   /**
-   * @brief Обробляє натискання в однорядковому полі.
+   * @brief Обробляє введення в однорядковому полі та скасування останньої зміни.
    *
    * @param[in,out] keyboard Віджет активної розкладки.
    * @param[in,out] field Поле вводу.
    * @param filter Перевірка тексту й нового символу перед вставленням або nullptr без обмежень.
+   * @return SUBMIT для підтвердження, CANCEL для виходу або NONE для продовження вводу.
    */
-  void press(pixeler::Keyboard& keyboard, pixeler::TextBox& field, Filter filter = nullptr);
+  Action handleDialog(pixeler::Keyboard& keyboard, pixeler::TextBox& field, Filter filter = nullptr);
 
   /**
    * @brief Перемикає розкладку або повертає символ активної клавіші.
@@ -65,10 +84,24 @@ public:
   String readKey(pixeler::Keyboard& keyboard);
 
 private:
+  uint32_t _ok_start{0};
+  uint8_t _chord_buttons{0};
+  bool _ok_active{false};
+  Action _on_ok_release{Action::NONE};
+  // shortcut: одне скасування в TextBox; для кількох кроків потрібна історія змін.
+  bool _undo_insert{false};
+  char _deleted_char[5]{};
   bool _ukrainian{false};
   bool _uppercase{false};
   bool _symbols{false};
   bool _multiline{false};
+
+  /**
+   * @brief Перемикає регістр, зберігаючи позицію фокусу.
+   *
+   * @param[in,out] keyboard Поточний віджет або nullptr, якщо клавіатура прихована.
+   */
+  void toggleCase(pixeler::Keyboard* keyboard);
 
   /**
    * @brief Створює віджет з активною розкладкою.
