@@ -1898,10 +1898,11 @@ uint32_t Arduino_GFX::drawCircularText(const char* str, uint16_t radius, int16_t
     const int32_t top = max(int32_t(_min_text_y), int32_t(ceilf(gy - dy)));
     const int32_t bottom = min(int32_t(_max_text_y), int32_t(floorf(gy + dy)));
     for (int32_t y = top; y <= bottom; ++y)
-      for (int32_t x = left; x <= right; ++x)
+    {
+      float u = (left - gx) * c + (y - gy) * s + w * 0.5f;
+      float v = (y - gy) * c - (left - gx) * s + h * 0.5f;
+      for (int32_t x = left; x <= right; ++x, u += c, v -= s)
       {
-        const float u = (x - gx) * c + (y - gy) * s + w * 0.5f;
-        const float v = (y - gy) * c - (x - gx) * s + h * 0.5f;
         if (u < 0 || u >= w || v < 0 || v >= h)
           continue;
 
@@ -1909,6 +1910,7 @@ uint32_t Arduino_GFX::drawCircularText(const char* str, uint16_t radius, int16_t
         if (mask[bit >> 3] & (1 << (bit & 7)))
           writePixel(x, y, textcolor);
       }
+    }
   }
   endWrite();
   if (mask != local_mask)
