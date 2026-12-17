@@ -1290,6 +1290,21 @@ void Arduino_GFX::u8g2_font_decode_len(uint8_t len, uint8_t is_foreground, uint1
   uint8_t lx = _u8g2_dx;
   uint8_t ly = _u8g2_dy;
 
+  if (!is_foreground && bg == color)
+  {
+    uint32_t next_x = lx + len;
+    while (next_x >= _u8g2_char_width)
+    {
+      next_x -= _u8g2_char_width;
+      ++ly;
+    }
+
+    _u8g2_dx = next_x;
+    _u8g2_dy = ly;
+    return;
+  }
+
+  const uint16_t run_color = is_foreground ? color : bg;
   int16_t curW;
   for (;;)
   {
@@ -1327,14 +1342,7 @@ void Arduino_GFX::u8g2_font_decode_len(uint8_t len, uint8_t is_foreground, uint1
           curW = max(0, (curW - (_min_text_x - x)));
           x = _min_text_x;
         }
-        if (is_foreground)
-        {
-          writeFillRect(x, y, curW, 1, color);
-        }
-        else if (bg != color)
-        {
-          writeFillRect(x, y, curW, 1, bg);
-        }
+        writeFillRect(x, y, curW, 1, run_color);
       }
     }
     else
@@ -1358,16 +1366,8 @@ void Arduino_GFX::u8g2_font_decode_len(uint8_t len, uint8_t is_foreground, uint1
           curW = max(0, (curW - (_min_text_x - x)));
           x = _min_text_x;
         }
-        if (is_foreground)
-        {
-          writeFillRect(x, y, curW - text_pixel_margin,
-                        textsize_y - text_pixel_margin, color);
-        }
-        else if (bg != color)
-        {
-          writeFillRect(x, y, curW - text_pixel_margin,
-                        textsize_y - text_pixel_margin, bg);
-        }
+        writeFillRect(x, y, curW - text_pixel_margin,
+                      textsize_y - text_pixel_margin, run_color);
       }
     }
 
