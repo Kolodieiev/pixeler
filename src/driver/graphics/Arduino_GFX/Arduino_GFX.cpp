@@ -1305,6 +1305,17 @@ void Arduino_GFX::u8g2_font_decode_len(uint8_t len, uint8_t is_foreground, uint1
   }
 
   const uint16_t run_color = is_foreground ? color : bg;
+  const auto draw_run = [this, run_color](int16_t x, int16_t y, int16_t w, int16_t h)
+  {
+    if (!w)
+      return;
+
+    if (w > 0 && x >= 0 && y >= 0 && x + w <= _width && y + h <= _height)
+      writeFillRectPreclipped(x, y, w, h, run_color);
+    else
+      writeFillRect(x, y, w, h, run_color);
+  };
+
   int16_t curW;
   for (;;)
   {
@@ -1342,7 +1353,7 @@ void Arduino_GFX::u8g2_font_decode_len(uint8_t len, uint8_t is_foreground, uint1
           curW = max(0, (curW - (_min_text_x - x)));
           x = _min_text_x;
         }
-        writeFillRect(x, y, curW, 1, run_color);
+        draw_run(x, y, curW, 1);
       }
     }
     else
@@ -1366,8 +1377,7 @@ void Arduino_GFX::u8g2_font_decode_len(uint8_t len, uint8_t is_foreground, uint1
           curW = max(0, (curW - (_min_text_x - x)));
           x = _min_text_x;
         }
-        writeFillRect(x, y, curW - text_pixel_margin,
-                      textsize_y - text_pixel_margin, run_color);
+        draw_run(x, y, curW - text_pixel_margin, textsize_y - text_pixel_margin);
       }
     }
 
