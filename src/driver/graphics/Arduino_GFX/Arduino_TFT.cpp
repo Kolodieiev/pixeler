@@ -230,7 +230,9 @@ void Arduino_TFT::writeSlashLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1,
   int16_t step;
   int16_t len;
 
-  bool steep = _diff(y1, y0) > _diff(x1, x0);
+  const bool in_bounds = _ordered_in_range(x0, 0, _max_x) && _ordered_in_range(x1, 0, _max_x) &&
+                         _ordered_in_range(y0, 0, _max_y) && _ordered_in_range(y1, 0, _max_y);
+  const bool steep = _diff(y1, y0) > _diff(x1, x0);
   if (steep)
   {
     _swap_int16_t(x0, y0);
@@ -257,10 +259,24 @@ void Arduino_TFT::writeSlashLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1,
     err -= dy;
     if ((err < 0) || ((x0 > x1) && len))
     {
-      if (steep)
+      if (in_bounds)
+      {
+        if (len == 1)
+          writePixelPreclipped(steep ? y0 : xs, steep ? xs : y0, color);
+        else if (steep)
+          writeFillRectPreclipped(y0, xs, 1, len, color);
+        else
+          writeFillRectPreclipped(xs, y0, len, 1, color);
+      }
+      else if (steep)
+      {
         writeFastVLine(y0, xs, len, color);
+      }
       else
+      {
         writeFastHLine(xs, y0, len, color);
+      }
+
       err += dx;
       y0 += step;
       len = 0;
