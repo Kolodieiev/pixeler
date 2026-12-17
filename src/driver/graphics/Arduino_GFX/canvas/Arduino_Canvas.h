@@ -3,11 +3,15 @@
 #include "../Arduino_DataBus.h"
 #include "../Arduino_GFX.h"
 
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#include <esp_async_memcpy.h>
+#endif
+
 class Arduino_Canvas : public Arduino_GFX
 {
 public:
   Arduino_Canvas(int16_t w, int16_t h, Arduino_GFX* output, int16_t output_x = 0, int16_t output_y = 0, uint8_t rotation = 0);
-  ~Arduino_Canvas();
+  ~Arduino_Canvas() override;
 
   bool begin(int32_t speed = GFX_NOT_DEFINED) override;
   void writePixelPreclipped(int16_t x, int16_t y, uint16_t color) override;
@@ -34,4 +38,10 @@ protected:
   const uint16_t MAX_Y{0};
 
 private:
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+  void releaseCopyDma();
+
+  async_memcpy_handle_t _copy_driver{nullptr};
+  SemaphoreHandle_t _copy_done{nullptr};
+#endif
 };

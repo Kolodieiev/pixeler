@@ -7,6 +7,10 @@
 #include "../Arduino_GFX.h"
 #include "graphics_config.h"
 
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+static constexpr uint32_t COPY_BURST_SIZE{64};
+#endif
+
 static constexpr int32_t MIN_PAIR_FILL_WIDTH{8};
 
 Arduino_Canvas::Arduino_Canvas(
@@ -28,8 +32,34 @@ Arduino_Canvas::Arduino_Canvas(
 
 Arduino_Canvas::~Arduino_Canvas()
 {
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+  releaseCopyDma();
+#endif
   free(_framebuffer2);
 }
+
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+/**
+ * @brief Звільняє канали GDMA та семафор копіювання кадру.
+ */
+void Arduino_Canvas::releaseCopyDma()
+{
+  if (_copy_driver)
+  {
+    const esp_err_t err = esp_async_memcpy_uninstall(_copy_driver);
+    if (err != ESP_OK)
+      log_e("GDMA: %s", esp_err_to_name(err));
+    else
+      _copy_driver = nullptr;
+  }
+
+  if (_copy_done)
+  {
+    vSemaphoreDelete(_copy_done);
+    _copy_done = nullptr;
+  }
+}
+#endif
 
 bool Arduino_Canvas::begin(int32_t speed)
 {
@@ -46,7 +76,13 @@ bool Arduino_Canvas::begin(int32_t speed)
   if (buf_align < 4)
     buf_align = 4;
 
-  if (psramInit())
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+  if (buf_align < COPY_BURST_SIZE)
+    buf_align = COPY_BURST_SIZE;
+#endif
+
+  const bool has_psram = psramInit();
+  if (has_psram)
     _framebuffer = static_cast<uint16_t*>(heap_caps_aligned_alloc(buf_align, FRAMEBUFF_SIZE, MALLOC_CAP_SPIRAM));
   else
     _framebuffer = static_cast<uint16_t*>(heap_caps_aligned_alloc(buf_align, FRAMEBUFF_SIZE, MALLOC_CAP_8BIT));
@@ -58,7 +94,7 @@ bool Arduino_Canvas::begin(int32_t speed)
   }
 
 #ifdef DOUBLE_BUFFERRING
-  if (!psramInit())
+  if (!has_psram)
   {
     log_e("Подвійна буферизація може працювати тільки на чіпах з PSRAM");
     esp_restart();
@@ -72,9 +108,29 @@ bool Arduino_Canvas::begin(int32_t speed)
     log_e("Memory allocation failed");
     esp_restart();
   }
+
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4
+  if (!_copy_driver)
+  {
+    _copy_done = xSemaphoreCreateBinary();
+    async_memcpy_config_t config = ASYNC_MEMCPY_DEFAULT_CONFIG();
+    config.backlog = 1;
+    config.dma_burst_size = COPY_BURST_SIZE;
+    const esp_err_t err = _copy_done ? esp_async_memcpy_install_gdma_ahb(&config, &_copy_driver) : ESP_ERR_NO_MEM;
+    if (err != ESP_OK)
+    {
+      log_w("GDMA: %s, використовую memcpy", esp_err_to_name(err));
+      releaseCopyDma();
+    }
+  }
+#endif
 #endif  // DOUBLE_BUFFERRING
 
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+  log_i("Canvas ініціалізовано: %s", _copy_done ? "GDMA 64" : "memcpy");
+#else
   log_i("Canvas ініціалізовано");
+#endif
   return true;
 }
 
@@ -496,9 +552,44 @@ void Arduino_Canvas::flushMainBuff()
   _output->draw16bitRGBBitmap(_output_x, _output_y, _framebuffer, WIDTH, HEIGHT);
 }
 
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+/**
+ * @brief Сигналізує про завершення копіювання GDMA.
+ *
+ * @param driver Драйвер копіювання.
+ * @param event Подія завершення.
+ * @param context Семафор очікування.
+ * @return true, якщо потрібно перемкнути задачу, інакше false.
+ */
+static bool IRAM_ATTR copyDone(async_memcpy_handle_t driver, async_memcpy_event_t* event, void* context)
+{
+  BaseType_t wake = pdFALSE;
+  xSemaphoreGiveFromISR(static_cast<SemaphoreHandle_t>(context), &wake);
+  return wake == pdTRUE;
+}
+#endif
+
 void Arduino_Canvas::duplicateMainBuff()
 {
 #ifdef DOUBLE_BUFFERRING
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4
+  if (_copy_done)
+  {
+    const esp_err_t err = esp_async_memcpy(_copy_driver, _framebuffer2, _framebuffer, FRAMEBUFF_SIZE, copyDone, _copy_done);
+    if (err == ESP_OK)
+    {
+      if (xSemaphoreTake(_copy_done, pdMS_TO_TICKS(1000)) == pdTRUE)
+        return;
+
+      // DMA may still be writing the destination, so memcpy is unsafe here.
+      log_e("GDMA: тайм-аут копіювання кадру");
+      esp_restart();
+    }
+
+    log_w("GDMA: %s, використовую memcpy", esp_err_to_name(err));
+    releaseCopyDma();
+  }
+#endif
   memcpy(_framebuffer2, _framebuffer, FRAMEBUFF_SIZE);
 #else
   log_e("Подвійну буферизацію не було увімкнуто в налаштуваннях прошивки");
