@@ -310,43 +310,59 @@ namespace pixeler
   {
 #ifdef GRAPHICS_ENABLED
 #ifndef DIRECT_DRAWING
+    const int32_t left = std::max(0, -x);
+    const int32_t top = std::max(0, -y);
+    const int32_t right = std::min<int32_t>(w, _canvas.width() - x);
+    const int32_t bottom = std::min<int32_t>(h, _canvas.height() - y);
+    if (left >= right || top >= bottom)
+      return;
+
+    const int32_t dst_left = x + left;
+    const int32_t visible_width = right - left;
     const float rad = angle * (static_cast<float>(M_PI) / 180.0f);
     const float cos_a = cosf(rad);
     const float sin_a = sinf(rad);
-
-    const size_t buff_size = static_cast<size_t>(w) * h * sizeof(uint16_t);
-    uint16_t* rotated = static_cast<uint16_t*>(psramInit() ? ps_malloc(buff_size) : malloc(buff_size));
-    if (!rotated)
-    {
-      log_e("Помилка виділення пам'яті");
-      esp_restart();
-    }
-
     const float rel_x0 = 0.5f - piv_x;
     const float x0_cos = rel_x0 * cos_a + piv_x;
     const float x0_sin = -rel_x0 * sin_a + piv_y;
 
-    for (int16_t dst_y = 0; dst_y < h; dst_y++)
+#if !ROTATE_CANVAS
+    uint16_t* frame = _canvas.getFramebuffer();
+#endif
+    for (int32_t dst_y = top; dst_y < bottom; ++dst_y)
     {
       const float rel_y = static_cast<float>(dst_y) - piv_y + 0.5f;
       float src_x_f = x0_cos + rel_y * sin_a;
       float src_y_f = x0_sin + rel_y * cos_a;
-      uint16_t* dst_row = rotated + dst_y * w;
-
-      for (int16_t dst_x = 0; dst_x < w; dst_x++)
+#if !ROTATE_CANVAS
+      uint16_t* dst_row = frame + (y + dst_y) * _canvas.width() + dst_left;
+#endif
+      // Preserve the original rounding when the left edge is clipped.
+      for (int32_t i = 0; i < left; ++i)
       {
-        const int16_t src_x = static_cast<int16_t>(src_x_f);
-        const int16_t src_y = static_cast<int16_t>(src_y_f);
-
-        dst_row[dst_x] = (src_x >= 0 && src_x < w && src_y >= 0 && src_y < h) ? bitmap[src_y * w + src_x] : COLOR_TRANSPARENT;
-
         src_x_f += cos_a;
         src_y_f -= sin_a;
       }
+
+      for (int32_t dst_x = 0; dst_x < visible_width; ++dst_x, src_x_f += cos_a, src_y_f -= sin_a)
+      {
+        const int32_t src_x = static_cast<int32_t>(src_x_f);
+        const int32_t src_y = static_cast<int32_t>(src_y_f);
+        if (uint32_t(src_x) >= uint32_t(w) || uint32_t(src_y) >= uint32_t(h))
+          continue;
+
+        const uint16_t pixel = bitmap[src_y * w + src_x];
+        if (pixel == COLOR_TRANSPARENT)
+          continue;
+
+#if ROTATE_CANVAS
+        _canvas.writePixelPreclipped(dst_left + dst_x, y + dst_y, pixel);
+#else
+        dst_row[dst_x] = pixel;
+#endif
+      }
     }
 
-    _canvas.draw16bitRGBBitmapWithTranColor(x, y, rotated, COLOR_TRANSPARENT, w, h);
-    free(rotated);
     _is_buff_changed = true;
 #endif  // #ifndef DIRECT_DRAWING
 #endif  // #ifdef GRAPHICS_ENABLED
