@@ -253,6 +253,15 @@ static inline void fillRowPairs(uint16_t* row, int32_t width, uint16_t color)
   if (reinterpret_cast<uintptr_t>(row) & 2)
     row[i++] = color;
 
+  for (; i + 7 < width; i += 8)
+  {
+    auto* dst = static_cast<uint16_t*>(__builtin_assume_aligned(row + i, 4));
+    __builtin_memcpy(dst, &pair, sizeof(pair));
+    __builtin_memcpy(dst + 2, &pair, sizeof(pair));
+    __builtin_memcpy(dst + 4, &pair, sizeof(pair));
+    __builtin_memcpy(dst + 6, &pair, sizeof(pair));
+  }
+
   for (; i + 1 < width; i += 2)
     __builtin_memcpy(__builtin_assume_aligned(row + i, 4), &pair, sizeof(pair));
 
