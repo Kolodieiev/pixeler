@@ -12,8 +12,10 @@ namespace pixeler
      * @brief Блокує шину на час життя об'єкта.
      *
      * @param bus Шина I2C.
+     * @param timeout_ticks Максимальний час очікування в тіках FreeRTOS.
      */
-    explicit I2C_BusGuard(const I2C_Bus& bus) : _lock{bus._mutex} {}
+    explicit I2C_BusGuard(const I2C_Bus& bus, TickType_t timeout_ticks = portMAX_DELAY)
+        : _lock{bus._mutex, timeout_ticks} {}
 
     /**
      * @brief Повертає результат захоплення шини.

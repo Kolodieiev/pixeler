@@ -7,7 +7,9 @@
 
 #include "INA219.h"
 
-#include "bus/I2C_Bus.h"
+#include "bus/I2C_BusGuard.h"
+
+static constexpr TickType_t BUS_TIMEOUT = pdMS_TO_TICKS(I2C_AWAIT_TIME_MS);
 
 //  REGISTER ADDRESSES
 #define INA219_CONFIGURATION 0x00
@@ -45,16 +47,22 @@ INA219::INA219(uint8_t address)
 
 bool INA219::begin()
 {
-  if (!isConnected())
-    return false;
-  return true;
+  return isConnected();
 }
 
 bool INA219::isConnected()
 {
   if ((_address < 0x40) || (_address > 0x4F))
     return false;
-  return pixeler::_i2c.hasConnect(_address);
+
+  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
+  if (!lock || !pixeler::_i2c.hasConnect(_address))
+  {
+    _error = -1;
+    return false;
+  }
+
+  return true;
 }
 
 uint8_t INA219::getAddress()
@@ -68,20 +76,17 @@ uint8_t INA219::getAddress()
 //
 float INA219::getShuntVoltage()
 {
-  int16_t value = _readRegister(INA219_SHUNT_VOLTAGE);
-  return value * 1e-5;  //  fixed 10 uV
+  const int16_t value = _readRegister(INA219_SHUNT_VOLTAGE);
+  return value * 1e-5f;  //  fixed 10 uV
 }
 
 float INA219::getBusVoltage()
 {
-  uint16_t value = _readRegister(INA219_BUS_VOLTAGE);
-  uint8_t flags = value & 0x03;
-  //  math overflow handling
-  if (flags & 0x01)
-    return -100;
-  //  if flags && 0x02 ==> convert flag;  not handled
-  float voltage = (value >> 3) * 4e-3;  //  fixed 4 mV
-  return voltage;
+  const uint16_t value = _readRegister(INA219_BUS_VOLTAGE);
+  if (value & 0x01)
+    return -100.0f;
+
+  return (value >> 3) * 4e-3f;
 }
 
 float INA219::getPower()
@@ -113,33 +118,38 @@ bool INA219::getConversionFlag()
 //
 //  CONFIGURATION
 //
+bool INA219::updateConfig(uint16_t mask, uint16_t value)
+{
+  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
+  uint8_t data[2];
+  if (!lock || !pixeler::_i2c.readRegister8(_address, INA219_CONFIGURATION, data, sizeof(data)))
+  {
+    _error = -2;
+    return false;
+  }
+
+  const uint16_t config = (data[0] << 8) | data[1];
+  return _writeRegister(INA219_CONFIGURATION, (config & ~mask) | value) == 0;
+}
+
 bool INA219::reset()
 {
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config |= 0x8000;
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
+  if (_writeRegister(INA219_CONFIGURATION, INA219_CONF_RESET) != 0)
+    return false;
+
   //  reset calibration
   _current_LSB = 0;
   _maxCurrent = 0;
   _shunt = 0;
-  return (wrrv == 0);
+  return true;
 }
 
 bool INA219::setBusVoltageRange(uint8_t voltage)
 {
   if (voltage > 32)
     return false;
-  if (voltage > 16)
-    voltage = 32;
-  else
-    voltage = 16;
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config &= ~INA219_CONF_BUS_RANGE_VOLTAGE;
-  if (voltage == 32)
-    config |= INA219_CONF_BUS_RANGE_VOLTAGE;
 
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
-  return (wrrv == 0);
+  return updateConfig(INA219_CONF_BUS_RANGE_VOLTAGE, voltage > 16 ? INA219_CONF_BUS_RANGE_VOLTAGE : 0);
 }
 
 uint8_t INA219::getBusVoltageRange()
@@ -152,22 +162,19 @@ uint8_t INA219::getBusVoltageRange()
 
 bool INA219::setGain(uint8_t factor)
 {
-  if (factor != 1 && factor != 2 && factor != 4 && factor != 8)
+  switch (factor)
   {
-    return false;
+    case 1:
+      return updateConfig(INA219_CONF_PROG_GAIN, 0);
+    case 2:
+      return updateConfig(INA219_CONF_PROG_GAIN, 1 << 11);
+    case 4:
+      return updateConfig(INA219_CONF_PROG_GAIN, 2 << 11);
+    case 8:
+      return updateConfig(INA219_CONF_PROG_GAIN, 3 << 11);
+    default:
+      return false;
   }
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config &= ~INA219_CONF_PROG_GAIN;
-  //  factor == 1 ==> mask = 00
-  if (factor == 2)
-    config |= (1 << 11);
-  else if (factor == 4)
-    config |= (2 << 11);
-  else if (factor == 8)
-    config |= (3 << 11);
-
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
-  return (wrrv == 0);
 }
 
 uint8_t INA219::getGain()
@@ -197,14 +204,8 @@ bool INA219::setBusResolution(uint8_t bits)
 {
   if ((bits < 9) || (bits > 12))
     return false;
-  bits -= 9;
 
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config &= ~INA219_CONF_BUS_ADC;
-  config |= (bits << 7);
-
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
-  return (wrrv == 0);
+  return setBusADC(bits - 9);
 }
 
 //  value = 0..7, always 12 bit resolution
@@ -212,14 +213,8 @@ bool INA219::setBusSamples(uint8_t value)
 {
   if (value > 7)
     return false;
-  value |= 8;
 
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config &= ~INA219_CONF_BUS_ADC;
-  config |= (value << 7);
-
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
-  return (wrrv == 0);
+  return setBusADC(value | 8);
 }
 
 bool INA219::setBusADC(uint8_t mask)
@@ -227,12 +222,7 @@ bool INA219::setBusADC(uint8_t mask)
   if (mask > 0x0F)
     return false;
 
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config &= ~INA219_CONF_BUS_ADC;
-  config |= (mask << 7);
-
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
-  return (wrrv == 0);
+  return updateConfig(INA219_CONF_BUS_ADC, mask << 7);
 }
 
 uint8_t INA219::getBusADC()
@@ -250,14 +240,8 @@ bool INA219::setShuntResolution(uint8_t bits)
 {
   if ((bits < 9) || (bits > 12))
     return false;
-  bits -= 9;
 
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config &= ~INA219_CONF_SHUNT_ADC;
-  config |= (bits << 3);
-
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
-  return (wrrv == 0);
+  return setShuntADC(bits - 9);
 }
 
 //  value = 0..7, always 12 bit resolution
@@ -265,14 +249,8 @@ bool INA219::setShuntSamples(uint8_t value)
 {
   if (value > 7)
     return false;
-  value |= 8;
 
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config &= ~INA219_CONF_SHUNT_ADC;
-  config |= (value << 3);
-
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
-  return (wrrv == 0);
+  return setShuntADC(value | 8);
 }
 
 bool INA219::setShuntADC(uint8_t mask)
@@ -280,12 +258,7 @@ bool INA219::setShuntADC(uint8_t mask)
   if (mask > 0x0F)
     return false;
 
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config &= ~INA219_CONF_SHUNT_ADC;
-  config |= (mask << 3);
-
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
-  return (wrrv == 0);
+  return updateConfig(INA219_CONF_SHUNT_ADC, mask << 3);
 }
 
 uint8_t INA219::getShuntADC()
@@ -303,12 +276,8 @@ bool INA219::setMode(uint8_t mode)
 {
   if (mode > 7)
     return false;
-  uint16_t config = _readRegister(INA219_CONFIGURATION);
-  config &= ~INA219_CONF_MODE;
-  config |= mode;
 
-  uint16_t wrrv = _writeRegister(INA219_CONFIGURATION, config);
-  return (wrrv == 0);
+  return updateConfig(INA219_CONF_MODE, mode);
 }
 
 uint8_t INA219::getMode()
@@ -324,19 +293,22 @@ uint8_t INA219::getMode()
 //
 bool INA219::setMaxCurrentShunt(float maxCurrent, float shunt)
 {
-  // #define PRINTDEBUG
-  if (maxCurrent < 0.001)
-    return false;
-  if (shunt < 0.001)
+  if (maxCurrent < 0.001f || shunt < 0.001f)
     return false;
 
-  //  _current_LSB = maxCurrent / 32768;
-  _current_LSB = maxCurrent * 3.0517578125e-5;
+  const float current_lsb = maxCurrent / 32768.0f;
+  const float calibration = 0.04096f / (current_lsb * shunt);
+  if (!isfinite(calibration) || calibration < 2.0f)
+    return false;
+
+  // The calibration register reserves bit 0; small shunts can exceed its range.
+  const uint16_t calib = static_cast<uint16_t>(fminf(calibration, 65534.0f)) & 0xFFFE;
+  if (_writeRegister(INA219_CALIBRATION, calib) != 0)
+    return false;
+
+  _current_LSB = calibration > 65534.0f ? 0.04096f / (calib * shunt) : current_lsb;
   _maxCurrent = maxCurrent;
   _shunt = shunt;
-
-  uint16_t calib = uint16_t(0.04096 / (_current_LSB * shunt));
-  uint16_t wrrv = _writeRegister(INA219_CALIBRATION, calib);
 
 #ifdef PRINTDEBUG
   Serial.println();
@@ -354,7 +326,7 @@ bool INA219::setMaxCurrentShunt(float maxCurrent, float shunt)
   Serial.println(" ohm Ω");
 #endif
 
-  return (wrrv == 0);
+  return true;
 }
 
 ////////////////////////////////////////////////////////
@@ -375,7 +347,8 @@ int INA219::getLastError()
 
 uint16_t INA219::_readRegister(uint8_t reg)
 {
-  if (!pixeler::_i2c.write(_address, &reg, sizeof(reg)))
+  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
+  if (!lock || !pixeler::_i2c.write(_address, &reg, sizeof(reg)))
   {
     _error = -1;
     return 0;
@@ -397,7 +370,8 @@ uint16_t INA219::_writeRegister(uint8_t reg, uint16_t value)
       static_cast<uint8_t>(value >> 8),
       static_cast<uint8_t>(value & 0xFFu)};
 
-  if (!pixeler::_i2c.writeRegister8(_address, reg, data, sizeof(data)))
+  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
+  if (!lock || !pixeler::_i2c.writeRegister8(_address, reg, data, sizeof(data)))
   {
     _error = -1;
     return 1;

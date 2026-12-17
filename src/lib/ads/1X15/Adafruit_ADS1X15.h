@@ -151,6 +151,21 @@ protected:
   uint16_t m_dataRate;                  ///< Data rate
 
 public:
+  enum class Error : uint8_t
+  {
+    NONE,
+    INVALID_CHANNEL,
+    I2C_FAILURE,
+    CONVERSION_TIMEOUT
+  };
+
+  /**
+   * @brief Reports the status of the last ADC operation without clearing it.
+   *
+   * @return Error::NONE on success, otherwise the reason for failure.
+   */
+  Error getLastError() const;
+
   bool begin(uint8_t i2c_addr = ADS1X15_ADDRESS);
   int16_t readADC_SingleEnded(uint8_t channel);
   int16_t readADC_Differential_0_1();
@@ -171,10 +186,17 @@ public:
   bool conversionComplete();
 
 private:
+  /**
+   * @brief Starts a single conversion and waits for a bounded time.
+   *
+   * @param mux Input multiplexer selection.
+   * @return ADC reading, or zero on failure. Check getLastError() to distinguish a valid zero.
+   */
+  int16_t readSingleConversion(uint16_t mux);
   void writeRegister(uint8_t reg, uint16_t value);
   uint16_t readRegister(uint8_t reg);
-  uint8_t buffer[3];
   uint8_t _i2c_addr{0};
+  Error _error = Error::NONE;
 };
 
 /**************************************************************************/

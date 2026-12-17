@@ -183,6 +183,14 @@ private:
 
   int _error;
 
+  /**
+   * @brief Updates configuration bits only after a successful register read.
+   *
+   * @param mask Bits to replace.
+   * @param value New bits in register position.
+   * @return true on success, false on bus timeout or I2C failure.
+   */
+  bool updateConfig(uint16_t mask, uint16_t value);
   uint16_t _readRegister(uint8_t reg);
   uint16_t _writeRegister(uint8_t reg, uint16_t value);
 

@@ -12,9 +12,10 @@ namespace pixeler
      * @brief Захоплює рекурсивний м'ютекс на час життя об'єкта.
      *
      * @param mutex Рекурсивний м'ютекс FreeRTOS.
+     * @param timeout_ticks Максимальний час очікування в тіках FreeRTOS.
      */
-    explicit RecursiveMutexGuard(SemaphoreHandle_t mutex)
-        : _mutex{mutex}, _locked{mutex && xSemaphoreTakeRecursive(mutex, portMAX_DELAY) == pdTRUE}
+    explicit RecursiveMutexGuard(SemaphoreHandle_t mutex, TickType_t timeout_ticks = portMAX_DELAY)
+        : _mutex{mutex}, _locked{mutex && xSemaphoreTakeRecursive(mutex, timeout_ticks) == pdTRUE}
     {
     }
 

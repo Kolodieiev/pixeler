@@ -30,7 +30,10 @@
 /**************************************************************************/
 #include "Adafruit_ADS1X15.h"
 
-#include "bus/I2C_Bus.h"
+#include "bus/I2C_BusGuard.h"
+
+static constexpr TickType_t BUS_TIMEOUT = pdMS_TO_TICKS(I2C_AWAIT_TIME_MS);
+static constexpr uint32_t CONVERSION_TIMEOUT_MS = 250;  // Two periods at 8 SPS.
 
 /**************************************************************************/
 /*!
@@ -61,7 +64,6 @@ Adafruit_ADS1115::Adafruit_ADS1115()
     @brief  Sets up the HW (reads coefficients values, etc.)
 
     @param i2c_addr I2C address of device
-    @param wire I2C bus
 
     @return true if successful, otherwise false
 */
@@ -69,7 +71,15 @@ Adafruit_ADS1115::Adafruit_ADS1115()
 bool Adafruit_ADS1X15::begin(uint8_t i2c_addr)
 {
   _i2c_addr = i2c_addr;
-  return pixeler::_i2c.begin();
+  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
+  const bool connected = lock && pixeler::_i2c.begin() && pixeler::_i2c.hasConnect(_i2c_addr);
+  _error = connected ? Error::NONE : Error::I2C_FAILURE;
+  return connected;
+}
+
+Adafruit_ADS1X15::Error Adafruit_ADS1X15::getLastError() const
+{
+  return _error;
 }
 
 /**************************************************************************/
@@ -133,16 +143,32 @@ int16_t Adafruit_ADS1X15::readADC_SingleEnded(uint8_t channel)
 {
   if (channel > 3)
   {
+    _error = Error::INVALID_CHANNEL;
     return 0;
   }
 
-  startADCReading(MUX_BY_CHANNEL[channel], /*continuous=*/false);
+  return readSingleConversion(MUX_BY_CHANNEL[channel]);
+}
 
-  // Wait for the conversion to complete
+int16_t Adafruit_ADS1X15::readSingleConversion(uint16_t mux)
+{
+  startADCReading(mux, false);
+  if (_error != Error::NONE)
+    return 0;
+
+  const uint32_t start = millis();
   while (!conversionComplete())
-    ;
+  {
+    if (_error != Error::NONE)
+      return 0;
 
-  // Read the conversion results
+    if (millis() - start >= CONVERSION_TIMEOUT_MS)
+    {
+      _error = Error::CONVERSION_TIMEOUT;
+      return 0;
+    }
+  }
+
   return getLastConversionResults();
 }
 
@@ -158,14 +184,7 @@ int16_t Adafruit_ADS1X15::readADC_SingleEnded(uint8_t channel)
 /**************************************************************************/
 int16_t Adafruit_ADS1X15::readADC_Differential_0_1()
 {
-  startADCReading(ADS1X15_REG_CONFIG_MUX_DIFF_0_1, /*continuous=*/false);
-
-  // Wait for the conversion to complete
-  while (!conversionComplete())
-    ;
-
-  // Read the conversion results
-  return getLastConversionResults();
+  return readSingleConversion(ADS1X15_REG_CONFIG_MUX_DIFF_0_1);
 }
 
 /**************************************************************************/
@@ -179,14 +198,7 @@ int16_t Adafruit_ADS1X15::readADC_Differential_0_1()
 /**************************************************************************/
 int16_t Adafruit_ADS1X15::readADC_Differential_0_3()
 {
-  startADCReading(ADS1X15_REG_CONFIG_MUX_DIFF_0_3, /*continuous=*/false);
-
-  // Wait for the conversion to complete
-  while (!conversionComplete())
-    ;
-
-  // Read the conversion results
-  return getLastConversionResults();
+  return readSingleConversion(ADS1X15_REG_CONFIG_MUX_DIFF_0_3);
 }
 
 /**************************************************************************/
@@ -200,14 +212,7 @@ int16_t Adafruit_ADS1X15::readADC_Differential_0_3()
 /**************************************************************************/
 int16_t Adafruit_ADS1X15::readADC_Differential_1_3()
 {
-  startADCReading(ADS1X15_REG_CONFIG_MUX_DIFF_1_3, /*continuous=*/false);
-
-  // Wait for the conversion to complete
-  while (!conversionComplete())
-    ;
-
-  // Read the conversion results
-  return getLastConversionResults();
+  return readSingleConversion(ADS1X15_REG_CONFIG_MUX_DIFF_1_3);
 }
 
 /**************************************************************************/
@@ -222,14 +227,7 @@ int16_t Adafruit_ADS1X15::readADC_Differential_1_3()
 /**************************************************************************/
 int16_t Adafruit_ADS1X15::readADC_Differential_2_3()
 {
-  startADCReading(ADS1X15_REG_CONFIG_MUX_DIFF_2_3, /*continuous=*/false);
-
-  // Wait for the conversion to complete
-  while (!conversionComplete())
-    ;
-
-  // Read the conversion results
-  return getLastConversionResults();
+  return readSingleConversion(ADS1X15_REG_CONFIG_MUX_DIFF_2_3);
 }
 
 /**************************************************************************/
@@ -247,6 +245,12 @@ int16_t Adafruit_ADS1X15::readADC_Differential_2_3()
 void Adafruit_ADS1X15::startComparator_SingleEnded(uint8_t channel,
                                                    int16_t threshold)
 {
+  if (channel > 3)
+  {
+    _error = Error::INVALID_CHANNEL;
+    return;
+  }
+
   // Start with default values
   uint16_t config =
       ADS1X15_REG_CONFIG_CQUE_1CONV |    // Comparator enabled and asserts on 1
@@ -254,7 +258,6 @@ void Adafruit_ADS1X15::startComparator_SingleEnded(uint8_t channel,
       ADS1X15_REG_CONFIG_CLAT_LATCH |    // Latching mode
       ADS1X15_REG_CONFIG_CPOL_ACTVLOW |  // Alert/Rdy active low   (default val)
       ADS1X15_REG_CONFIG_CMODE_TRAD |    // Traditional comparator (default val)
-      ADS1X15_REG_CONFIG_MODE_CONTIN |   // Continuous conversion mode
       ADS1X15_REG_CONFIG_MODE_CONTIN;    // Continuous conversion mode
 
   // Set PGA/voltage range
@@ -267,7 +270,9 @@ void Adafruit_ADS1X15::startComparator_SingleEnded(uint8_t channel,
 
   // Set the high threshold register
   // Shift 12-bit results left 4 bits for the ADS1015
-  writeRegister(ADS1X15_REG_POINTER_HITHRESH, threshold << m_bitShift);
+  writeRegister(ADS1X15_REG_POINTER_HITHRESH, static_cast<uint16_t>(threshold) << m_bitShift);
+  if (_error != Error::NONE)
+    return;
 
   // Write config register to the ADC
   writeRegister(ADS1X15_REG_POINTER_CONFIG, config);
@@ -400,9 +405,14 @@ void Adafruit_ADS1X15::startADCReading(uint16_t mux, bool continuous)
 
   // Write config register to the ADC
   writeRegister(ADS1X15_REG_POINTER_CONFIG, config);
+  if (_error != Error::NONE)
+    return;
 
   // Set ALERT/RDY to RDY mode.
   writeRegister(ADS1X15_REG_POINTER_HITHRESH, 0x8000);
+  if (_error != Error::NONE)
+    return;
+
   writeRegister(ADS1X15_REG_POINTER_LOWTHRESH, 0x0000);
 }
 
@@ -428,10 +438,10 @@ bool Adafruit_ADS1X15::conversionComplete()
 /**************************************************************************/
 void Adafruit_ADS1X15::writeRegister(uint8_t reg, uint16_t value)
 {
-  buffer[0] = reg;
-  buffer[1] = value >> 8;
-  buffer[2] = value & 0xFF;
-  pixeler::_i2c.write(_i2c_addr, buffer, 3);
+  const uint8_t data[] = {static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value)};
+  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
+  const bool written = lock && pixeler::_i2c.writeRegister8(_i2c_addr, reg, data, sizeof(data));
+  _error = written ? Error::NONE : Error::I2C_FAILURE;
 }
 
 /**************************************************************************/
@@ -445,8 +455,14 @@ void Adafruit_ADS1X15::writeRegister(uint8_t reg, uint16_t value)
 /**************************************************************************/
 uint16_t Adafruit_ADS1X15::readRegister(uint8_t reg)
 {
-  buffer[0] = reg;
-  pixeler::_i2c.write(_i2c_addr, buffer, 1);
-  pixeler::_i2c.read(_i2c_addr, buffer, 2);
-  return ((buffer[0] << 8) | buffer[1]);
+  uint8_t data[2];
+  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
+  if (!lock || !pixeler::_i2c.readRegister8(_i2c_addr, reg, data, sizeof(data)))
+  {
+    _error = Error::I2C_FAILURE;
+    return 0;
+  }
+
+  _error = Error::NONE;
+  return (data[0] << 8) | data[1];
 }
