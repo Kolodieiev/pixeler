@@ -824,9 +824,7 @@ void Arduino_ESP32SPI::writePixels(const uint16_t* data, uint32_t len)
         uint32_t pair;
         __builtin_memcpy(&pair, __builtin_assume_aligned(data, 4), sizeof(pair));
         data += 2;
-        const uint16_t p1 = static_cast<uint16_t>(pair);
-        const uint16_t p2 = pair >> 16;
-        MSB_32_16_16_SET(_spi->dev->data_buf[i], p1, p2);
+        _spi->dev->data_buf[i] = ((pair & 0x00FF00FFU) << 8) | ((pair & 0xFF00FF00U) >> 8);
       }
     }
     else
