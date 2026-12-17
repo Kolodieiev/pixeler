@@ -3,6 +3,7 @@
 #include <esp32-hal-ledc.h>
 
 #include <cmath>
+#include <utility>
 
 #include "manager/res/BmpLoader.h"
 
@@ -401,17 +402,34 @@ namespace pixeler
 #ifndef DIRECT_DRAWING
     side_len = std::min<uint16_t>(side_len, std::min(UI_WIDTH, UI_HEIGHT));
     uint16_t* display_buff = static_cast<uint16_t*>(_canvas.getFramebuffer());
-    const size_t square_img_size = side_len * side_len * sizeof(uint16_t);
+    const uint16_t canvas_w = _canvas.width();
+    const uint16_t canvas_h = _canvas.height();
 
+#if !CONFIG_IDF_TARGET_ESP32P4
+    if (angle == ROTATE_ANGLE_180 && 2 * x + side_len == canvas_w && 2 * y + side_len == canvas_h)
+    {
+      for (int32_t row = 0; row < (side_len + 1) / 2; ++row)
+      {
+        const int32_t opposite = side_len - 1 - row;
+        uint16_t* first = display_buff + (y + row) * canvas_w + x;
+        uint16_t* last = display_buff + (y + opposite) * canvas_w + x + side_len;
+        const int32_t count = row == opposite ? side_len / 2 : side_len;
+        for (int32_t i = 0; i < count; ++i)
+          std::swap(first[i], *--last);
+      }
+
+      _is_buff_changed = true;
+      return;
+    }
+#endif
+
+    const size_t square_img_size = side_len * side_len * sizeof(uint16_t);
     uint16_t* square_img = static_cast<uint16_t*>(psramInit() ? ps_malloc(square_img_size) : malloc(square_img_size));
     if (!square_img)
     {
       log_e("Помилка виділення пам'яті");
       esp_restart();
     }
-
-    const uint16_t canvas_w = _canvas.width();
-    const uint16_t canvas_h = _canvas.height();
 
     for (uint16_t row = 0; row < side_len; row++)
     {
