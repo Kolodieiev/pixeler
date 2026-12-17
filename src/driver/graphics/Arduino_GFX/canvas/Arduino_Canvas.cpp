@@ -349,6 +349,26 @@ void Arduino_Canvas::writeFillRectPreclipped(int16_t x, int16_t y, int16_t w, in
     uint16_t* start = _framebuffer + y * WIDTH + x;
     if (w < MIN_PAIR_FILL_WIDTH)
     {
+      if (h == 1)
+      {
+        for (int32_t i = 0; i < w; ++i)
+          start[i] = color;
+
+        return;
+      }
+
+      if (h == 2)
+      {
+        uint16_t* second_row = start + WIDTH;
+        for (int32_t i = 0; i < w; ++i)
+        {
+          start[i] = color;
+          second_row[i] = color;
+        }
+
+        return;
+      }
+
       for (int32_t j = 0; j < h; ++j)
       {
         uint16_t* row = start + j * WIDTH;
