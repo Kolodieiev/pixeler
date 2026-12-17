@@ -815,16 +815,33 @@ void Arduino_ESP32SPI::writePixels(const uint16_t* data, uint32_t len)
   while (len)
   {
     uint32_t l = (len > ESP32SPI_MAX_PIXELS_AT_ONCE) ? ESP32SPI_MAX_PIXELS_AT_ONCE : len;
-    uint32_t pairs = l >> 1;
-    for (uint32_t i = 0; i < pairs; ++i)
+    const uint32_t pairs = l >> 1;
+#if CONFIG_IDF_TARGET_ESP32S3
+    if ((reinterpret_cast<uintptr_t>(data) & 3) == 0)
     {
-      uint16_t p1 = *data++;
-      uint16_t p2 = *data++;
-#if CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32H2 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32C5
-      MSB_32_16_16_SET(_spi->dev->data_buf[i].val, p1, p2);
-#else
-      MSB_32_16_16_SET(_spi->dev->data_buf[i], p1, p2);
+      for (uint32_t i = 0; i < pairs; ++i)
+      {
+        uint32_t pair;
+        __builtin_memcpy(&pair, __builtin_assume_aligned(data, 4), sizeof(pair));
+        data += 2;
+        const uint16_t p1 = static_cast<uint16_t>(pair);
+        const uint16_t p2 = pair >> 16;
+        MSB_32_16_16_SET(_spi->dev->data_buf[i], p1, p2);
+      }
+    }
+    else
 #endif
+    {
+      for (uint32_t i = 0; i < pairs; ++i)
+      {
+        const uint16_t p1 = *data++;
+        const uint16_t p2 = *data++;
+#if CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32H2 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32C5
+        MSB_32_16_16_SET(_spi->dev->data_buf[i].val, p1, p2);
+#else
+        MSB_32_16_16_SET(_spi->dev->data_buf[i], p1, p2);
+#endif
+      }
     }
     if (l & 1)
     {
