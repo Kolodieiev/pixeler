@@ -1620,6 +1620,26 @@ uint8_t Arduino_GFX::nextTextByte(const char*& text, const char* end) const
   return byte;
 }
 
+/**
+ * @brief Визначає кількість байтів продовження за початковим байтом UTF-8.
+ *
+ * @param byte Початковий байт від 0xC0.
+ * @return Кількість наступних байтів послідовності.
+ */
+static inline uint8_t utf8ContinuationCount(uint8_t byte)
+{
+  if (byte < 0xe0)
+    return 1;
+
+  if (byte < 0xf0)
+    return 2;
+
+  if (byte < 0xf8)
+    return 3;
+
+  return byte < 0xfc ? 4 : 5;
+}
+
 bool Arduino_GFX::loadGlyph(uint8_t c)
 {
   if (u8g2Font)
@@ -1630,30 +1650,10 @@ bool Arduino_GFX::loadGlyph(uint8_t c)
     {
       if (_utf8_state == 0)
       {
-        if (c >= 0xfc) /* 6 byte sequence */
+        if (c >= 0xc0)
         {
-          _utf8_state = 5;
-          c &= 1;
-        }
-        else if (c >= 0xf8)
-        {
-          _utf8_state = 4;
-          c &= 3;
-        }
-        else if (c >= 0xf0)
-        {
-          _utf8_state = 3;
-          c &= 7;
-        }
-        else if (c >= 0xe0)
-        {
-          _utf8_state = 2;
-          c &= 15;
-        }
-        else if (c >= 0xc0)
-        {
-          _utf8_state = 1;
-          c &= 0x01f;
+          _utf8_state = utf8ContinuationCount(c);
+          c &= 0x3f >> _utf8_state;
         }
         _encoding = c;
       }
@@ -1693,14 +1693,16 @@ bool Arduino_GFX::loadGlyph(uint8_t c)
 
           for (;;)
           {
-            if (pgm_read_byte(font + 1) == 0)
+            const uint8_t glyph_size = pgm_read_byte(font + 1);
+            if (!glyph_size)
               break;
+
             if (pgm_read_byte(font) == _encoding)
             {
               glyph_data = font + 2; /* skip encoding and glyph size */
               break;
             }
-            font += pgm_read_byte(font + 1);
+            font += glyph_size;
           }
         }
         else
@@ -2072,30 +2074,10 @@ void Arduino_GFX::getTextBounds(const char* str, int16_t x, int16_t y, int16_t& 
       {
         if (_utf8_state == 0)
         {
-          if (c >= 0xfc) /* 6 byte sequence */
+          if (c >= 0xc0)
           {
-            _utf8_state = 5;
-            c &= 1;
-          }
-          else if (c >= 0xf8)
-          {
-            _utf8_state = 4;
-            c &= 3;
-          }
-          else if (c >= 0xf0)
-          {
-            _utf8_state = 3;
-            c &= 7;
-          }
-          else if (c >= 0xe0)
-          {
-            _utf8_state = 2;
-            c &= 15;
-          }
-          else if (c >= 0xc0)
-          {
-            _utf8_state = 1;
-            c &= 0x01f;
+            _utf8_state = utf8ContinuationCount(c);
+            c &= 0x3f >> _utf8_state;
           }
           _encoding = c;
         }
@@ -2140,14 +2122,16 @@ void Arduino_GFX::getTextBounds(const char* str, int16_t x, int16_t y, int16_t& 
 
             for (;;)
             {
-              if (pgm_read_byte(font + 1) == 0)
+              const uint8_t glyph_size = pgm_read_byte(font + 1);
+              if (!glyph_size)
                 break;
+
               if (pgm_read_byte(font) == _encoding)
               {
                 glyph_data = font + 2; /* skip encoding and glyph size */
                 break;
               }
-              font += pgm_read_byte(font + 1);
+              font += glyph_size;
             }
           }
           else
