@@ -239,6 +239,27 @@ void Arduino_Canvas::writeFastHLine(int16_t x, int16_t y, int16_t w, uint16_t co
   }
 }
 
+/**
+ * @brief Заповнює рядок парами RGB565 з вирівнюванням записів на 4 байти.
+ *
+ * @param[out] row Початок відрізка в буфері.
+ * @param width Кількість пікселів після обрізання.
+ * @param color Колір заливки.
+ */
+static inline void fillRowPairs(uint16_t* row, int32_t width, uint16_t color)
+{
+  const uint32_t pair = color | (uint32_t(color) << 16);
+  int32_t i = 0;
+  if (reinterpret_cast<uintptr_t>(row) & 2)
+    row[i++] = color;
+
+  for (; i + 1 < width; i += 2)
+    __builtin_memcpy(__builtin_assume_aligned(row + i, 4), &pair, sizeof(pair));
+
+  if (i < width)
+    row[i] = color;
+}
+
 void Arduino_Canvas::writeFastHLineCore(int16_t x, int16_t y, int16_t w, uint16_t color)
 {
   // log_i("writeFastHLineCore(x: %d, y: %d, w: %d)", x, y, w);
@@ -266,10 +287,14 @@ void Arduino_Canvas::writeFastHLineCore(int16_t x, int16_t y, int16_t w, uint16_
         }  // Clip right
 
         uint16_t* fb = _framebuffer + ((int32_t)y * WIDTH) + x;
-        while (w--)
+        if (w >= MIN_PAIR_FILL_WIDTH)
         {
-          *(fb++) = color;
+          fillRowPairs(fb, w, color);
+          return;
         }
+
+        for (int32_t i = 0; i < w; ++i)
+          fb[i] = color;
       }
     }
   }
@@ -325,20 +350,8 @@ void Arduino_Canvas::writeFillRectPreclipped(int16_t x, int16_t y, int16_t w, in
       return;
     }
 
-    const uint32_t pair = color | (uint32_t(color) << 16);
     for (int32_t j = 0; j < h; ++j)
-    {
-      uint16_t* row = start + j * WIDTH;
-      int32_t i = 0;
-      if (reinterpret_cast<uintptr_t>(row) & 2)
-        row[i++] = color;
-
-      for (; i + 1 < w; i += 2)
-        __builtin_memcpy(__builtin_assume_aligned(row + i, 4), &pair, sizeof(pair));
-
-      if (i < w)
-        row[i] = color;
-    }
+      fillRowPairs(start + j * WIDTH, w, color);
   }
 }
 
