@@ -11,6 +11,7 @@
 #endif  // #if CONFIG_IDF_TARGET_ESP32P4
 
 #include "Arduino_DataBus.h"
+#include "graphics_config.h"
 
 #ifndef DEGTORAD
 #define DEGTORAD 0.017453292519943295769236907684886F
@@ -492,6 +493,10 @@ protected:
 
   bool _enableUTF8Print = false;
   bool wrap;  ///< If set, 'wrap' text at right edge of display
+
+#ifdef DIRECT_DRAWING
+  bool _text_write_active{false};
+#endif
 
 #if CONFIG_IDF_TARGET_ESP32P4
   bool _ppa_enabled{false};

@@ -1449,7 +1449,11 @@ void Arduino_GFX::drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color
       _u8g2_dx = 0;
       _u8g2_dy = 0;
       /* decode glyph */
-      startWrite();
+#ifdef DIRECT_DRAWING
+      if (!_text_write_active)
+#endif
+        startWrite();
+
       for (;;)
       {
         a = u8g2_font_decode_get_unsigned_bits(_u8g2_bits_per_0);
@@ -1463,7 +1467,11 @@ void Arduino_GFX::drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color
         if (_u8g2_dy >= _u8g2_char_height)
           break;
       }
-      endWrite();
+
+#ifdef DIRECT_DRAWING
+      if (!_text_write_active)
+#endif
+        endWrite();
     }
   }
   else  // glcdfont
@@ -1813,8 +1821,18 @@ size_t Arduino_GFX::write(const uint8_t* buffer, size_t size)
 
   const char* text = reinterpret_cast<const char*>(buffer);
   const char* end = text + size;
+#ifdef DIRECT_DRAWING
+  startWrite();
+  _text_write_active = true;
+#endif
+
   while (text < end)
     write(nextTextByte(text, end));
+
+#ifdef DIRECT_DRAWING
+  _text_write_active = false;
+  endWrite();
+#endif
 
   return size;
 }
