@@ -424,15 +424,37 @@ void Arduino_Canvas::draw16bitRGBBitmapWithTranColor(int16_t x, int16_t y, const
         x = 0;
       }
 
-      uint16_t* row = _framebuffer + (static_cast<int32_t>(y) * _width) + x;
-      while (h--)
+      uint16_t* row = _framebuffer + y * _width + x;
+      while (h > 0)
       {
-        for (int16_t i = 0; i < w; ++i)
+        int32_t i = 0;
+        for (; i + 3 < w; i += 4, bitmap += 4)
         {
-          uint16_t p = *bitmap++;
-          if (p != transparent_color)
-            row[i] = p;
+          const uint16_t p0 = bitmap[0];
+          const uint16_t p1 = bitmap[1];
+          const uint16_t p2 = bitmap[2];
+          const uint16_t p3 = bitmap[3];
+
+          if (p0 != transparent_color)
+            row[i] = p0;
+          if (p1 != transparent_color)
+            row[i + 1] = p1;
+          if (p2 != transparent_color)
+            row[i + 2] = p2;
+          if (p3 != transparent_color)
+            row[i + 3] = p3;
         }
+
+        for (; i < w; ++i)
+        {
+          const uint16_t pixel = *bitmap++;
+          if (pixel != transparent_color)
+            row[i] = pixel;
+        }
+
+        if (--h == 0)
+          break;
+
         bitmap += x_skip;
         row += _width;
       }
