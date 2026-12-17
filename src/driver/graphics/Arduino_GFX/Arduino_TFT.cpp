@@ -334,6 +334,56 @@ void Arduino_TFT::draw16bitRGBBitmap(
   }
 }
 
+/**
+ * @brief Передає непрозорі горизонтальні відрізки зображення RGB565 на дисплей.
+ *
+ * @param x Координата лівого краю зображення.
+ * @param y Координата верхнього краю зображення.
+ * @param bitmap Пікселі зображення в порядку рядків.
+ * @param transparent_color Колір, який потрібно пропустити.
+ * @param w Ширина зображення.
+ * @param h Висота зображення.
+ */
+void Arduino_TFT::draw16bitRGBBitmapWithTranColor(
+    int16_t x,
+    int16_t y,
+    const uint16_t* bitmap,
+    uint16_t transparent_color,
+    int16_t w,
+    int16_t h)
+{
+  const int32_t left = max(0, -x);
+  const int32_t top = max(0, -y);
+  const int32_t right = min(int(w), _width - x);
+  const int32_t bottom = min(int(h), _height - y);
+  if (left >= right || top >= bottom)
+    return;
+
+  startWrite();
+  for (int32_t j = top; j < bottom; ++j)
+  {
+    const uint16_t* row = bitmap + j * w;
+    int32_t i = left;
+    while (i < right)
+    {
+      while (i < right && row[i] == transparent_color)
+        ++i;
+
+      if (i == right)
+        break;
+
+      const int32_t start = i++;
+      while (i < right && row[i] != transparent_color)
+        ++i;
+
+      const int32_t length = i - start;
+      writeAddrWindow(x + start, y + j, length, 1);
+      _bus->writePixels(row + start, length);
+    }
+  }
+  endWrite();
+}
+
 void Arduino_TFT::drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color, uint16_t bg)
 {
   uint16_t block_w;
