@@ -5,10 +5,8 @@
 
 #include "../WidgetCreator.h"
 #include "./res/clock.h"
-#include "./res/forward.h"
 #include "./res/pause.h"
 #include "./res/play.h"
-#include "./res/rewind.h"
 #include "./res/speaker.h"
 #include "context/menu/MenuContext.h"
 #include "manager/CoprocessorManager.h"
@@ -16,13 +14,12 @@
 
 static constexpr BaseType_t AUDIO_TASK_CORE = 1;
 static constexpr int32_t LABEL_HEIGHT = 20;
-static constexpr int32_t PLAY_SIZE = 32;
+static constexpr int32_t CONTROL_ICON_SIZE = 16;
 static constexpr int32_t PLAYER_GAP = 5;
 static constexpr int32_t SPECTRUM_HEIGHT = std::min<int32_t>(55, UI_HEIGHT / 5);
 static constexpr int32_t SPECTRUM_Y = UI_HEIGHT - 40 - SPECTRUM_HEIGHT;
-static constexpr int32_t CONTROLS_Y = SPECTRUM_Y - PLAY_SIZE - PLAYER_GAP;
 static constexpr int32_t HEADER_HEIGHT = LABEL_HEIGHT * 2 + 2;
-static constexpr int32_t COVER_SPACE = std::min<int32_t>(UI_WIDTH, CONTROLS_Y - HEADER_HEIGHT);
+static constexpr int32_t COVER_SPACE = std::min<int32_t>(UI_WIDTH, SPECTRUM_Y - HEADER_HEIGHT);
 static constexpr uint16_t COVER_RADIUS = std::max<int32_t>(0, COVER_SPACE / 2 - PLAYER_GAP);
 static constexpr unsigned long UPD_TRACK_INF_INTERVAL = 1000UL;
 static constexpr uint8_t TRACKS_ITEMS_NUM = 7;
@@ -65,7 +62,7 @@ static constexpr char MP3_SAVE_HINT[] = "Утримуйте OK для збере
 static constexpr char MP3_STOP_TIMER_LABEL[] = "Таймер зупинки";
 static constexpr char MP3_STOP_TIMER_TIME_LABEL[] = "Час до вимкнення:";
 static constexpr char MP3_MINUTES_SUFFIX[] = " хв";
-static constexpr char MP3_STOP_TIMER_FORMAT[] = "Таймер: %lu хв";
+static constexpr char MP3_STOP_TIMER_FORMAT[] = "%lu хв";
 static constexpr char MP3_AUDIO_ERROR[] = "Помилка аудіо";
 static constexpr char MP3_PLAYLIST_NOT_FOUND[] = "Плейлист не знайдено";
 static constexpr char MP3_FILES_NOT_FOUND[] = "Аудіофайли не знайдено";
@@ -647,7 +644,7 @@ void Mp3Context::showPlaying(bool refresh)
     layout->addWidget(_cover_img);
     _cover_img->setWidth(COVER_RADIUS * 2);
     _cover_img->setHeight(COVER_RADIUS * 2);
-    _cover_img->setPos(getCenterX(_cover_img), (header_height + CONTROLS_Y) / 2 - COVER_RADIUS);
+    _cover_img->setPos(getCenterX(_cover_img), (header_height + SPECTRUM_Y) / 2 - COVER_RADIUS);
     _cover_img->setTransparent(true);
     if (_cover_pixels)
       _cover_img->setSrc(_cover_pixels);
@@ -707,57 +704,44 @@ void Mp3Context::showPlaying(bool refresh)
 
   if (_stop_timer_enabled)
   {
+    Image* timer_img = new Image(ID_STOP_TIMER_IMG);
+    layout->addWidget(timer_img);
+    timer_img->setWidth(16);
+    timer_img->setHeight(16);
+    timer_img->setSrc(CLOCK_IMG);
+    timer_img->setTransparent(true);
+
     _stop_timer_lbl = new Label(ID_STOP_TIMER);
     layout->addWidget(_stop_timer_lbl);
     _stop_timer_lbl->setBackColor(COLOR_MAIN_BACK);
     _stop_timer_lbl->setTextColor(THEME_TEXT_ACCENT);
-    _stop_timer_lbl->setWidth(UI_WIDTH);
     _stop_timer_lbl->setHeight(LABEL_HEIGHT);
-    _stop_timer_lbl->setAlign(IWidget::ALIGN_CENTER);
-    _stop_timer_lbl->setPos(0, _is_radio_mode ? 90 : HEADER_HEIGHT - LABEL_HEIGHT);
-    char text[32];
+    _stop_timer_lbl->setGravity(IWidget::GRAVITY_CENTER);
+    char text[16];
     snprintf(text, sizeof(text), MP3_STOP_TIMER_FORMAT, static_cast<unsigned long>((_stop_timer_remaining + MINUTE_MS - 1) / MINUTE_MS));
     _stop_timer_lbl->setText(text);
+    _stop_timer_lbl->initWidthToFit();
+    const int32_t timer_y = _is_radio_mode ? 90 : HEADER_HEIGHT - LABEL_HEIGHT;
+    const int32_t timer_x = (UI_WIDTH - timer_img->getWidth() - 4 - _stop_timer_lbl->getWidth()) / 2;
+    timer_img->setPos(timer_x, timer_y + (LABEL_HEIGHT - timer_img->getHeight()) / 2);
+    _stop_timer_lbl->setPos(timer_x + timer_img->getWidth() + 4, timer_y);
     _stop_timer_display_time = millis();
   }
 
   _play_btn = new Image(ID_PLAY_BTN);
   layout->addWidget(_play_btn);
-  _play_btn->setWidth(PLAY_SIZE);
-  _play_btn->setHeight(PLAY_SIZE);
+  _play_btn->setWidth(CONTROL_ICON_SIZE);
+  _play_btn->setHeight(CONTROL_ICON_SIZE);
   _play_btn->setSrc(_is_playing ? PAUSE_IMG : PLAY_IMG);
   _play_btn->setBackColor(COLOR_MAIN_BACK);
   _play_btn->setTransparent(true);
-  const int32_t controls_y = show_cover ? CONTROLS_Y : (header_height + SPECTRUM_Y - PLAY_SIZE) / 2;
-  _play_btn->setPos(getCenterX(_play_btn), _is_radio_mode ? getCenterY(_play_btn) : std::max<int32_t>(header_height, controls_y));
-
-  Image* forward_img = new Image(ID_FORWARD_IMG);
-  layout->addWidget(forward_img);
-  forward_img->setWidth(24);
-  forward_img->setHeight(24);
-  forward_img->setSrc(FORWARD_IMG);
-  forward_img->setBackColor(COLOR_MAIN_BACK);
-  forward_img->setTransparent(true);
-  const int32_t button_gap = std::min<int32_t>(PLAY_SIZE, (UI_WIDTH - PLAY_SIZE - 2 * forward_img->getWidth()) / 4);
-  forward_img->setPos(_play_btn->getRightXPos() + button_gap, _play_btn->getYPos() + 4);
-
-  Image* rewind_img = new Image(ID_REWIND_IMG);
-  layout->addWidget(rewind_img);
-  rewind_img->setWidth(24);
-  rewind_img->setHeight(24);
-  rewind_img->setSrc(REWIND_IMG);
-  rewind_img->setBackColor(COLOR_MAIN_BACK);
-  rewind_img->setTransparent(true);
-  rewind_img->setPos(_play_btn->getXPos() - button_gap - rewind_img->getWidth(), _play_btn->getYPos() + 4);
-
-  //
 
   _volume_lbl = new Label(ID_VOLUME_LBL);
   layout->addWidget(_volume_lbl);
   _volume_lbl->setText(String(_volume));
   _volume_lbl->setAlign(IWidget::ALIGN_END);
   _volume_lbl->setGravity(IWidget::GRAVITY_CENTER);
-  _volume_lbl->setHeight(15);
+  _volume_lbl->setHeight(CONTROL_ICON_SIZE);
   _volume_lbl->setWidth(20);
   _volume_lbl->setBackColor(COLOR_MAIN_BACK);
   _volume_lbl->setTextColor(THEME_TEXT_ACCENT);
@@ -768,16 +752,19 @@ void Mp3Context::showPlaying(bool refresh)
   else
     y_pos = UI_HEIGHT - _volume_lbl->getHeight() - 5;
 
-  _volume_lbl->setPos(getCenterX(_volume_lbl) + _volume_lbl->getWidth() / 2, y_pos);
+  const int32_t controls_x = (UI_WIDTH - 2 * CONTROL_ICON_SIZE - PLAYER_GAP - _volume_lbl->getWidth()) / 2;
+  const int32_t speaker_x = controls_x + CONTROL_ICON_SIZE + PLAYER_GAP;
+  _play_btn->setPos(controls_x, y_pos);
+  _volume_lbl->setPos(speaker_x + CONTROL_ICON_SIZE, y_pos);
 
   Image* volume_img = new Image(ID_VOLUME_IMG);
   layout->addWidget(volume_img);
-  volume_img->setWidth(16);
-  volume_img->setHeight(16);
+  volume_img->setWidth(CONTROL_ICON_SIZE);
+  volume_img->setHeight(CONTROL_ICON_SIZE);
   volume_img->setSrc(SPEAKER_IMG);
   volume_img->setBackColor(COLOR_MAIN_BACK);
   volume_img->setTransparent(true);
-  volume_img->setPos(getCenterX(volume_img) - volume_img->getWidth() / 2, _volume_lbl->getYPos());
+  volume_img->setPos(speaker_x, y_pos);
 
   _state_handler = &Mp3Context::handlePlaying;
 
@@ -999,16 +986,9 @@ void Mp3Context::togglePlayback()
     else
       playTrack();
 
-    if (_audio.isRunning())
-    {
-      _play_btn->setSrc(PAUSE_IMG);
-      _is_playing = true;
-    }
-    else
-    {
-      _play_btn->setSrc(PLAY_IMG);
-      _is_playing = false;
-    }
+    _is_playing = _audio.isRunning();
+    _display.fillRect(_play_btn->getXPos(), _play_btn->getYPos(), CONTROL_ICON_SIZE, CONTROL_ICON_SIZE, COLOR_MAIN_BACK);
+    _play_btn->setSrc(_is_playing ? PAUSE_IMG : PLAY_IMG);
     _stop_timer_tick = millis();
   }
 }
@@ -1473,7 +1453,7 @@ void Mp3Context::update()
 
   if (_stop_timer_enabled && now - _stop_timer_display_time >= UPD_TRACK_INF_INTERVAL)
   {
-    char text[32];
+    char text[16];
     snprintf(text, sizeof(text), MP3_STOP_TIMER_FORMAT, static_cast<unsigned long>((_stop_timer_remaining + MINUTE_MS - 1) / MINUTE_MS));
     _stop_timer_lbl->setText(text);
     _stop_timer_display_time = now;
@@ -1718,6 +1698,7 @@ void Mp3Context::setStopState()
     return;
   }
 
+  _display.fillRect(_play_btn->getXPos(), _play_btn->getYPos(), CONTROL_ICON_SIZE, CONTROL_ICON_SIZE, COLOR_MAIN_BACK);
   _play_btn->setSrc(PLAY_IMG);
   _track_name_lbl->setText(STR_STOPPED);
   if (!_is_radio_mode)
