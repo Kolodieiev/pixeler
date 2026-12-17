@@ -254,6 +254,9 @@ namespace pixeler
 
   uint16_t Label::calcXStrOffset(uint16_t str_pix_num) const
   {
+    if (_text_alignment == ALIGN_CENTER && !_has_autoscroll && str_pix_num <= _width)
+      return (_width - str_pix_num) / 2;
+
     if (_width <= str_pix_num + _h_padding * 2 + RESERVE_PIX_WIDTH)
       return 1;
 
@@ -264,8 +267,6 @@ namespace pixeler
     {
       case ALIGN_START:
         return _h_padding + 1;
-      case ALIGN_CENTER:
-        return (_width - str_pix_num) / 2;
       case ALIGN_END:
         return _width - str_pix_num - _h_padding - RESERVE_PIX_WIDTH / 2;
       default:
