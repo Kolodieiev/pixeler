@@ -57,7 +57,6 @@ static constexpr uint8_t MENU_ITEMS_NUM{6};
 static constexpr size_t MAX_MENU_ENTRIES{UINT16_MAX};
 static constexpr uint8_t NOTICE_WIDTH_REDUCTION{40};
 static constexpr uint8_t NOTICE_HEIGHT_REDUCTION{100};
-static constexpr char INVALID_FILENAME_CHARS[] = "\\/:*?\"<>|";
 static constexpr char STR_POSITION_START[] = "[";
 static constexpr char STR_POSITION_END[] = "]";
 static constexpr char STR_EMPTY_POSITION[] = "[0/0]";
@@ -560,7 +559,7 @@ void FilesContext::showDialog(ItemId command)
 void FilesContext::handleDialogInput()
 {
   const auto action = _input_keyboard.handleDialog(*_keyboard, *_dialog_txt, [](const String&, const String& key)
-                                                   { return !strchr(INVALID_FILENAME_CHARS, key[0]); });
+                                                   { return !strchr(STR_INVALID_FILENAME_CHARS, key[0]); });
   if (action == InputKeyboard::Action::NONE)
     return;
 

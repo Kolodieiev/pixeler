@@ -8,6 +8,7 @@ const char STR_AUTHOR[] = "Автор: @Kolodieiev";
 const char STR_FIRM_VER[] = "Версія прошивки: ";
 const char STR_FIRM_VER_NUM[] = "0.0.1";
 
+const char STR_INVALID_FILENAME_CHARS[] = "\\/:*?\"<>|";
 const char STR_NONE[] = "NONE";
 const char STR_OK[] = "OK";
 const char STR_SELECT[] = "Вибір";
