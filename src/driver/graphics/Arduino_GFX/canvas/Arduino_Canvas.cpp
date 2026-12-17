@@ -7,6 +7,8 @@
 #include "../Arduino_GFX.h"
 #include "graphics_config.h"
 
+static constexpr int32_t MIN_PAIR_FILL_WIDTH{8};
+
 Arduino_Canvas::Arduino_Canvas(
     int16_t w,
     int16_t h,
@@ -261,16 +263,32 @@ void Arduino_Canvas::writeFillRectPreclipped(int16_t x, int16_t y, int16_t w, in
   else
 #endif  // #if CONFIG_IDF_TARGET_ESP32P4
   {
-    uint16_t* row = _framebuffer;
-    row += y * WIDTH;
-    row += x;
-    for (int j = 0; j < h; j++)
+    uint16_t* start = _framebuffer + y * WIDTH + x;
+    if (w < MIN_PAIR_FILL_WIDTH)
     {
-      for (int i = 0; i < w; i++)
+      for (int32_t j = 0; j < h; ++j)
       {
-        row[i] = color;
+        uint16_t* row = start + j * WIDTH;
+        for (int32_t i = 0; i < w; ++i)
+          row[i] = color;
       }
-      row += WIDTH;
+
+      return;
+    }
+
+    const uint32_t pair = color | (uint32_t(color) << 16);
+    for (int32_t j = 0; j < h; ++j)
+    {
+      uint16_t* row = start + j * WIDTH;
+      int32_t i = 0;
+      if (reinterpret_cast<uintptr_t>(row) & 2)
+        row[i++] = color;
+
+      for (; i + 1 < w; i += 2)
+        __builtin_memcpy(__builtin_assume_aligned(row + i, 4), &pair, sizeof(pair));
+
+      if (i < w)
+        row[i] = color;
     }
   }
 }
