@@ -105,6 +105,55 @@ void Arduino_Canvas::writePixelPreclipped(int16_t x, int16_t y, uint16_t color)
   }
 }
 
+/**
+ * @brief Малює похилу лінію за алгоритмом Брезенгема.
+ *
+ * @param x0 Початкова координата X.
+ * @param y0 Початкова координата Y.
+ * @param x1 Кінцева координата X.
+ * @param y1 Кінцева координата Y.
+ * @param color Колір у форматі RGB565.
+ */
+void Arduino_Canvas::writeSlashLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color)
+{
+  if (_rotation || !_ordered_in_range(x0, 0, MAX_X) || !_ordered_in_range(x1, 0, MAX_X) ||
+      !_ordered_in_range(y0, 0, MAX_Y) || !_ordered_in_range(y1, 0, MAX_Y))
+  {
+    Arduino_GFX::writeSlashLine(x0, y0, x1, y1, color);
+    return;
+  }
+
+  const int32_t dx = _diff(x1, x0);
+  const int32_t dy = _diff(y1, y0);
+  const bool steep = dy > dx;
+  if (steep ? y0 > y1 : x0 > x1)
+  {
+    _swap_int16_t(x0, x1);
+    _swap_int16_t(y0, y1);
+  }
+
+  const int32_t major = steep ? dy : dx;
+  const int32_t minor = steep ? dx : dy;
+  const int32_t major_step = steep ? WIDTH : 1;
+  int32_t minor_step = steep ? 1 : WIDTH;
+  if (steep ? x0 > x1 : y0 > y1)
+    minor_step = -minor_step;
+
+  int32_t offset = y0 * WIDTH + x0;
+  int32_t error = major >> 1;
+  for (int32_t i = 0; i <= major; ++i)
+  {
+    _framebuffer[offset] = color;
+    offset += major_step;
+    error -= minor;
+    if (error < 0)
+    {
+      error += major;
+      offset += minor_step;
+    }
+  }
+}
+
 void Arduino_Canvas::writeFastVLine(int16_t x, int16_t y, int16_t h, uint16_t color)
 {
   if (h < 0)
