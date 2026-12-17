@@ -10,7 +10,7 @@ namespace sokoban
   {
   public:
     BoxPointObj(uint32_t id, IGameScene2D& game_scene, SfxPlayer& audio);
-    virtual ~BoxPointObj() {}
+    virtual ~BoxPointObj() override {}
 
     virtual void __update() override;
     virtual void serialize(DataStream& ds) const override;

@@ -25,6 +25,8 @@ private:
   {
     ID_ITEM_TEST_BATT = 1,
     ID_ITEM_BATT_CHARGER,
+    ID_ITEM_I2C,
+    ID_ITEM_UART,
   };
 
   pixeler::FixedMenu* _menu;

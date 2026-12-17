@@ -1,19 +1,17 @@
 #include "IPiece.h"
 
-#include "Board.h"
-#include "IMoveStrategy.h"
-
 namespace chess
 {
-  static const uint8_t VARIANT_BLACK = 0;
-  static const uint8_t VARIANT_WHITE = 1;
+  static constexpr uint8_t VARIANT_BLACK{0};
+  static constexpr uint8_t VARIANT_WHITE{1};
+  static constexpr uint8_t PIECE_GEOMETRY_ID{0};
 
   IPiece::IPiece(uint32_t id, IGameScene2D& game_scene, SfxPlayer& audio, uint16_t type_id, IMoveStrategy* movement)
       : IGameObject2D(id, type_id, game_scene, audio), _movement{movement}
   {
     _sprite.has_img = true;
     setImgVariant(VARIANT_WHITE);
-    setGeometryVariant(0);
+    setGeometryVariant(PIECE_GEOMETRY_ID);
   }
 
   IPiece::~IPiece()
@@ -30,11 +28,11 @@ namespace chess
   {
   }
 
-  void IPiece::serialize(DataStream& ds) const
+  void IPiece::serialize(DataStream&) const
   {
   }
 
-  void IPiece::deserialize(DataStream& ds)
+  void IPiece::deserialize(DataStream&)
   {
   }
 
@@ -43,14 +41,10 @@ namespace chess
     return 0;
   }
 
-  void IPiece::setIsWhite(bool state)
+  void IPiece::setIsWhite(bool is_white)
   {
-    _is_white = state;
-
-    if (_is_white)
-      setImgVariant(VARIANT_WHITE);
-    else
-      setImgVariant(VARIANT_BLACK);
+    _is_white = is_white;
+    setImgVariant(is_white ? VARIANT_WHITE : VARIANT_BLACK);
   }
 
   bool IPiece::isWhite() const

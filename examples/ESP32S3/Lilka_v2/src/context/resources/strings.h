@@ -8,6 +8,10 @@ const char STR_AUTHOR[] = "Автор: @Kolodieiev";
 const char STR_FIRM_VER[] = "Версія прошивки: ";
 const char STR_FIRM_VER_NUM[] = "0.0.1";
 
+const char STR_INVALID_FILENAME_CHARS[] = "\\/:*?\"<>|";
+const char STR_EMPTY[] = "";
+const char STR_VALUE_ONE[] = "1";
+const char STR_VALUE_ZERO[] = "0";
 const char STR_NONE[] = "NONE";
 const char STR_OK[] = "OK";
 const char STR_SELECT[] = "Вибір";
@@ -55,12 +59,14 @@ const char STR_SUCCESS[] = "Успішно";
 //
 const char STR_PREF_BRIGHT[] = "brightness";
 const char STR_PREF_MONO_AUDIO[] = "forcemono";
-const char STR_PREF_EN_VU_METR[] = "envumetr";
 const char STR_PREF_LED_GREET[] = "ledgreeting";
 const char STR_PREF_FS_AP_SSID[] = "fsapssid";
 const char STR_PREF_FS_AP_PWD[] = "fsappwd";
 const char STR_PREF_WIFI_AUTOCONNECT[] = "wifiautoconn";
 const char STR_PREF_WIFI_LAST_SSID[] = "lastssid";
+const char STR_FILE_SETTINGS_DIR[] = "files";
+const char STR_PREF_SHOW_HIDDEN[] = "show_hidden";
+const char STR_PREF_LAST_DIRECTORY[] = "last_directory";
 //
 const char STR_SD_ERR[] = "SD не примонтовано";
 //
@@ -73,6 +79,20 @@ const char STR_DEF_PWD[] = "12345678";
 
 //
 const char STR_NEW_DIR[] = "Новий каталог";
+const char STR_ROOT[] = "/";
+const char STR_READ_MODE[] = "rb";
+const char STR_LUA_EXT[] = ".lua";
+const char STR_TXT_EXT[] = ".txt";
+const char STR_MP3_EXT[] = ".mp3";
+const char STR_AAC_EXT[] = ".aac";
+const char STR_FLAC_EXT[] = ".flac";
+const char STR_FM_EXT[] = ".fm";
+const char STR_JPEG_EXT[] = ".jpeg";
+const char STR_JPG_EXT[] = ".jpg";
+const char STR_JPEG_EXT_UPPER[] = ".JPEG";
+const char STR_JPG_EXT_UPPER[] = ".JPG";
+const char STR_PNG_EXT[] = ".png";
+const char STR_PNG_EXT_UPPER[] = ".PNG";
 //
 const char STR_BRIGHT[] = "Яскравість";
 const char STR_WIFI_POWER[] = "Потужність WiFi";
@@ -106,7 +126,6 @@ const char STR_AP_CONNECT[] = "Підключення до точки досту
 const char STR_AP_CONNECT_ERR[] = "Помилка підключення до точки доступу";
 const char STR_SERVER_CONNECT[] = "Підключення до сервера";
 const char STR_SERVER_CONNECT_ERR[] = "Помилка підключення до сервера";
-const char STR_SERVER_IS_BUSY[] = "Сервер зайнятий";
 const char STR_WAITING_GAME[] = "Очікуйте запуск гри";
 const char STR_CLIENT_DISCONNECTED[] = "Втрачено з'єднання з сервером";
 //
@@ -115,7 +134,6 @@ const char STR_ERR_INCORRECT_NICKNAME[] = "Некоректний нікнейм
 const char STR_ERR_ACCESS_DENIED[] = "В приєднанні відмовлено";
 const char STR_ERR_SERVER_BUSY[] = "Сервер зайнятий";
 const char STR_ERR_UNKNOWN[] = "Невідома помилка";
-const char STR_ERR_INCORRECT_NAME[] = "Некоректне ім'я";
 //
 const char STR_EMPTY_BAT[] = "0.00";
 //
@@ -125,13 +143,11 @@ const char STR_WALLPP_FILENAME[] = "wallpp";
 const char STR_CHESS_GAME_DIR[] = "chess";
 const char STR_CHESS_GAME_ID[] = "chess_server";
 
-//
-
+const char STR_PREF_EN_VU_METR[] = "envumetr";
+const char STR_SERVER_IS_BUSY[] = "Сервер зайнятий";
+const char STR_ERR_INCORRECT_NAME[] = "Некоректне ім'я";
 const char STR_TEMP_PROFILE[] = "Тимчасовий профіль";
 const char STR_NEW_PROFILE[] = "Новий профіль";
 const char STR_ERR_INA219[] = "INA219 не відповідає";
-
-//
-
 const char STR_ERR_UNIMPLEMENTED_FUNC[] = "Не реалізована функція";
 const char STR_ERR_START_TASK[] = "Помилка запуску задачі";

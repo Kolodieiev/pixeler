@@ -6,27 +6,41 @@
 #include "PrefChessContext.h"
 #include "ServerChessContext.h"
 #include "context/games/GameListContext.h"
-#include "widget/menu/FixedMenu.h"
-#include "widget/text/TextBox.h"
 
 namespace chess
 {
-  static const uint8_t MENU_ITEM_NUM{5};
-
-  //----------------------------------------------------------------------------------------------------------
+  static constexpr uint16_t ID_MENU{1};
+  static constexpr uint16_t ID_ITEM_ONE_PLAYER{1};
+  static constexpr uint16_t ID_ITEM_TWO_PLAYERS{2};
+  static constexpr uint16_t ID_ITEM_CLIENT{3};
+  static constexpr uint16_t ID_ITEM_SERVER{4};
+  static constexpr uint16_t ID_ITEM_PREFS{5};
+  static constexpr uint16_t ID_ITEM_EASY{6};
+  static constexpr uint16_t ID_ITEM_NORMAL{7};
+  static constexpr uint8_t MENU_ROWS{5};
+  static constexpr uint8_t ROW_HEIGHT_REDUCTION{2};
+  static constexpr uint8_t ONE_PLAYER{1};
+  static constexpr uint8_t TWO_PLAYERS{2};
+  static constexpr char EASY_LABEL[] = "Легкий";
+  static constexpr char NORMAL_LABEL[] = "Звичайний";
 
   ChessContext::ChessContext()
   {
     setCpuFrequency(FREQ_MIN);
 
-    showMainTmpl();
-  }
+    EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+    setLayout(layout);
 
-  ChessContext::~ChessContext()
-  {
+    _menu = new FixedMenu(ID_MENU);
+    layout->addWidget(_menu);
+    _menu->setBackColor(COLOR_MAIN_BACK);
+    _menu->setWidth(UI_WIDTH);
+    _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+    _menu->setPos(0, DISPLAY_CUTOUT);
+    _menu->setItemHeight(_menu->getHeight() / MENU_ROWS - ROW_HEIGHT_REDUCTION);
+    _menu->setLooped(true);
+    showMainMenu();
   }
-
-  //----------------------------------------------------------------------------------------------------------
 
   bool ChessContext::loop()
   {
@@ -38,102 +52,94 @@ namespace chess
     (this->*_state_handler)();
   }
 
-  //----------------------------------------------------------------------------------------------------------
-
-  void ChessContext::showMainTmpl()
+  void ChessContext::addMenuItem(uint16_t id, const char* text)
   {
-    _state_handler = &ChessContext::procMainMenu;
-
-    EmptyLayout* layout = WidgetCreator::getEmptyLayout();
-    setLayout(layout);
-
-    FixedMenu* menu = new FixedMenu(ID_MAIN_MENU);
-    layout->addWidget(menu);
-    menu->setBackColor(COLOR_MAIN_BACK);
-    menu->setWidth(UI_WIDTH);
-    menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
-    menu->setPos(0, DISPLAY_CUTOUT);
-    menu->setItemHeight((menu->getHeight() - 4) / MENU_ITEM_NUM);
-    menu->setLooped(true);
-
-    // Один гравець
-    MenuItem* solo_item = WidgetCreator::getMenuItem(ID_ITEM_ONE_PLAYER);
-    menu->addItem(solo_item);
-
-    Label* solo_lbl = WidgetCreator::getItemLabel(STR_MODE_ONE_PL, font_10x20);
-    solo_item->setLabel(solo_lbl);
-
-    // Два гравці
-    MenuItem* multi_item = WidgetCreator::getMenuItem(ID_ITEM_TWO_PLAYERS);
-    menu->addItem(multi_item);
-
-    Label* multi_lbl = WidgetCreator::getItemLabel(STR_MODE_TWO_PL, font_10x20);
-    multi_item->setLabel(multi_lbl);
-
-    // Клієнт
-    MenuItem* client_item = WidgetCreator::getMenuItem(ID_ITEM_CLIENT);
-    menu->addItem(client_item);
-
-    Label* client_lbl = WidgetCreator::getItemLabel(STR_MODE_CLIENT, font_10x20);
-    client_item->setLabel(client_lbl);
-
-    // Сервер
-    MenuItem* server_item = WidgetCreator::getMenuItem(ID_ITEM_SERVER);
-    menu->addItem(server_item);
-
-    Label* server_lbl = WidgetCreator::getItemLabel(STR_MODE_SERVER, font_10x20);
-    server_item->setLabel(server_lbl);
-
-    // Налаштування
-    MenuItem* prefs_item = WidgetCreator::getMenuItem(ID_ITEM_PREFS);
-    menu->addItem(prefs_item);
-
-    Label* prefs_lbl = WidgetCreator::getItemLabel(STR_PREFERENCES, font_10x20);
-    prefs_item->setLabel(prefs_lbl);
+    MenuItem* item = WidgetCreator::getMenuItem(id);
+    _menu->addItem(item);
+    item->setLabel(WidgetCreator::getItemLabel(text, font_10x20));
   }
 
-  void ChessContext::procMainMenu()
+  void ChessContext::showMainMenu()
   {
-    FixedMenu* menu = getLayout()->getWidgetByID(ID_MAIN_MENU)->castTo<FixedMenu>();
+    _menu->delWidgets();
+    addMenuItem(ID_ITEM_ONE_PLAYER, STR_MODE_ONE_PL);
+    addMenuItem(ID_ITEM_TWO_PLAYERS, STR_MODE_TWO_PL);
+    addMenuItem(ID_ITEM_CLIENT, STR_MODE_CLIENT);
+    addMenuItem(ID_ITEM_SERVER, STR_MODE_SERVER);
+    addMenuItem(ID_ITEM_PREFS, STR_PREFERENCES);
+    _state_handler = &ChessContext::handleMainInput;
+  }
 
+  void ChessContext::showDifficultyMenu()
+  {
+    _menu->delWidgets();
+    addMenuItem(ID_ITEM_EASY, EASY_LABEL);
+    addMenuItem(ID_ITEM_NORMAL, NORMAL_LABEL);
+    _state_handler = &ChessContext::handleDifficultyInput;
+  }
+
+  ChessContext::MenuAction ChessContext::readMenuAction()
+  {
     if (_input.isHolded(BtnID::BTN_UP))
-    {
-      menu->focusUp();
-    }
+      _menu->focusUp();
     else if (_input.isHolded(BtnID::BTN_DOWN))
-    {
-      menu->focusDown();
-    }
+      _menu->focusDown();
     else if (_input.isReleased(BtnID::BTN_OK))
-    {
-      uint16_t id = menu->getCurrItemID();
-
-      switch (id)
-      {
-        case ID_ITEM_ONE_PLAYER:
-          openContext(new LocalChessContext(1));
-          break;
-
-        case ID_ITEM_TWO_PLAYERS:
-          openContext(new LocalChessContext(2));
-          break;
-
-        case ID_ITEM_CLIENT:
-          openContext(new ClientChessContext());
-          break;
-
-        case ID_ITEM_SERVER:
-          openContext(new ServerChessContext());
-          break;
-
-        case ID_ITEM_PREFS:
-          openContext(new PrefChessContext());
-          break;
-      }
-    }
+      return MenuAction::SELECT;
     else if (_input.isReleased(BtnID::BTN_BACK))
+      return MenuAction::BACK;
+
+    return MenuAction::NONE;
+  }
+
+  void ChessContext::handleMainInput()
+  {
+    const MenuAction action = readMenuAction();
+    if (action == MenuAction::NONE)
+      return;
+
+    if (action == MenuAction::BACK)
     {
       openContext(new GameListContext());
+      return;
+    }
+
+    switch (_menu->getCurrItemID())
+    {
+      case ID_ITEM_ONE_PLAYER:
+        showDifficultyMenu();
+        break;
+
+      case ID_ITEM_TWO_PLAYERS:
+        openContext(new LocalChessContext(TWO_PLAYERS));
+        break;
+
+      case ID_ITEM_CLIENT:
+        openContext(new ClientChessContext());
+        break;
+
+      case ID_ITEM_SERVER:
+        openContext(new ServerChessContext());
+        break;
+
+      case ID_ITEM_PREFS:
+        openContext(new PrefChessContext());
+        break;
+    }
+  }
+
+  void ChessContext::handleDifficultyInput()
+  {
+    const MenuAction action = readMenuAction();
+    if (action == MenuAction::BACK)
+    {
+      showMainMenu();
+    }
+    else if (action == MenuAction::SELECT)
+    {
+      const AIChessScene::Difficulty difficulty =
+          _menu->getCurrItemID() == ID_ITEM_EASY ? AIChessScene::EASY : AIChessScene::NORMAL;
+      openContext(new LocalChessContext(ONE_PLAYER, difficulty));
     }
   }
 }  // namespace chess

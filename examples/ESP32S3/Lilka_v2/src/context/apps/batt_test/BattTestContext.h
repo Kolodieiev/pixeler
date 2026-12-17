@@ -3,7 +3,7 @@
 #include "bus/I2C_Bus.h"
 #include "context/IContext.h"
 #include "lib/ina/219/INA219.h"
-#include "widget/keyboard/Keyboard.h"
+#include "context/InputKeyboard.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/spinbox/SpinBox.h"
 #include "widget/text/Label.h"
@@ -13,7 +13,7 @@ class BattTestContext : public pixeler::IContext
 {
 public:
   BattTestContext();
-  virtual ~BattTestContext();
+  ~BattTestContext() override;
 
 protected:
   virtual bool loop() override;
@@ -89,6 +89,13 @@ private:
   void showProfileSelectTmpl();
   void handleProfileSelectState();
   void updateProfileHint();
+  /**
+   * @brief Завантажує вибраний профіль та перевіряє його параметри.
+   *
+   * @param[out] profile Параметри профілю.
+   * @return true, якщо профіль коректний, інакше false.
+   */
+  bool loadProfile(ProfileSetup& profile) const;
 
   void showProfileContextMenu();
   void hideProfileContextMenu();
@@ -119,29 +126,63 @@ private:
 
   float readPG();
 
-  void turnOnFun(uint8_t duty = 0);
-  void turnOffFun();
+  /**
+   * @brief Запускає вентилятор і відлік часу нового тесту.
+   */
+  void startTest();
 
-  void turnOnLoad(uint16_t pwm_duty);
-  void turnOffLoad();
+  /**
+   * @brief Вимикає навантаження та вентилятор незалежно від стану контексту.
+   */
+  static void disableOutputs();
 
-  void incFunSpeed();
-  void decFunSpeed();
+  /**
+   * @brief Вимикає навантаження, вентилятор і сторожову задачу.
+   */
+  void stopTest();
 
-  void incOpaPwm();
-  void decOpaPwm();
+  /**
+   * @brief Змінює швидкість вентилятора з урахуванням інверсії ШІМ.
+   *
+   * @param increase true для збільшення швидкості, false для зменшення.
+   */
+  void adjustFunSpeed(bool increase);
+
+  /**
+   * @brief Змінює навантаження на один крок.
+   *
+   * @param increase true для збільшення навантаження, false для зменшення.
+   */
+  void adjustLoad(bool increase);
 
   bool checkVoltageDiff(float bus_voltage, float pg_voltage);
 
-  void updateReadings(bool update_capacity = false);
-  void updateCapacity(float current);
+  /**
+   * @brief Оновлює показники та перевіряє напругу під час тесту.
+   *
+   * @param pg_voltage Напруга на вході PG з урахуванням подільника.
+   * @return true, якщо отримано нові коректні показники, інакше false.
+   */
+  bool updateReadings(float pg_voltage);
+  /**
+   * @brief Додає до ємності заряд за інтервал між вимірами.
+   *
+   * @param current Виміряний струм в амперах.
+   * @param elapsed_ms Тривалість інтервалу в мілісекундах.
+   */
+  void updateCapacity(float current, uint32_t elapsed_ms);
   void updateTestTime();
   void updateFunPwmLbl();
   void updateOpaPwmLbl();
 
   void adjustOpaPWM();
 
-  static void wdt_task(void* arg);
+  /**
+   * @brief Вимикає навантаження при зависанні автоматичного тесту.
+   *
+   * @param arg Не використовується.
+   */
+  static void wdtTask(void* arg);
 
 private:
   INA219 _ina;
@@ -167,6 +208,7 @@ private:
   pixeler::Label* _prof_hint_lbl{nullptr};
 
   pixeler::TextBox* _profile_name_tb{nullptr};
+  InputKeyboard _input_keyboard;
   pixeler::Keyboard* _keyboard{nullptr};
 
   pixeler::SpinBox* _spinbox{nullptr};
@@ -174,11 +216,10 @@ private:
   float _min_test_voltage;
   float _test_current = 0.0f;
   float _max_current = 0.0f;
-  float _prev_current = 0.0f;
   float _ina_bus_voltage = 0.0f;
 
-  float _profile_edit_min_voltage;  // Глобальна змінна для простого перенесення значення між вікнами GUI
-  float _profile_edit_max_current;  // Глобальна змінна для простого перенесення значення між вікнами GUI
+  float _profile_edit_min_voltage = 0.0f;
+  float _profile_edit_max_current = 0.0f;
 
   unsigned long _readings_upd_ts = 0;
   unsigned long _test_start_ts = 0;
@@ -187,8 +228,5 @@ private:
   uint16_t _opa_duty = 0;
   uint8_t _fun_duty = 0;
 
-  uint8_t _profile_edit_fun_pwm;  // Глобальна змінна для простого перенесення значення між вікнами GUI
-
-  bool _is_working = false;
-  bool _was_wdt_fed = false;
+  uint8_t _profile_edit_fun_pwm = 0;
 };

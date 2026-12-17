@@ -13,7 +13,7 @@ namespace sokoban
   public:
     explicit SokobanScene(DataStream& stored_objs, bool is_loaded = false, uint8_t lvl = 1);
     // Деструктор обов'язковий до реалізації.
-    virtual ~SokobanScene();
+    virtual ~SokobanScene() override;
 
     // Метод обов'язковий до реалізації. Викликається кожен кадр екраном для оновлення та відрисовки сцени.
     virtual void update() override;

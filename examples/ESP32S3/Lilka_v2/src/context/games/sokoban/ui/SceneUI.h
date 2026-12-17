@@ -11,7 +11,7 @@ namespace sokoban
   {
   public:
     SceneUI() {}
-    virtual ~SceneUI() {}
+    virtual ~SceneUI() override {}
     virtual void onDraw() override;
 
   private:

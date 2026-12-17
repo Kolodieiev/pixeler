@@ -4,7 +4,7 @@
 #include "context/IContext.h"
 #include "lib/ads/1X15/Adafruit_ADS1X15.h"
 #include "lib/ina/219/INA219.h"
-#include "widget/keyboard/Keyboard.h"
+#include "context/InputKeyboard.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/spinbox/SpinBox.h"
 #include "widget/text/Label.h"
@@ -14,7 +14,7 @@ class BattChargerContext : public pixeler::IContext
 {
 public:
   BattChargerContext();
-  virtual ~BattChargerContext();
+  ~BattChargerContext() override;
 
 protected:
   virtual bool loop() override;
@@ -95,6 +95,22 @@ private:
   void handleMainState();
   void updateProfileHint();
 
+  /**
+   * @brief Повертає межі напруги для заданого типу АКБ.
+   *
+   * @param type Тип АКБ.
+   * @return Межі напруги або нульові значення для невідомого типу.
+   */
+  static BatChargeProfile getVoltageLimits(BatType type);
+
+  /**
+   * @brief Завантажує та перевіряє вибраний профіль.
+   *
+   * @param[out] profile Параметри профілю.
+   * @return true для коректного профілю, інакше false.
+   */
+  bool loadProfile(ProfileSetup& profile) const;
+
   void showProfileContextMenu();
   void hideProfileContextMenu();
   void handleProfileContextMenuState();
@@ -108,7 +124,6 @@ private:
   void handlePrechargeStage();
   void handleChargeStage();
   void handleStabilizationStage();
-  void handleFinishStage();
   bool checkVoltageDynamics();
   bool checkCurrentDynamics();
 
@@ -130,7 +145,12 @@ private:
   void showProfileBatTypeDialog();
   void handleProfileBatTypeDialogState();
 
-  void updateReadings();
+  /**
+   * @brief Зчитує показники обох датчиків і зупиняє заряджання при помилці.
+   *
+   * @return true, якщо показники отримано, інакше false.
+   */
+  bool updateReadings();
   void updateReadingsUI();
   void updateBatCapacity();
   void updateChargingTime();
@@ -139,7 +159,6 @@ private:
   void turnOffDcIn();
 
   void turnOnDcOut();
-  void turnOffDcOut();
 
   uint16_t getPwmStepByDiffVolt(float voltage_diff);
   void incOutVoltagePwm(uint16_t inc_step);
@@ -151,7 +170,12 @@ private:
 
   const char* getNameByBattType(BatType batt_type);
 
-  static void wdt_task(void* arg);
+  /**
+   * @brief Вимикає перетворювач за відсутності сигналу від основної задачі.
+   *
+   * @param arg Не використовується.
+   */
+  static void wdtTask(void* arg);
 
 private:
   String _profile_edit_name;  // Глобальна змінна для простого перенесення значення між вікнами GUI
@@ -189,6 +213,7 @@ private:
   pixeler::Label* _prof_hint_lbl{nullptr};
 
   pixeler::TextBox* _profile_name_tb{nullptr};
+  InputKeyboard _input_keyboard;
   pixeler::Keyboard* _keyboard{nullptr};
 
   pixeler::SpinBox* _spinbox{nullptr};
@@ -200,7 +225,6 @@ private:
 
   uint16_t _vout_pwm_duty = 0;
 
-  bool _was_wdt_fed = false;
   bool _is_working = false;
   bool _volt_alarm = false;
 };

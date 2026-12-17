@@ -2,67 +2,99 @@
 
 #include "IChessGameContext.h"
 #include "game/online/GameServer.h"
+#include "widget/menu/FixedMenu.h"
+#include "widget/text/Label.h"
 
 namespace chess
 {
   class ServerChessContext : public IChessGameContext
   {
   public:
+    /** @brief Створює лобі та запускає шаховий сервер. */
     ServerChessContext();
-    virtual ~ServerChessContext();
+
+    /** @brief Звільняє сцену та зупиняє задачі сервера. */
+    ~ServerChessContext() override;
 
   protected:
-    virtual bool loop() override;
-    virtual void update() override;
+    /**
+     * @brief Дозволяє оновлення серверного контексту.
+     *
+     * @return Завжди true, оскільки всі стани потребують оновлення.
+     */
+    bool loop() override;
 
-  private:
-    void setupServer();  // Налаштувати ігровий сервер
-
-    void showLobbyTmpl();     // Показати ігрове лобі сервера
-    void handleLobbyInput();  // Обробка клавіш ігрового лобі
-
-    void showLobbyContextMenuTmpl();  // Показати контекстне меню ігрового лобі сервера
-    void hideLobbyContextMenu();      // Приховати контекстне меню ігрового лобі сервера
-    void handleContextMenuInput();    // Обробка клавіш контекстного меню ігрового лобі
-    void scrollClientsMenu(bool scroll_up = false);
-
-    void showClientAcceptTmpl(String client_name);  // Показати повідомлення про підключення клієнта
-    void handleClientAcceptInput();                 // Прийняти або відхилити клієнта
-    void handleClientAcceptResult(bool is_accepted);
-
-    static void onAcceptHandler(const String &client_name, void* arg);        // Обробник запиту на підключення
-    static void onDisconnectHandler(const IPAddress& client_ip, void* arg);  // Обробник відключення клієнта
-
-    void unsubscribeServerHandlers();
-    void subscribeServerHandlers();
-    void startGame(const String& main_client_name);
-    void handleGame();
+    /** @brief Викликає обробник поточного стану. */
+    void update() override;
 
   private:
     using StateHandler = void (ServerChessContext::*)();
 
-    enum WidgetID : uint8_t
-    {
-      ID_CLIENT_LIST = 1,
-      ID_LBL_ACCEPT_TITLE,
-      ID_LBL_CLIENT_NAME,
-      ID_LBL_ACCEPT_WAY,
-      ID_LBL_REJECT_WAY,
-      ID_EMPTY_MSG,
-      ID_CONTEXT_MENU,
-    };
+    /** @brief Дозволяє повернутися до меню після помилки запуску сервера. */
+    void handleServerError();
 
-    enum ItemID : uint8_t
-    {
-      ID_ITEM_TOGGLE_LOBBY = 1,
-      ID_ITEM_START_GAME,
-      ID_ITEM_KICK_CLIENT,
-    };
+    /** @brief Показує список гравців або повідомлення про порожнє лобі. */
+    void showLobby();
+
+    /** @brief Обробляє вибір гравця, відкриття меню дій та вихід. */
+    void handleLobbyInput();
+
+    /** @brief Показує доступні дії з лобі та вибраним гравцем. */
+    void showContextMenu();
+
+    /**
+     * @brief Додає дію до контекстного меню.
+     *
+     * @param id Ідентифікатор дії.
+     * @param text Назва дії.
+     */
+    void addMenuAction(uint16_t id, const char* text);
+
+    /** @brief Закриває меню дій і відновлює навігацію списком. */
+    void hideContextMenu();
+
+    /** @brief Обробляє навігацію та вибір дії в контекстному меню. */
+    void handleContextMenuInput();
+
+    /**
+     * @brief Показує запит на вступ до лобі.
+     *
+     * @param client_name Ім'я гравця, який надіслав запит.
+     */
+    void showJoinRequest(const String& client_name);
+
+    /** @brief Приймає чи відхиляє запит і повертає до лобі. */
+    void handleJoinInput();
+
+    /**
+     * @brief Передає запит на вступ задачі інтерфейсу.
+     *
+     * @param client_name Ім'я гравця, який надіслав запит.
+     * @param arg Вказівник на серверний контекст.
+     */
+    static void onJoinRequest(const String& client_name, void* arg);
+
+    /**
+     * @brief Планує оновлення списку після відключення гравця.
+     *
+     * @param client_ip Адреса відключеного клієнта.
+     * @param arg Вказівник на серверний контекст.
+     */
+    static void onDisconnect(const IPAddress& client_ip, void* arg);
+
+    /** @brief Підписує лобі на запити та відключення гравців. */
+    void subscribeServerHandlers();
+
+    /** @brief Перевіряє вибраного суперника та передає сервер ігровій сцені. */
+    void startGame();
+
+    /** @brief Оновлює партію або повертає до лобі після її завершення. */
+    void handleGame();
 
     pixeler::GameServer _server;
-
-    StateHandler _state_handler{nullptr};
-
-    bool _wifi_was_enabled{false};
+    StateHandler _state_handler{&ServerChessContext::handleLobbyInput};
+    pixeler::FixedMenu* _clients_menu{nullptr};
+    pixeler::FixedMenu* _context_menu{nullptr};
+    pixeler::Label* _joining_player{nullptr};
   };
 }  // namespace chess

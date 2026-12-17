@@ -1,12 +1,11 @@
 #include "PrefWiFiPowerContext.h"
 
 #include "../../WidgetCreator.h"
+#include "../PrefSelectContext.h"
 #include "manager/SettingsManager.h"
 #include "manager/WiFiManager.h"
 
-const char STR_WIFI_POWER_MIN[] = "Мінімальна";
-const char STR_WIFI_POWER_MID[] = "Середня";
-const char STR_WIFI_POWER_MAX[] = "Максимальна";
+static constexpr const char* PREF_WIFI_POWER_LABELS[]{"Мінімальна", "Середня", "Максимальна"};
 
 PrefWiFiPowerContext::PrefWiFiPowerContext()
 {
@@ -39,23 +38,15 @@ void PrefWiFiPowerContext::showMainTmpl()
   layout->addWidget(_menu);
   _menu->setBackColor(COLOR_MENU_ITEM);
   _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - 2);
-  _menu->setHeight(UI_HEIGHT);
+  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+  _menu->setPos(0, DISPLAY_CUTOUT);
   _menu->setItemHeight((_menu->getHeight() - 2) / 5);
-  //
-  MenuItem* min_item = WidgetCreator::getMenuItem(ITEM_ID_MIN);
-  _menu->addItem(min_item);
-  Label* min_lbl = WidgetCreator::getItemLabel(STR_WIFI_POWER_MIN, font_10x20);
-  min_item->setLabel(min_lbl);
-  //
-  MenuItem* mid_item = WidgetCreator::getMenuItem(ITEM_ID_MID);
-  _menu->addItem(mid_item);
-  Label* mid_lbl = WidgetCreator::getItemLabel(STR_WIFI_POWER_MID, font_10x20);
-  mid_item->setLabel(mid_lbl);
-  //
-  MenuItem* max_item = WidgetCreator::getMenuItem(ITEM_ID_MAX);
-  _menu->addItem(max_item);
-  Label* max_lbl = WidgetCreator::getItemLabel(STR_WIFI_POWER_MAX, font_10x20);
-  max_item->setLabel(max_lbl);
+  for (uint8_t i = 0; i < sizeof(PREF_WIFI_POWER_LABELS) / sizeof(PREF_WIFI_POWER_LABELS[0]); ++i)
+  {
+    MenuItem* item = WidgetCreator::getMenuItem(ITEM_ID_MIN + i);
+    _menu->addItem(item);
+    item->setLabel(WidgetCreator::getItemLabel(PREF_WIFI_POWER_LABELS[i], font_10x20));
+  }
 }
 
 bool PrefWiFiPowerContext::loop()
@@ -65,9 +56,17 @@ bool PrefWiFiPowerContext::loop()
 
 void PrefWiFiPowerContext::update()
 {
+  if (_mode == MODE_SD_UNCONN)
+  {
+    if (_input.isReleased(BtnID::BTN_BACK))
+      openContext(new PrefSelectContext());
+
+    return;
+  }
+
   if (_input.isReleased(BtnID::BTN_OK))
   {
-    uint16_t power = _menu->getCurrItemID() - 1;  // Одразу переводимо в потужність з item_id
+    const uint16_t power = _menu->getCurrItemID() - 1;
 
     if (!_wifi.savePower(static_cast<WiFiManager::WiFiPowerLevel>(power)))
     {
@@ -79,7 +78,7 @@ void PrefWiFiPowerContext::update()
   }
   else if (_input.isReleased(BtnID::BTN_BACK))
   {
-    releaseContext();
+    openContext(new PrefSelectContext());
   }
   else if (_input.isHolded(BtnID::BTN_UP))
   {

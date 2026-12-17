@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../../WidgetCreator.h"
+#include "bus/I2C_BusGuard.h"
 #include "context/apps/AppsContext.h"
 #include "manager/SettingsManager.h"
 #include "util/volt_util.h"
@@ -14,6 +15,7 @@ using namespace pixeler;
 
 static const char STR_ERR_MODULE_BROKEN[] = "Модуль пошкоджено, негайно від'єднайте АКБ!";
 static const char STR_ERR_VOLT_DIFF[] = "Помилка читання напруги АКБ";
+static const char STR_ERR_PWM[] = "Помилка керування ШІМ";
 
 static const char STR_MAIN_HINT[] =
     "Click A -> Контекстне меню\n"
@@ -62,6 +64,7 @@ static const float TEMP_PROF_MIN_VOLT = 3.0f;  // Мінімальна напр�
 
 static const unsigned long UPD_READINGS_DELAY_MS = 100LU;  // Затримка між оновленням показників в UI
 static const unsigned long WDT_CHECK_DELAY_MS = 2000UL;
+static constexpr uint32_t WDT_STOP = 1;
 
 static const uint32_t FUN_PWM_FREQ = 40000;
 static const uint32_t OPA_PWM_FREQ = 17000;
@@ -92,12 +95,23 @@ void BattTestContext::update()
 
 BattTestContext::~BattTestContext()
 {
-  ledcWrite(PIN_FUN_PWM, 0);
-  ledcWrite(PIN_OPA_PWM, 0);
+  if (_wdt_task_handle)
+    stopTest();
+
+  if (!ledcWrite(PIN_OPA_PWM, 0))
+    log_e("%s", STR_ERR_PWM);
+
+  if (!ledcWrite(PIN_FUN_PWM, 0))
+    log_e("%s", STR_ERR_PWM);
+
   ledcDetach(PIN_FUN_PWM);
   ledcDetach(PIN_OPA_PWM);
 
-  _i2c.end();
+  const I2C_BusGuard lock(_i2c, pdMS_TO_TICKS(I2C_AWAIT_TIME_MS));
+  if (lock)
+    _i2c.end();
+  else
+    log_e("Шина I2C зайнята");
 }
 
 BattTestContext::BattTestContext() : _ina{INA_ADDR},
@@ -105,16 +119,23 @@ BattTestContext::BattTestContext() : _ina{INA_ADDR},
 {
   pinMode(PIN_PG, INPUT);
 
-  ledcAttach(PIN_FUN_PWM, FUN_PWM_FREQ, PWM_FUN_RES);
-  ledcAttach(PIN_OPA_PWM, OPA_PWM_FREQ, PWM_OPA_RES);
+  if (!ledcAttach(PIN_FUN_PWM, FUN_PWM_FREQ, PWM_FUN_RES) || !ledcAttach(PIN_OPA_PWM, OPA_PWM_FREQ, PWM_OPA_RES) ||
+      !ledcWrite(PIN_OPA_PWM, 0) || !ledcWrite(PIN_FUN_PWM, 0))
+  {
+    showErrLabelTmpl(STR_ERR_PWM);
+    return;
+  }
 
-  turnOnFun();
-  turnOffLoad();
+  const float pg_voltage = readPG();
 
-  float pg_voltage = readPG();
+  bool bus_ready;
+  {
+    const I2C_BusGuard lock(_i2c, pdMS_TO_TICKS(I2C_AWAIT_TIME_MS));
+    bus_ready = lock && _i2c.begin();
+  }
 
-  _i2c.begin();
-  if (!_ina.begin() || !_i2c.hasConnect(INA_ADDR))
+  if (!bus_ready || !_ina.begin() || !_ina.setMaxCurrentShunt(INA_MAX_CURR, INA_SHUNT_R) ||
+      !_ina.setShuntSamples(5) || !_ina.setBusSamples(5))
   {
     log_e("Модуль INA219 не відповідає за вказаною адресою: 0x%02X", INA_ADDR);
     if (pg_voltage > MIN_PG_VOLT)
@@ -125,11 +146,14 @@ BattTestContext::BattTestContext() : _ina{INA_ADDR},
     return;
   }
 
-  _ina.setMaxCurrentShunt(INA_MAX_CURR, INA_SHUNT_R);
-  _ina.setShuntSamples(5);
-  _ina.setBusSamples(5);
+  const float current = _ina.getCurrent();
+  const float voltage = _ina.getBusVoltage();
+  if (_ina.getLastError() || voltage < 0.0f)
+  {
+    showErrLabelTmpl(pg_voltage > MIN_PG_VOLT ? STR_ERR_MODULE_BROKEN : STR_ERR_INA219);
+    return;
+  }
 
-  float current = _ina.getCurrent();
   if (current > MIN_WARNING_CURRENT)
   {
     log_e("Виявлено витік струму в стані спокою: %f A", current);
@@ -137,10 +161,14 @@ BattTestContext::BattTestContext() : _ina{INA_ADDR},
     return;
   }
 
-  if (!checkVoltageDiff(_ina.getBusVoltage(), pg_voltage))
+  if (!checkVoltageDiff(voltage, pg_voltage))
     return;
 
-  turnOffFun();
+  if (!ledcWrite(PIN_FUN_PWM, UINT8_MAX))
+  {
+    showErrLabelTmpl(STR_ERR_PWM);
+    return;
+  }
 
   showMainTmpl();
 }
@@ -149,6 +177,9 @@ BattTestContext::BattTestContext() : _ina{INA_ADDR},
 
 void BattTestContext::showErrLabelTmpl(const String& msg_str)
 {
+  if (_wdt_task_handle || _state_handler == &BattTestContext::handleManualTestState)
+    stopTest();
+
   _state_handler = &BattTestContext::handleErrState;
 
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
@@ -216,7 +247,13 @@ void BattTestContext::handleMainState()
 {
   if (millis() - _readings_upd_ts > UPD_READINGS_DELAY_MS)
   {
-    float voltage = _ina.getBusVoltage();
+    const float voltage = _ina.getBusVoltage();
+    if (_ina.getLastError() || voltage < 0.0f)
+    {
+      showErrLabelTmpl(STR_ERR_INA219);
+      return;
+    }
+
     String volt_str = String(voltage);
     volt_str += "V";
     _voltage_lbl->setText(volt_str);
@@ -392,37 +429,37 @@ void BattTestContext::handleProfileSelectState()
   }
 }
 
+bool BattTestContext::loadProfile(ProfileSetup& profile) const
+{
+  if (_menu->getCurrItemID() == ID_ITEM_TEMP_PROFILE)
+  {
+    profile = {_min_test_voltage, _test_current, _fun_duty};
+  }
+  else if (!SettingsManager::load(&profile, sizeof(profile), _menu->getCurrItemText(), STR_APP_DIR))
+  {
+    return false;
+  }
+
+  return isfinite(profile.min_voltage) && profile.min_voltage >= MIN_TEST_VOLT && profile.min_voltage <= MAX_TEST_VOLT &&
+         isfinite(profile.max_current) && profile.max_current >= 0.0f && profile.max_current <= INA_MAX_CURR &&
+         profile.fun_duty <= MAX_FUN_DUTY;
+}
+
 void BattTestContext::updateProfileHint()
 {
-  uint16_t item_id = _menu->getCurrItemID();
-
-  float hint_voltage = 999.0f;
-  float hint_current = 0.0f;
-  uint8_t hint_fun = 0;
-
-  if (item_id == ID_ITEM_TEMP_PROFILE)
+  ProfileSetup profile;
+  if (!loadProfile(profile))
   {
-    hint_voltage = _min_test_voltage;
-    hint_current = _test_current;
-    hint_fun = _fun_duty;
-  }
-  else
-  {
-    ProfileSetup prof_setup;
-    if (SettingsManager::load(&prof_setup, sizeof(prof_setup), _menu->getCurrItemText(), STR_APP_DIR))
-    {
-      hint_voltage = prof_setup.min_voltage;
-      hint_current = prof_setup.max_current;
-      hint_fun = prof_setup.fun_duty;
-    }
+    _prof_hint_lbl->setText(STR_FAIL);
+    return;
   }
 
-  String hint_str = String(hint_voltage);
+  String hint_str = String(profile.min_voltage);
   hint_str += "V  ";
-  hint_str += hint_current;
+  hint_str += profile.max_current;
   hint_str += "A  ";
   hint_str += "Fun: ";
-  hint_str += hint_fun;
+  hint_str += profile.fun_duty;
 
   _prof_hint_lbl->setText(hint_str);
 }
@@ -505,28 +542,19 @@ void BattTestContext::handleProfileContextMenuState()
     {
       case ID_ITEM_RUN_PROFILE:
       {
-        String profile_name = _menu->getCurrItemText();
-        if (!profile_name.equals(STR_TEMP_PROFILE))
+        ProfileSetup profile;
+        if (!loadProfile(profile))
         {
-          ProfileSetup prof_setup;
-          bool result = SettingsManager::load(&prof_setup, sizeof(prof_setup), _menu->getCurrItemText(), STR_APP_DIR);
-          if (!result)
-          {
-            showToast(STR_FAIL);
-            return;
-          }
-          else
-          {
-            _min_test_voltage = prof_setup.min_voltage;
-            _max_current = prof_setup.max_current;
-            _fun_duty = prof_setup.fun_duty;
-          }
+          showToast(STR_FAIL);
+          return;
         }
 
+        _min_test_voltage = profile.min_voltage;
+        _max_current = profile.max_current;
+        _fun_duty = profile.fun_duty;
         showTestTmpl();
+        break;
       }
-
-      break;
 
       case ID_ITEM_DELETE_PROFILE:
         if (!SettingsManager::remove(_menu->getCurrItemText(), STR_APP_DIR))
@@ -542,32 +570,20 @@ void BattTestContext::handleProfileContextMenuState()
 
       case ID_ITEM_EDIT_PROFILE:
       {
+        ProfileSetup profile;
+        if (!loadProfile(profile))
+        {
+          showToast(STR_FAIL);
+          return;
+        }
+
         _profile_edit_name = _menu->getCurrItemText();
-
-        ProfileSetup prof_setup;
-        if (!_profile_edit_name.equals(STR_TEMP_PROFILE))
-        {
-          if (!SettingsManager::load(&prof_setup, sizeof(prof_setup), _profile_edit_name, STR_APP_DIR))
-          {
-            showToast(STR_FAIL);
-          }
-          else
-          {
-            _profile_edit_min_voltage = prof_setup.min_voltage;
-            _profile_edit_max_current = prof_setup.max_current;
-            _profile_edit_fun_pwm = prof_setup.fun_duty;
-          }
-        }
-        else
-        {
-          _profile_edit_min_voltage = _min_test_voltage;
-          _profile_edit_max_current = _test_current;
-          _profile_edit_fun_pwm = _fun_duty;
-        }
-
+        _profile_edit_min_voltage = profile.min_voltage;
+        _profile_edit_max_current = profile.max_current;
+        _profile_edit_fun_pwm = profile.fun_duty;
         showProfileEditTmpl();
+        break;
       }
-      break;
 
       case ID_ITEM_NEW_PROFILE:
         _profile_edit_name = STR_NEW_PROFILE;
@@ -732,7 +748,7 @@ void BattTestContext::showProfileNameDialog()
   _profile_name_tb->setPos(5, DISPLAY_CUTOUT);
   _profile_name_tb->setCornerRadius(3);
 
-  _keyboard = WidgetCreator::getStandardEnKeyboard(ID_PROF_NAME_KB);
+  _keyboard = _input_keyboard.createDialog(ID_PROF_NAME_KB);
   layout->addWidget(_keyboard);
 
   _keyboard->setPos(0, _profile_name_tb->getBottomYPos() + 5);
@@ -740,39 +756,24 @@ void BattTestContext::showProfileNameDialog()
 
 void BattTestContext::handleProfileNameDialogState()
 {
-  if (_input.isPressed(BtnID::BTN_OK))
+  const auto action = _input_keyboard.handleDialog(*_keyboard, *_profile_name_tb, [](const String&, const String& key)
+                                                   { return !strchr(STR_INVALID_FILENAME_CHARS, key[0]); });
+  if (action == InputKeyboard::Action::NONE)
+    return;
+
+  if (action == InputKeyboard::Action::SUBMIT)
   {
-    String tb_text = _profile_name_tb->getText();
-    if (tb_text.isEmpty() || tb_text.equals(STR_TEMP_PROFILE))
+    const String& name = _profile_name_tb->getText();
+    if (name.isEmpty() || name == STR_TEMP_PROFILE || name == "." || name == "..")
     {
       showToast(STR_ERR_INCORRECT_NAME);
+      return;
     }
-    else
-    {
-      _profile_edit_name = tb_text;
-      showProfileEditTmpl();
-    }
-    return;
+
+    _profile_edit_name = name;
   }
 
-  if (_input.isPressed(BtnID::BTN_BACK))
-  {
-    showProfileEditTmpl();
-    return;
-  }
-
-  if (_input.isHolded(BtnID::BTN_UP))
-    _keyboard->focusUp();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    _keyboard->focusDown();
-  else if (_input.isHolded(BtnID::BTN_RIGHT))
-    _keyboard->focusRight();
-  else if (_input.isHolded(BtnID::BTN_LEFT))
-    _keyboard->focusLeft();
-  else if (_input.isReleased(BtnID::BTN_OK))
-    _profile_name_tb->addChars(_keyboard->getCurrBtnTxt().c_str());
-  else if (_input.isReleased(BtnID::BTN_BACK))
-    _profile_name_tb->removeLastChar();
+  showProfileEditTmpl();
 }
 
 void BattTestContext::showProfileMinVoltDialog()
@@ -974,72 +975,47 @@ void BattTestContext::showManualTestTmpl()
 
   addInstruction(STR_MANUAL_TEST_HINT, 5);
 
-  turnOnFun(_fun_duty);
-  turnOnLoad(_opa_duty);
-
   updateFunPwmLbl();
   updateOpaPwmLbl();
-
-  _test_start_ts = millis();
-  updateTestTime();
+  startTest();
 }
 
 void BattTestContext::handleManualTestState()
 {
-  updateReadings();
-  updateTestTime();
-
-  float pg_voltage = readPG();
-  if (!checkVoltageDiff(_ina_bus_voltage, pg_voltage) || pg_voltage < MIN_PG_VOLT)
-  {
-    turnOffLoad();
-    turnOffFun();
-    return;
-  }
-
   if (_input.isPressed(BTN_BACK))
   {
-    _readings_upd_ts = 0;
-    turnOffLoad();
-    turnOffFun();
+    stopTest();
     showMainTmpl();
     return;
   }
 
+  updateTestTime();
+  const float pg_voltage = readPG();
+  const bool new_reading = !_readings_upd_ts || millis() - _readings_upd_ts >= UPD_READINGS_DELAY_MS;
+  if (new_reading && !updateReadings(pg_voltage))
+    return;
+
+  if (pg_voltage < MIN_PG_VOLT)
+  {
+    stopTest();
+    updateOpaPwmLbl();
+    return;
+  }
+
   if (_input.isHolded(BTN_RIGHT))
-  {
-    incOpaPwm();
-    updateOpaPwmLbl();
-  }
+    adjustLoad(true);
   else if (_input.isHolded(BTN_LEFT))
-  {
-    decOpaPwm();
-    updateOpaPwmLbl();
-  }
+    adjustLoad(false);
   else if (_input.isHolded(BTN_UP))
-  {
-    incFunSpeed();
-    updateFunPwmLbl();
-  }
+    adjustFunSpeed(true);
   else if (_input.isHolded(BTN_DOWN))
-  {
-    decFunSpeed();
-    updateFunPwmLbl();
-  }
+    adjustFunSpeed(false);
 }
 
 // -----------------------------------------------------------------------------------------------------------------------
 
 void BattTestContext::showTestTmpl()
 {
-  xTaskCreatePinnedToCore(wdt_task, "test_wdt", 4 * 512, this, 10, &_wdt_task_handle, 0);
-  if (!_wdt_task_handle)
-  {
-    log_e("%s", STR_ERR_START_TASK);
-    showErrLabelTmpl(STR_ERR_START_TASK);
-    return;
-  }
-
   _state_handler = &BattTestContext::handleTestState;
 
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
@@ -1094,67 +1070,60 @@ void BattTestContext::showTestTmpl()
   layout->addWidget(_test_time_lbl);
   _test_time_lbl->setPos(_capacity_lbl->getXPos(), _capacity_lbl->getBottomYPos() + 5);
 
-  _test_start_ts = millis();
-  _is_working = true;
-  updateTestTime();
-  turnOnFun(_fun_duty);
+  if (xTaskCreatePinnedToCore(wdtTask, "test_wdt", 4 * 512, nullptr, 10, &_wdt_task_handle, 0) != pdPASS)
+  {
+    log_e("%s", STR_ERR_START_TASK);
+    showErrLabelTmpl(STR_ERR_START_TASK);
+    return;
+  }
+
+  startTest();
 }
 
 void BattTestContext::handleTestState()
 {
-  _was_wdt_fed = true;
-
   if (_input.isPressed(BTN_BACK))
   {
-    vTaskDelete(_wdt_task_handle);
-    _wdt_task_handle = nullptr;
-    _readings_upd_ts = 0;
-    turnOffLoad();
-    turnOffFun();
+    stopTest();
     showMainTmpl();
     return;
   }
 
+  if (_wdt_task_handle)
+  {
+    xTaskNotify(_wdt_task_handle, 0, eNoAction);
+    updateTestTime();
+  }
+
+  const float pg_voltage = _wdt_task_handle ? readPG() : 0.0f;
+  const bool new_reading = !_readings_upd_ts || millis() - _readings_upd_ts >= UPD_READINGS_DELAY_MS;
+  if (new_reading && !updateReadings(pg_voltage))
+    return;
+
+  if (!_wdt_task_handle)
+    return;
+
+  if (pg_voltage < MIN_PG_VOLT || _ina_bus_voltage <= _min_test_voltage)
+  {
+    stopTest();
+    return;
+  }
+
   if (_input.isHolded(BTN_UP))
-    incFunSpeed();
+    adjustFunSpeed(true);
   else if (_input.isHolded(BTN_DOWN))
-    decFunSpeed();
+    adjustFunSpeed(false);
 
-  updateReadings(true);
-
-  if (!_is_working)
-    return;
-
-  updateTestTime();
-
-  float pg_voltage = readPG();
-  if (!checkVoltageDiff(_ina_bus_voltage, pg_voltage) || pg_voltage < MIN_PG_VOLT)
-  {
-    turnOffLoad();
-    turnOffFun();
-    return;
-  }
-
-  if (_ina_bus_voltage <= _min_test_voltage)
-  {
-    turnOffLoad();
-    turnOffFun();
-    return;
-  }
-
-  adjustOpaPWM();
+  if (new_reading && _wdt_task_handle)
+    adjustOpaPWM();
 }
 
 void BattTestContext::adjustOpaPWM()
 {
   if (_test_current > _max_current + MAX_CUR_DEV)
-  {
-    decOpaPwm();
-  }
+    adjustLoad(false);
   else if (_test_current < _max_current - MAX_CUR_DEV)
-  {
-    incOpaPwm();
-  }
+    adjustLoad(true);
 }
 
 // -----------------------------------------------------------------------------------------------------------------------
@@ -1164,51 +1133,41 @@ float BattTestContext::readPG()
   return readPinVoltage(PIN_PG, SAMPLES_NUM, R_DIV);
 }
 
-void BattTestContext::incFunSpeed()
+void BattTestContext::adjustFunSpeed(bool increase)
 {
-  if (_fun_duty == 0)
+  if ((increase && _fun_duty == 0) || (!increase && _fun_duty == MAX_FUN_DUTY))
     return;
 
-  --_fun_duty;
-  ledcWrite(PIN_FUN_PWM, _fun_duty);
+  _fun_duty += increase ? -1 : 1;
+  if (!ledcWrite(PIN_FUN_PWM, _fun_duty))
+    showErrLabelTmpl(STR_ERR_PWM);
+  else if (!_wdt_task_handle)
+    updateFunPwmLbl();
 }
 
-void BattTestContext::decFunSpeed()
+void BattTestContext::adjustLoad(bool increase)
 {
-  if (_fun_duty == MAX_FUN_DUTY)
+  if ((increase && _opa_duty == MAX_OPA_DUTY) || (!increase && _opa_duty == 0))
     return;
 
-  ++_fun_duty;
-  ledcWrite(PIN_FUN_PWM, _fun_duty);
-}
-
-void BattTestContext::incOpaPwm()
-{
-  if (_opa_duty == MAX_OPA_DUTY)
-    return;
-
-  if (_opa_duty < 1000)  // З низькою напругою немає сенсу точно налаштовувати
+  if (!increase)
+    --_opa_duty;
+  else if (_opa_duty < 1000)  // З низькою напругою немає сенсу точно налаштовувати
     _opa_duty += 40;
   else if (_opa_duty < 1200)
     _opa_duty += 20;
   else
     ++_opa_duty;
 
-  ledcWrite(PIN_OPA_PWM, _opa_duty);
-}
-
-void BattTestContext::decOpaPwm()
-{
-  if (_opa_duty == 0)
-    return;
-
-  --_opa_duty;
-  ledcWrite(PIN_OPA_PWM, _opa_duty);
+  if (!ledcWrite(PIN_OPA_PWM, _opa_duty))
+    showErrLabelTmpl(STR_ERR_PWM);
+  else if (!_wdt_task_handle)
+    updateOpaPwmLbl();
 }
 
 bool BattTestContext::checkVoltageDiff(float bus_voltage, float pg_voltage)
 {
-  float volt_diff = abs(bus_voltage - pg_voltage);
+  const float volt_diff = fabsf(bus_voltage - pg_voltage);
   if (volt_diff > MAX_VOLT_DIFF)
   {
     log_e("Показники напруги INA219 та PG відрізняються на %f В", volt_diff);
@@ -1219,49 +1178,50 @@ bool BattTestContext::checkVoltageDiff(float bus_voltage, float pg_voltage)
   return true;
 }
 
-void BattTestContext::updateReadings(bool update_capacity)
+bool BattTestContext::updateReadings(float pg_voltage)
 {
-  if (millis() - _readings_upd_ts < UPD_READINGS_DELAY_MS)
-    return;
+  const float voltage = _ina.getBusVoltage();
+  const float current = fabsf(_ina.getCurrent());
+  if (_ina.getLastError() || voltage < 0.0f)
+  {
+    showErrLabelTmpl(STR_ERR_INA219);
+    return false;
+  }
 
-  float voltage = _ina.getBusVoltage();
-  _ina_bus_voltage = voltage;  // Зберігаємо для перевірки стану INA219
+  const bool active = _wdt_task_handle || _state_handler == &BattTestContext::handleManualTestState;
+  if (active && !checkVoltageDiff(voltage, pg_voltage))
+    return false;
+
+  const uint32_t now = millis();
+  _ina_bus_voltage = voltage;
+
   String volt_str = String(voltage);
   volt_str += "V";
   _voltage_lbl->setText(volt_str);
 
-  float current = abs(_ina.getCurrent());
-  _test_current = current;  // Зберігаємо для тимчасового/нового профілю
   String current_str = String(current);
   current_str += "A";
   _current_lbl->setText(current_str);
 
-  float power = voltage * current;
+  const float power = voltage * current;
   String power_str = String(power);
   power_str += "W";
   _power_lbl->setText(power_str);
 
-  if (update_capacity)
-    updateCapacity(current);
+  if (_wdt_task_handle)
+    updateCapacity(current, _readings_upd_ts ? now - _readings_upd_ts : 0);
 
-  _readings_upd_ts = millis();
+  if (active)
+    _test_current = current;
+
+  _readings_upd_ts = now;
+  return true;
 }
 
-void BattTestContext::updateCapacity(float current)
+void BattTestContext::updateCapacity(float current, uint32_t elapsed_ms)
 {
-  if (_readings_upd_ts == 0)
-  {
-    _capacity_mah = 0;
-    _prev_current = current;
-    return;
-  }
-
-  // Метод трапецій(середнє арифметичне)
-  const double average_current = 0.5 * (static_cast<double>(_prev_current) + current);
-  _prev_current = current;
-
-  const uint32_t elapsed_ms = millis() - _readings_upd_ts;
-  _capacity_mah += fabs(average_current) * elapsed_ms / 3600.0;
+  const float average_current = 0.5f * (_test_current + current);
+  _capacity_mah += average_current * elapsed_ms / 3600.0f;
 
   String capacity_str = String(_capacity_mah);
   capacity_str += "mAh";
@@ -1273,10 +1233,10 @@ void BattTestContext::updateTestTime()
   if (millis() - _upd_test_time_ts < 1000)
     return;
 
-  const unsigned int total_time = millis() - _test_start_ts;
+  const uint32_t total_time = millis() - _test_start_ts;
   String test_time_str;
 
-  uint32_t minutes = floor(static_cast<float>(total_time) / 60000);
+  const uint32_t minutes = total_time / 60000;
   if (minutes < 100)
     test_time_str += "0";
   if (minutes < 10)
@@ -1285,7 +1245,7 @@ void BattTestContext::updateTestTime()
 
   test_time_str += ":";
 
-  uint32_t sec = static_cast<float>(total_time - minutes * 60000) / 1000;
+  const uint32_t sec = total_time / 1000 % 60;
 
   if (sec < 10)
     test_time_str += "0";
@@ -1312,51 +1272,52 @@ void BattTestContext::updateOpaPwmLbl()
 
 // -----------------------------------------------------------------------------------------------------------------------
 
-void BattTestContext::turnOnFun(uint8_t duty)
+void BattTestContext::startTest()
 {
-  ledcWrite(PIN_FUN_PWM, duty);
+  _test_start_ts = millis();
+  _upd_test_time_ts = _test_start_ts;
+  _readings_upd_ts = 0;
+  _test_time_lbl->setText("000:00");
+
+  if (!ledcWrite(PIN_FUN_PWM, _fun_duty))
+    showErrLabelTmpl(STR_ERR_PWM);
 }
 
-void BattTestContext::turnOffFun()
+void BattTestContext::disableOutputs()
 {
-  ledcWrite(PIN_FUN_PWM, UINT8_MAX);
+  if (!ledcWrite(PIN_OPA_PWM, 0))
+    log_e("%s", STR_ERR_PWM);
+
+  if (!ledcWrite(PIN_FUN_PWM, UINT8_MAX))
+    log_e("%s", STR_ERR_PWM);
 }
 
-void BattTestContext::turnOnLoad(uint16_t pwm_duty)
+void BattTestContext::stopTest()
 {
-  if (pwm_duty > MAX_OPA_DUTY)
-  {
-    log_e("Некоректне значення opa_duty: %u", pwm_duty);
-    pwm_duty = 0;
-  }
-
-  ledcWrite(PIN_OPA_PWM, pwm_duty);
-}
-
-void BattTestContext::turnOffLoad()
-{
-  _is_working = false;
+  disableOutputs();
   _opa_duty = 0;
 
-  ledcWrite(PIN_OPA_PWM, 0);
+  if (_wdt_task_handle)
+  {
+    xTaskNotify(_wdt_task_handle, WDT_STOP, eSetBits);
+    _wdt_task_handle = nullptr;
+  }
 }
 // -----------------------------------------------------------------------------------------------------------------------
 
-void BattTestContext::wdt_task(void* arg)
+void BattTestContext::wdtTask(void*)
 {
-  BattTestContext* self = static_cast<BattTestContext*>(arg);
-
-  while (1)
+  uint32_t notification = 0;
+  while (xTaskNotifyWait(0, UINT32_MAX, &notification, pdMS_TO_TICKS(WDT_CHECK_DELAY_MS)) == pdTRUE)
   {
-    delay(WDT_CHECK_DELAY_MS);
-    if (!self->_was_wdt_fed)
+    if (notification == WDT_STOP)
     {
-      self->turnOffLoad();
-      self->turnOffFun();
-      log_e("Основна задача не відповідає. Можливо, датчики несправні. Тестування зупинено");
-      esp_restart();
+      vTaskDelete(nullptr);
+      return;
     }
-
-    self->_was_wdt_fed = false;
   }
+
+  disableOutputs();
+  log_e("Основна задача не відповідає. Можливо, датчики несправні. Тестування зупинено");
+  esp_restart();
 }

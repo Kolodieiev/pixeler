@@ -1,18 +1,15 @@
 #pragma once
 
-#include "context/IContext.h"
+#include "../InputKeyboard.h"
+#include "lib/lua/context/LuaContext.h"
 #include "lib/server/FileServer/FileServer.h"
 #include "manager/FileManager.h"
 #include "manager/file/FileExplorer.h"
 #include "manager/res/ImageResource.h"
-//
-#include "lib/lua/context/LuaContext.h"
-#include "widget/notification/Notification.h"
-//
 #include "widget/image/Image.h"
-#include "widget/keyboard/Keyboard.h"
 #include "widget/menu/DynamicMenu.h"
 #include "widget/menu/FixedMenu.h"
+#include "widget/notification/Notification.h"
 #include "widget/progress/ProgressBar.h"
 #include "widget/scrollbar/ScrollBar.h"
 #include "widget/text/TextBox.h"
@@ -24,15 +21,25 @@ class EditorContext;
 class FilesContext : public IContext
 {
 public:
+  /** @brief Відкриває корінь SD-карти або показує помилку доступу. */
   FilesContext();
-  virtual ~FilesContext();
+
+  /** @brief Звільняє ресурси контексту. */
+  ~FilesContext() override;
 
 protected:
-  virtual bool loop() override;
-  virtual void update() override;
+  /**
+   * @brief Передає керування активному редактору або скрипту.
+   *
+   * @return true для оновлення менеджера, false під час роботи вкладеного контексту.
+   */
+  bool loop() override;
+
+  /** @brief Викликає обробник активного екрана. */
+  void update() override;
 
 private:
-  enum Widget_ID : uint8_t
+  enum WidgetId : uint8_t
   {
     ID_SCROLLBAR = 1,
     ID_DYNAMIC_MENU,
@@ -49,7 +56,7 @@ private:
     ID_CONTEXT_SCROLLBAR,
   };
 
-  enum Item_ID : uint8_t
+  enum ItemId : uint8_t
   {
     ID_ITEM_UPDATE = 1,
     ID_ITEM_PASTE,
@@ -57,6 +64,7 @@ private:
     ID_ITEM_COPY,
     ID_ITEM_REMOVE,
     ID_ITEM_NEW_DIR,
+    ID_ITEM_NEW_FILE,
     ID_ITEM_EXECUTE,
     ID_ITEM_SET_WALLPP,
     ID_ITEM_RENAME,
@@ -69,103 +77,229 @@ private:
     ID_ITEM_SHOW_HIDDEN,
   };
 
-  enum Mode : uint8_t
+  using StateHandler = void (FilesContext::*)();
+
+  enum class Action : uint8_t
   {
-    MODE_NAVIGATION = 0,
-    MODE_LUA,
-    MODE_EDITOR,
-    MODE_NOTIFICATION,
-    MODE_COPYING,
-    MODE_REMOVING,
-    MODE_MOVING,
-    MODE_CONTEXT_MENU,
-    MODE_SETTINGS,
-    MODE_NEW_DIR_DIALOG,
-    MODE_RENAME_DIALOG,
-    MODE_SD_UNCONN,
-    MODE_CANCELING,
-    MODE_IMAGE_PREVIEW,
-    MODE_FILE_SERVER
+    NONE,
+    HOLD_OK,
+    HOLD_BACK,
+    UP,
+    DOWN,
+    RIGHT,
+    LEFT,
+    OK,
+    BACK
   };
-  //
-  String makePathFromBreadcrumbs() const;
-  //
+
+  /**
+   * @brief Зчитує кнопки у порядку їх пріоритету.
+   *
+   * @return Перша доступна дія або NONE за відсутності вводу.
+   */
+  Action readAction() const;
+
+  /** @brief Обробляє переміщення списком і відкриття файлів. */
+  void handleNavigationInput();
+
+  /** @brief Обробляє навігацію контекстним меню. */
+  void handleMenuInput();
+
+  /** @brief Виконує вибрану команду контекстного меню. */
+  void selectMenuItem();
+
+  /** @brief Обробляє зміну налаштувань і повернення до списку. */
+  void handleSettingsInput();
+
+  /** @brief Обробляє введення імені, підтвердження та скасування. */
+  void handleDialogInput();
+
+  /** @brief Закриває повідомлення скрипту за натисканням OK. */
+  void handleNotificationInput();
+
+  /** @brief Повертається до вибраного файлу після перегляду. */
+  void handlePreviewInput();
+
+  /** @brief Зупиняє сервер за натисканням BACK. */
+  void handleServerInput();
+
+  /** @brief Повертається до головного меню з екрана помилки SD. */
+  void handleSdErrorInput();
+
+  /** @brief Обробляє скасування та оновлює повідомлення файлової операції. */
+  void handleTaskInput();
+
+  /** @brief Створює екран списку з інформацією про файл. */
   void showFilesTmpl();
+
+  /** @brief Показує індикатор копіювання. */
   void showCopyingTmpl();
-  void showRemovingTmpl();
-  void showCancelingTmpl();
+
+  /**
+   * @brief Показує повідомлення про видалення або скасування.
+   *
+   * @param message Текст стану операції.
+   */
+  void showTaskMessage(const char* message);
+
+  /** @brief Показує помилку доступу до SD-карти. */
   void showSDErrTmpl();
-  void showServerTmpl();
-  //
+
+  /**
+   * @brief Показує адресу сервера і QR-код.
+   *
+   * @param address Адреса запущеного сервера.
+   */
+  void showServerTmpl(const String& address);
+
+  /** @brief Формує меню доступних команд. */
   void showContextMenu();
+
+  /**
+   * @brief Додає команди для вибраного файлу чи каталогу.
+   *
+   * @param entry Вибраний запис каталогу.
+   */
+  void addEntryCommands(const FileInfo& entry);
+
+  /**
+   * @brief Додає стандартний пункт контекстного меню.
+   *
+   * @param id Ідентифікатор пункту.
+   * @param text Текст пункту.
+   */
+  void addContextMenuItem(uint16_t id, const char* text);
+
+  /** @brief Закриває меню і відновлює навігацію. */
   void hideContextMenu();
+
   /**
    * @brief Відкриває налаштування файлового менеджера.
    */
   void showSettings();
-  //
-  void keyboardClickHandler();
-  void showDialog(Mode mode);
-  void hideDialog();
-  //
-  void prepareFileMoving();
-  void prepareFileCopying();
+
+  /**
+   * @brief Відкриває діалог створення або перейменування файлу чи каталогу.
+   *
+   * @param command Команда контекстного меню.
+   */
+  void showDialog(ItemId command);
+
+  /** @brief Вставляє підготовлений файл або каталог. */
   void pasteFile();
-  void removeFile();
-  //
-  void ok();
-  void back();
-  void up();
-  void down();
+
+  /**
+   * @brief Підписується на події менеджера лише на час копіювання або видалення.
+   *
+   * @param command Операція, яку потрібно запустити.
+   */
+  void startFileTask(ItemId command);
+
+  /** @brief Оновлює розмір і позицію вибраного файлу. */
   void updateFileInfo();
-  //
-  void exit();
-  //
-  void openNextLevel();
-  void openPrevlevel();
-  //
+
+  /** @brief Повертається до батьківського каталогу або головного меню. */
+  void openParentDirectory();
+
+  /**
+   * @brief Знаходить позицію запису для відновлення фокуса після зміни списку.
+   *
+   * @param name Ім'я попередньо вибраного запису.
+   * @param fallback Позиція на випадок відсутності запису.
+   * @return Індекс запису або запасна позиція.
+   */
+  uint16_t findEntryPosition(const String& name, uint16_t fallback) const;
+
+  /** @brief Повторно читає поточний каталог. */
   void indexCurDir();
+
+  /**
+   * @brief Заповнює сторінку списку та відновлює фокус.
+   *
+   * @param file_pos Позиція запису від нуля.
+   */
   void fillFilesTmpl(uint16_t file_pos = 0);
-  void saveDialogResult();
 
+  /**
+   * @brief Формує сторінку пунктів файлового меню.
+   *
+   * @param[out] items Пункти сторінки.
+   * @param file_pos Індекс першого запису.
+   * @param size Максимальна кількість пунктів.
+   */
   void makeMenuFilesItems(std::vector<MenuItem*>& items, uint16_t file_pos, uint8_t size);
-  //
-  void startFileServer(FileServer::ServerMode mode, bool in_back = false);
-  void stopFileServer();
 
-  void taskDoneHandler(bool result);
-  static void taskDone(bool result, void* arg);
-  //
-  void handleNextItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id);
+  /**
+   * @brief Запускає обмін файлами в поточному каталозі.
+   *
+   * @param mode Режим передавання чи приймання.
+   * @param in_back Чи працювати без екрана QR-коду.
+   */
+  void startFileServer(FileServer::ServerMode mode, bool in_back = false);
+
+  /**
+   * @brief Відновлює список після завершення операції.
+   *
+   * @param result Результат файлової операції.
+   */
+  void finishTaskState(bool result);
+
+  /**
+   * @brief Завантажує наступну сторінку.
+   *
+   * @param[out] items Пункти сторінки.
+   * @param size Кількість пунктів.
+   * @param cur_id Ідентифікатор останнього видимого запису.
+   * @param[in,out] arg Контекст файлового менеджера.
+   */
   static void onNextItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id, void* arg);
-  //
-  void handlePrevItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id);
+
+  /**
+   * @brief Завантажує попередню сторінку.
+   *
+   * @param[out] items Пункти сторінки.
+   * @param size Кількість пунктів.
+   * @param cur_id Ідентифікатор першого видимого запису.
+   * @param[in,out] arg Контекст файлового менеджера.
+   */
   static void onPrevItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id, void* arg);
-  //
+  /**
+   * @brief Показує коротке повідомлення про результат операції.
+   *
+   * @param result Ознака успіху.
+   */
   void showResultToast(bool result);
-  //
-  void createNotificationObj();
-  //
-  void runServerInBg();
+  /**
+   * @brief Відкриває повідомлення від скрипту Lua.
+   *
+   * @param message Текст повідомлення.
+   */
+  void showScriptMessage(const String& message);
+
+  /** @brief Завантажує і запускає вибраний Lua-скрипт. */
   void executeScript();
-  void saveWallppSettings();
+
+  /** @brief Зберігає шлях до зображення для шпалер. */
+  void saveWallpaperSettings();
+
   /**
    * @brief Відкриває попередній перегляд вибраного зображення.
+   *
+   * @param path Шлях до зображення.
    */
-  void showImagePreview();
+  void showImagePreview(const String& path);
+
   /**
-   * @brief Відкриває вибраний файл у переглядачі або редакторі.
+   * @brief Відкриває вибраний файл у відповідному переглядачі або редакторі.
    */
   void openSelectedFile();
-
-  // static void keyPressedHandler(const EspUsbHostKeyboardEvent& event, void* arg);
 
 private:
   FileServer _server;
 
-  String _path_from;
-  String _name_from;
-  String _copy_to_path;
+  StateHandler _state_handler{&FilesContext::handleNavigationInput};
+  String _source_path;
+  String _source_name;
   String _old_name;
   String _settings_selected_name;
   FileExplorer _explorer;
@@ -174,18 +308,17 @@ private:
 
   LuaContext* _lua_context{nullptr};
   EditorContext* _editor_context{nullptr};
-  Notification* _notification{nullptr};
-  Image* _ico_txt{nullptr};
+  Notification* _script_notice{nullptr};
   Image* _ico_audio{nullptr};
+  Image* _ico_txt{nullptr};
   Image* _ico_img{nullptr};
   Label* _msg_lbl{nullptr};
-  Image* _qr_img{nullptr};
   uint16_t* _qr_img_buff{nullptr};
   FixedMenu* _context_menu{nullptr};
   FixedMenu* _settings_menu{nullptr};
   ScrollBar* _context_scrollbar{nullptr};
   ScrollBar* _scrollbar{nullptr};
-  ProgressBar* _task_progress{nullptr};
+  ProgressBar* _task_progress_bar{nullptr};
   DynamicMenu* _files_list{nullptr};
   Image* _dir_img{nullptr};
   ImageResource* _preview_resource{nullptr};
@@ -195,18 +328,13 @@ private:
   Label* _file_pos_lbl{nullptr};
 
   unsigned long _upd_msg_time{0};
-  uint16_t _qr_width{0};
   uint16_t _remove_pos{0};
   uint16_t _preview_file_pos{0};
 
-  Mode _mode{MODE_NAVIGATION};
+  ItemId _dialog_command{ID_ITEM_NEW_DIR};
+  ItemId _transfer_command{ID_ITEM_COPY};
   uint8_t _upd_counter{0};
-  bool _is_dir{false};
-  bool _has_moving_file{false};
-  bool _has_copying_file{false};
-  bool _dialog_success_res{false};
-  bool _task_runnning{false};
-  bool _task_done{false};
-  bool _task_done_result{false};
+  InputKeyboard _input_keyboard;
+  bool _canceling{false};
   bool _removal_pending{false};
 };

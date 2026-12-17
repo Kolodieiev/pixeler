@@ -1,7 +1,7 @@
 #pragma once
 
+#include "../../InputKeyboard.h"
 #include "context/IContext.h"
-#include "widget/keyboard/Keyboard.h"
 #include "widget/text/TextBox.h"
 
 using namespace pixeler;
@@ -10,14 +10,14 @@ class PrefFileServerContext : public IContext
 {
 public:
   PrefFileServerContext();
-  virtual ~PrefFileServerContext() {}
+  virtual ~PrefFileServerContext() override {}
 
 protected:
   virtual bool loop() override;
   virtual void update() override;
 
 private:
-  enum Widget_ID : uint8_t
+  enum WidgetId : uint8_t
   {
     ID_NAVBAR = 2,
     ID_LBL_SSID,
@@ -34,39 +34,29 @@ private:
     MODE_DIALOG
   };
 
-  Label* _ssid_lbl;
-  TextBox* _ssid_txt;
-  String _ssid_str;
+  String _ssid;
+  String _pwd;
+  Label* _ssid_lbl{nullptr};
+  TextBox* _ssid_txt{nullptr};
+  Label* _pwd_lbl{nullptr};
+  TextBox* _pwd_txt{nullptr};
+  Keyboard* _keyboard{nullptr};
+  TextBox* _dialog_txt{nullptr};
 
-  Label* _pwd_lbl;
-  TextBox* _pwd_txt;
-  String _pwd_str;
-
-  Keyboard* _keyboard;
-
-  TextBox* _dialog_txt;
-
+  InputKeyboard _input_keyboard;
   bool _is_ssid_edit = true;
 
   Mode _mode = MODE_MAIN;
 
+  /** @brief Показує налаштування точки доступу. */
   void showMainTmpl();
+
+  /** @brief Показує редактор вибраного поля. */
   void showDialogTmpl();
+
+  /** @brief Зберігає введене значення та повертає до полів. */
   void hideDialog();
-  void saveSettings();
 
-  void up();
-  void down();
-  void left();
-  void right();
-
-  void ok();
-  void okPressed();
-
-  void back();
-  void backPressed();
-
+  /** @brief Перемикає фокус між SSID та паролем. */
   void changeTbFocus();
-
-  void keyboardClickHandler();
 };

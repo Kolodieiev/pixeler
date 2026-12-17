@@ -7,17 +7,32 @@
 
 namespace chess
 {
-  static const uint8_t MENU_ITEM_NUM{5};
+  static constexpr uint16_t ID_MAIN_MENU{1};
+  static constexpr uint16_t ID_DIALOG_TITLE{2};
+  static constexpr uint16_t ID_DIALOG_TEXT{3};
+  static constexpr uint16_t ID_DIALOG_KEYBOARD{4};
+  static constexpr uint8_t MENU_ROWS{5};
+  static constexpr uint8_t ROW_HEIGHT_REDUCTION{2};
+  static constexpr uint8_t DIALOG_MARGIN{5};
+  static constexpr uint8_t FIELD_HEIGHT{40};
+  static constexpr uint8_t FIELD_TEXT_SIZE{2};
+  static constexpr uint8_t FIELD_RADIUS{3};
+
+  struct ChessSetting
+  {
+    const char* title;
+    const char* key;
+  };
+
+  static constexpr ChessSetting SETTINGS[]{
+      {STR_NICKNAME, STR_PREF_NICKNAME},
+      {STR_SERV_NAME, STR_PREF_SERVER_SSID},
+      {STR_SERV_PWD, STR_PREF_SERVER_PWD}};
 
   PrefChessContext::PrefChessContext()
   {
     setCpuFrequency(FREQ_MIN);
-
-    showMainTmpl();
-  }
-
-  PrefChessContext::~PrefChessContext()
-  {
+    showMainMenu();
   }
 
   bool PrefChessContext::loop()
@@ -30,201 +45,91 @@ namespace chess
     (this->*_state_handler)();
   }
 
-  void PrefChessContext::showMainTmpl()
+  void PrefChessContext::showMainMenu()
   {
-    _state_handler = &PrefChessContext::procMainMenu;
-
     EmptyLayout* layout = WidgetCreator::getEmptyLayout();
     setLayout(layout);
+    _keyboard = nullptr;
+    _field = nullptr;
 
-    FixedMenu* menu = new FixedMenu(ID_MAIN_MENU);
-    layout->addWidget(menu);
-    menu->setBackColor(COLOR_MAIN_BACK);
-    menu->setWidth(UI_WIDTH);
-    menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
-    menu->setPos(0, DISPLAY_CUTOUT);
-    menu->setItemHeight((menu->getHeight() - 4) / MENU_ITEM_NUM);
-    menu->setLooped(true);
+    _menu = new FixedMenu(ID_MAIN_MENU);
+    layout->addWidget(_menu);
+    _menu->setBackColor(COLOR_MAIN_BACK);
+    _menu->setWidth(UI_WIDTH);
+    _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+    _menu->setPos(0, DISPLAY_CUTOUT);
+    _menu->setItemHeight(_menu->getHeight() / MENU_ROWS - ROW_HEIGHT_REDUCTION);
+    _menu->setLooped(true);
 
-    // nick
-    MenuItem* nick_item = WidgetCreator::getMenuItem(ID_ITEM_NICK);
-    menu->addItem(nick_item);
+    uint16_t id = 1;
+    for (const ChessSetting& setting : SETTINGS)
+    {
+      MenuItem* item = WidgetCreator::getMenuItem(id++);
+      _menu->addItem(item);
+      item->setLabel(WidgetCreator::getItemLabel(setting.title, font_10x20));
+    }
 
-    Label* nick_lbl = WidgetCreator::getItemLabel(STR_NICKNAME, font_10x20);
-    nick_item->setLabel(nick_lbl);
-
-    // serv name
-    MenuItem* serv_name_item = WidgetCreator::getMenuItem(ID_ITEM_SERV_NAME);
-    menu->addItem(serv_name_item);
-
-    Label* serv_name_lbl = WidgetCreator::getItemLabel(STR_SERV_NAME, font_10x20);
-    serv_name_item->setLabel(serv_name_lbl);
-
-    // serv pwd
-    MenuItem* serv_pwd_item = WidgetCreator::getMenuItem(ID_ITEM_SERV_PWD);
-    menu->addItem(serv_pwd_item);
-
-    Label* serv_pwd_lbl = WidgetCreator::getItemLabel(STR_SERV_PWD, font_10x20);
-    serv_pwd_item->setLabel(serv_pwd_lbl);
+    _state_handler = &PrefChessContext::handleMenuInput;
   }
 
-  void PrefChessContext::procMainMenu()
+  void PrefChessContext::handleMenuInput()
   {
-    FixedMenu* menu = getLayout()->getWidgetByID(ID_MAIN_MENU)->castTo<FixedMenu>();
-
     if (_input.isHolded(BtnID::BTN_UP))
-    {
-      menu->focusUp();
-    }
+      _menu->focusUp();
     else if (_input.isHolded(BtnID::BTN_DOWN))
-    {
-      menu->focusDown();
-    }
+      _menu->focusDown();
     else if (_input.isReleased(BtnID::BTN_OK))
-    {
-      uint16_t id = menu->getCurrItemID();
-
-      switch (id)
-      {
-        case ID_ITEM_NICK:
-          showDialogNicknameTmpl();
-          break;
-
-        case ID_ITEM_SERV_NAME:
-          showDialogServNameTmpl();
-          break;
-
-        case ID_ITEM_SERV_PWD:
-          showDialogServPwdTmpl();
-          break;
-      }
-    }
+      showSettingDialog();
     else if (_input.isReleased(BtnID::BTN_BACK))
-    {
       openContext(new ChessContext());
-    }
   }
 
-  void PrefChessContext::showDialogNicknameTmpl()
+  void PrefChessContext::showSettingDialog()
   {
-    String _client_nick = SettingsManager::get(STR_PREF_NICKNAME, STR_CHESS_GAME_DIR);
-    _dialog_id = DIALOG_ID_NICK;
-    addDialog(STR_NICKNAME, _client_nick);
-  }
-
-  void PrefChessContext::showDialogServNameTmpl()
-  {
-    String _serv_ssid = SettingsManager::get(STR_PREF_SERVER_SSID, STR_CHESS_GAME_DIR);
-    _dialog_id = DIALOG_ID_SERV_NAME;
-    addDialog(STR_SERV_NAME, _serv_ssid);
-  }
-
-  void PrefChessContext::showDialogServPwdTmpl()
-  {
-    String _serv_pwd = SettingsManager::get(STR_PREF_SERVER_PWD, STR_CHESS_GAME_DIR);
-    _dialog_id = DIALOG_ID_SERV_PWD;
-    addDialog(STR_SERV_PWD, _serv_pwd);
-  }
-
-  void PrefChessContext::addDialog(const String& title_txt, const String& start_txt)
-  {
-    _state_handler = &PrefChessContext::handleDialogInput;
+    const ChessSetting& setting = SETTINGS[_menu->getCurrFocusPos()];
+    _setting_key = setting.key;
+    const String value = SettingsManager::get(_setting_key, STR_CHESS_GAME_DIR);
 
     EmptyLayout* layout = WidgetCreator::getEmptyLayout();
     setLayout(layout);
+    _menu = nullptr;
 
-    Label* title_lbl = new Label(ID_DIALOG_LBL);
-    layout->addWidget(title_lbl);
-    title_lbl->setText(title_txt);
-    title_lbl->setAlign(IWidget::ALIGN_CENTER);
-    title_lbl->setGravity(IWidget::GRAVITY_CENTER);
-    title_lbl->setWidth(UI_WIDTH);
-    title_lbl->setBackColor(COLOR_MAIN_BACK);
-    title_lbl->setTextColor(THEME_TEXT_ACCENT);
-    title_lbl->setAutoscroll(true);
+    Label* title = WidgetCreator::getWindowHeader(ID_DIALOG_TITLE, setting.title);
+    layout->addWidget(title);
+    title->setTextColor(THEME_TEXT_ACCENT);
+    title->setAutoscroll(true);
 
-    TextBox* dialog_txt = new TextBox(ID_DIALOG_TEXT);
-    dialog_txt->setHintColor(THEME_INPUT_HINT);
-    layout->addWidget(dialog_txt);
-    dialog_txt->setText(start_txt);
-    dialog_txt->setHPadding(5);
-    dialog_txt->setWidth(UI_WIDTH - 10);
-    dialog_txt->setHeight(40);
-    dialog_txt->setBackColor(THEME_INPUT_BACK);
-    dialog_txt->setTextColor(THEME_INPUT_TEXT);
-    dialog_txt->setTextSize(2);
-    dialog_txt->setPos(5, title_lbl->getYPos() + title_lbl->getHeight() + 5);
-    dialog_txt->setCornerRadius(3);
+    _field = new TextBox(ID_DIALOG_TEXT);
+    layout->addWidget(_field);
+    _field->setHintColor(THEME_INPUT_HINT);
+    _field->setText(value);
+    _field->setHPadding(DIALOG_MARGIN);
+    _field->setWidth(UI_WIDTH - 2 * DIALOG_MARGIN);
+    _field->setHeight(FIELD_HEIGHT);
+    _field->setBackColor(THEME_INPUT_BACK);
+    _field->setTextColor(THEME_INPUT_TEXT);
+    _field->setTextSize(FIELD_TEXT_SIZE);
+    _field->setPos(DIALOG_MARGIN, title->getHeight() + DIALOG_MARGIN);
+    _field->setCornerRadius(FIELD_RADIUS);
 
-    Keyboard* keyboard = WidgetCreator::getStandardEnKeyboard(ID_DIALOG_KB);
-    layout->addWidget(keyboard);
-    keyboard->setPos(0, dialog_txt->getYPos() + dialog_txt->getHeight() + 5);
+    _keyboard = _input_keyboard.createDialog(ID_DIALOG_KEYBOARD);
+    layout->addWidget(_keyboard);
+    _keyboard->setPos(0, _field->getYPos() + _field->getHeight() + DIALOG_MARGIN);
+    _state_handler = &PrefChessContext::handleDialogInput;
   }
 
   void PrefChessContext::handleDialogInput()
   {
-    Keyboard* keyboard = getLayout()->getWidgetByID(ID_DIALOG_KB)->castTo<Keyboard>();
-    TextBox* dialog_txt = getLayout()->getWidgetByID(ID_DIALOG_TEXT)->castTo<TextBox>();
-
-    if (_input.isHolded(BtnID::BTN_UP))
+    const auto action = _input_keyboard.handleDialog(*_keyboard, *_field);
+    if (action == InputKeyboard::Action::SUBMIT)
     {
-      keyboard->focusUp();
+      const bool saved = SettingsManager::set(_setting_key, _field->getText(), STR_CHESS_GAME_DIR);
+      showMainMenu();
+      showToast(saved ? STR_SUCCESS : STR_FAIL);
     }
-    else if (_input.isHolded(BtnID::BTN_DOWN))
+    else if (action == InputKeyboard::Action::CANCEL)
     {
-      keyboard->focusDown();
+      showMainMenu();
     }
-    else if (_input.isHolded(BtnID::BTN_LEFT))
-    {
-      keyboard->focusLeft();
-    }
-    else if (_input.isHolded(BtnID::BTN_RIGHT))
-    {
-      keyboard->focusRight();
-    }
-    else if (_input.isReleased(BtnID::BTN_OK))
-    {
-      dialog_txt->addChars(keyboard->getCurrBtnTxt().c_str());
-    }
-    else if (_input.isReleased(BtnID::BTN_BACK))
-    {
-      dialog_txt->removeLastChar();
-    }
-    else if (_input.isPressed(BtnID::BTN_OK))
-    {
-
-      String tb_txt = dialog_txt->getText();
-      saveDialogResult(tb_txt);
-    }
-    else if (_input.isPressed(BtnID::BTN_BACK))
-    {
-      showMainTmpl();  // Повертаємось до вікна налаштувань
-    }
-  }
-
-  void PrefChessContext::saveDialogResult(String& result_str)
-  {
-    const char* PREF_FIELD_NAME = nullptr;
-    switch (_dialog_id)
-    {
-      case DIALOG_ID_NICK:
-        PREF_FIELD_NAME = STR_PREF_NICKNAME;
-        break;
-
-      case DIALOG_ID_SERV_NAME:
-        PREF_FIELD_NAME = STR_PREF_SERVER_SSID;
-        break;
-
-      case DIALOG_ID_SERV_PWD:
-        PREF_FIELD_NAME = STR_PREF_SERVER_PWD;
-        break;
-    }
-
-    showMainTmpl();
-
-    if (PREF_FIELD_NAME && SettingsManager::set(PREF_FIELD_NAME, result_str, STR_CHESS_GAME_DIR))
-      showToast(STR_SUCCESS);
-    else
-      showToast(STR_FAIL);
   }
 }  // namespace chess

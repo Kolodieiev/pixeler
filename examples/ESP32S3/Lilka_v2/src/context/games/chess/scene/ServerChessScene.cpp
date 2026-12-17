@@ -4,17 +4,21 @@
 
 namespace chess
 {
-  static const uint8_t PACK_RESEND_ATTEMPTS{20};
+  static constexpr bool ROTATE_EACH_TURN{false};
+  static constexpr bool WHITE_SIDE{true};
+  static constexpr char UNKNOWN_PACKET[] = "Невідомий підтип пакета: ";
+  static constexpr char OBSERVER_ACTION[] = "Спостерігач надіслав ігрову команду";
+  static constexpr char POST_ERROR[] = "Не вдалося передати подію клієнта шаховій сцені";
 
-  ServerChessScene::ServerChessScene(DataStream& stored_objs,
-                                     GameServer& server,
-                                     const IPAddress& main_client_ip)
-      : IChessScene(stored_objs, false, true),
+  ServerChessScene::ServerChessScene(DataStream& stored_objs, GameServer& server, const IPAddress& main_client_ip)
+      : IChessScene(stored_objs, ROTATE_EACH_TURN, WHITE_SIDE),
         _server{server},
-        MAIN_CLIENT_IP(main_client_ip)
+        _MAIN_CLIENT_IP{main_client_ip}
   {
-    subscribeServerHandlers();
-    startGame();
+    _scene_ui.setWaitingForOpponent(true);
+    _server.onGameData(onGameData, this);
+    _server.onDisconnect(onDisconnect, this);
+    _server.broadcastStartGame();
   }
 
   ServerChessScene::~ServerChessScene()
@@ -25,8 +29,7 @@ namespace chess
   void ServerChessScene::update()
   {
     IChessScene::update();
-    _server.requestAcks();
-    if (_opponent_disconnected)
+    if (_opponent_disconnected || _input.isPressed(BtnID::BTN_BACK))
     {
       stopGame();
       return;
@@ -35,33 +38,8 @@ namespace chess
     (this->*_state_handler)();
   }
 
-  void ServerChessScene::onTriggered(uint16_t id)
+  void ServerChessScene::onTriggered(uint16_t)
   {
-    // тригери в грі відсутні, тому обробник порожній
-  }
-
-  //----------------------------------------------------------------------------------------------------------
-
-  void ServerChessScene::subscribeServerHandlers()
-  {
-    _server.onGameData(onDataHandler, this);
-    _server.onDisconnect(onDisconnectHandler, this);
-  }
-
-  void ServerChessScene::unsubscribeServerHandlers()
-  {
-    _server.onGameData(nullptr, nullptr);
-    _server.onDisconnect(nullptr, nullptr);
-  }
-
-  //----------------------------------------------------------------------------------------------------------
-
-  void ServerChessScene::startGame()
-  {
-    // TODO додати плашку про очікування клієнтів
-
-    _server.broadcastStartGame();
-    _state_handler = &ServerChessScene::waitFirstConnect;
   }
 
   void ServerChessScene::stopGame()
@@ -69,201 +47,117 @@ namespace chess
     if (_is_released)
       return;
 
-    unsubscribeServerHandlers();
-    _server.broadcastStopGame();  // Запрошуємо спостерігачів до лоббі
+    _server.onGameData(nullptr, nullptr);
+    _server.onDisconnect(nullptr, nullptr);
+    _server.broadcastStopGame();
     _is_released = true;
   }
 
-  //----------------------------------------------------------------------------------------------------------
-
-  void ServerChessScene::onDisconnectHandler(const IPAddress& client_ip, void* arg)
+  void ServerChessScene::onDisconnect(const IPAddress& client_ip, void* arg)
   {
     ServerChessScene* self = static_cast<ServerChessScene*>(arg);
-
-    if (client_ip == self->MAIN_CLIENT_IP)
+    if (client_ip == self->_MAIN_CLIENT_IP)
       self->_opponent_disconnected = true;
   }
 
-  void ServerChessScene::onDataHandler(const ClientSession& session, const UdpPacket& packet, void* arg)
+  void ServerChessScene::onGameData(const ClientSession& session, const UdpPacket& packet, void* arg)
   {
     ServerChessScene* self = static_cast<ServerChessScene*>(arg);
-
     const IPAddress ip = session.getIP();
-    if (ip != self->MAIN_CLIENT_IP)
+    if (ip != self->_MAIN_CLIENT_IP)
     {
-      // Спостерігачі не повинні надсилати будь-які дані, окрім підтвердження пакетів
-      // Основний клієнт не повинен ходити поза чергою
-      log_e("Клієнт зламано:  [%s] ", session.getName());
-      self->post(
-          [self, ip]()
-          {
-            self->removeCorruptedClient(ip);
-          });
+      log_e("%s [%s]", OBSERVER_ACTION, session.getName().c_str());
+      if (!self->post([self, ip]()
+                      { self->_server.removeSession(ip); }))
+        log_e("%s", POST_ERROR);
 
       return;
     }
 
     const uint8_t subtype = packet.getSubtype();
-
-    // Тут перевіряємо пакет на вміст будь-якиї даних
-    // Окрім ігрових.
     if (subtype == SUBTYPE_MAIN_CLIENT)
     {
-      self->post(
-          [self]()
-          { self->_have_main_connect = true; });
-
+      self->_opponent_ready = true;
       return;
     }
 
-    // Клієнт не повинен надсилати ігрові дані,
-    // якщо не настала його черга
-    if (self->_board.isWhiteTurn())
+    if (subtype > SUBTYPE_CLEAR_SELECT)
+    {
+      log_e("%s%u", UNKNOWN_PACKET, static_cast<unsigned>(subtype));
+      return;
+    }
+
+    const bool posted = self->post(
+        [self, subtype]()
+        {
+          if (!self->_board.isWhiteTurn())
+            self->broadcastAction(subtype);
+        });
+    if (!posted)
+      log_e("%s", POST_ERROR);
+  }
+
+  void ServerChessScene::waitForOpponent()
+  {
+    if (!_server.isAllAcked())
+      return;
+
+    // ACK підтверджує доставку пакета, але лише відповідь суперника означає готовність сцени.
+    if (_opponent_ready)
+    {
+      _scene_ui.setWaitingForOpponent(false);
+      _state_handler = &ServerChessScene::handleGameInput;
+      return;
+    }
+
+    if (!_server.send(_MAIN_CLIENT_IP, UdpPacket::TYPE_GAME_DATA, SUBTYPE_MAIN_CLIENT))
+      stopGame();
+  }
+
+  void ServerChessScene::handleGameInput()
+  {
+    if (!_board.isWhiteTurn())
+      return;
+
+    if (_input.isHolded(BtnID::BTN_UP))
+      broadcastAction(SUBTYPE_MOVE_U);
+    else if (_input.isHolded(BtnID::BTN_DOWN))
+      broadcastAction(SUBTYPE_MOVE_D);
+    else if (_input.isHolded(BtnID::BTN_RIGHT))
+      broadcastAction(SUBTYPE_MOVE_R);
+    else if (_input.isHolded(BtnID::BTN_LEFT))
+      broadcastAction(SUBTYPE_MOVE_L);
+    else if (_input.isReleased(BtnID::BTN_OK))
+      broadcastAction(SUBTYPE_MOVE_OK);
+    else if (_input.isReleased(BtnID::BTN_BACK))
+      broadcastAction(SUBTYPE_CLEAR_SELECT);
+  }
+
+  void ServerChessScene::broadcastAction(uint8_t subtype)
+  {
+    if (!_server.broadcast(UdpPacket::TYPE_GAME_DATA, subtype))
       return;
 
     switch (subtype)
     {
       case SUBTYPE_MOVE_U:
-        self->post(
-            [self]()
-            { self->moveUp(); });
+        moveCursorUp();
         break;
-
       case SUBTYPE_MOVE_D:
-        self->post(
-            [self]()
-            { self->moveDown(); });
+        moveCursorDown();
         break;
-
       case SUBTYPE_MOVE_L:
-        self->post(
-            [self]()
-            { self->moveLeft(); });
+        moveCursorLeft();
         break;
-
       case SUBTYPE_MOVE_R:
-        self->post(
-            [self]()
-            { self->moveRight(); });
+        moveCursorRight();
         break;
-
       case SUBTYPE_MOVE_OK:
-        self->post(
-            [self]()
-            { self->moveOk(); });
+        handleOkClick();
         break;
-
       case SUBTYPE_CLEAR_SELECT:
-        self->post(
-            [self]()
-            { self->clearSelect(); });
-        break;
-
-      default:
-        log_e("Невідомий підтип пакета: %u", subtype);
+        clearCurrSelect();
         break;
     }
   }
-
-  //----------------------------------------------------------------------------------------------------------
-
-  void ServerChessScene::moveUp()
-  {
-    if (broadcastAction(SUBTYPE_MOVE_U))
-      moveCursorUp();
-  }
-
-  void ServerChessScene::moveDown()
-  {
-    if (broadcastAction(SUBTYPE_MOVE_D))
-      moveCursorDown();
-  }
-
-  void ServerChessScene::moveLeft()
-  {
-    if (broadcastAction(SUBTYPE_MOVE_L))
-      moveCursorLeft();
-  }
-
-  void ServerChessScene::moveRight()
-  {
-    if (broadcastAction(SUBTYPE_MOVE_R))
-      moveCursorRight();
-  }
-
-  void ServerChessScene::moveOk()
-  {
-    if (broadcastAction(SUBTYPE_MOVE_OK))
-      handleOkClick();
-  }
-
-  void ServerChessScene::clearSelect()
-  {
-    if (broadcastAction(SUBTYPE_CLEAR_SELECT))
-      clearCurrSelect();
-  }
-
-  //----------------------------------------------------------------------------------------------------------
-
-  void ServerChessScene::removeCorruptedClient(const IPAddress& client_ip)
-  {
-    _server.removeSession(client_ip);
-  }
-
-  //----------------------------------------------------------------------------------------------------------
-
-  void ServerChessScene::waitFirstConnect()
-  {
-    if (_input.isPressed(BtnID::BTN_BACK))
-    {
-      stopGame();
-      return;
-    }
-
-    if (!_server.isAllAcked())
-      return;
-
-    if (!_have_main_connect)
-    {
-      // додатковий пакет синхронізації, для очікування завантаження клієнтом ігрової сцени
-      _server.send(MAIN_CLIENT_IP, UdpPacket::TYPE_GAME_DATA, SUBTYPE_MAIN_CLIENT);
-      return;
-    }
-
-    // TODO прибрати плашку про очікування клієнтів
-    _state_handler = &ServerChessScene::handleGameInput;
-  }
-
-  void ServerChessScene::handleGameInput()
-  {
-    if (_input.isPressed(BtnID::BTN_BACK))
-    {
-      stopGame();
-      return;
-    }
-
-    if (!_board.isWhiteTurn())
-      return;
-
-    if (_input.isHolded(BtnID::BTN_UP))
-      moveUp();
-    else if (_input.isHolded(BtnID::BTN_DOWN))
-      moveDown();
-    else if (_input.isHolded(BtnID::BTN_RIGHT))
-      moveRight();
-    else if (_input.isHolded(BtnID::BTN_LEFT))
-      moveLeft();
-    else if (_input.isReleased(BtnID::BTN_OK))
-      moveOk();
-    else if (_input.isReleased(BtnID::BTN_BACK))
-      clearSelect();
-  }
-
-  bool ServerChessScene::broadcastAction(uint8_t subtype)
-  {
-    return _server.broadcast(UdpPacket::TYPE_GAME_DATA, subtype);
-  }
-
-  //----------------------------------------------------------------------------------------------------------
-
 }  // namespace chess

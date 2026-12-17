@@ -1,7 +1,6 @@
 #include "MenuContext.h"
 //
 #include "../WidgetCreator.h"
-#include "./res/apps.h"
 #include "./res/book.h"
 #include "./res/chip.h"
 #include "./res/headphones.h"
@@ -9,43 +8,42 @@
 #include "./res/map.h"
 #include "./res/sd.h"
 #include "./res/settings.h"
-#include "./res/synth.h"
 #include "./res/wifi_ico.h"
-#include "context/apps/AppsContext.h"
-#include "context/editor/EditorContext.h"
 #include "context/files/FilesContext.h"
 #include "context/firmware/FirmwareContext.h"
 #include "context/games/GameListContext.h"
 #include "context/home/HomeContext.h"
 #include "context/map/MapContext.h"
-#include "context/menu/MenuContext.h"
+#include "context/apps/AppsContext.h"
+#include "./res/apps.h"
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+#include "context/synthesizer/SynthContext.h"
+#include "./res/synth.h"
+#endif
 #include "context/mp3/Mp3Context.h"
 #include "context/pref/PrefSelectContext.h"
 #include "context/reader/ReaderContext.h"
-#include "context/synthesizer/SynthContext.h"
 #include "context/wifi/WiFiContext.h"
 #include "widget/layout/EmptyLayout.h"
 #include "widget/menu/item/MenuItem.h"
 
-#define ICO_WH 35
+static constexpr uint8_t MENU_ICON_SIZE{35};
 
 static const char STR_MUSIC_ITEM[] = "Музика";
-static const char STR_APPS_ITEM[] = "Застосунки";
 static const char STR_READER_ITEM[] = "Читалка";
-static const char STR_W_TALKIE_ITEM[] = "Рація";
 static const char STR_FILES_ITEM[] = "Файли";
 static const char STR_GAME_ITEM[] = "Ігри";
 static const char STR_WIFI_ITEM[] = "Підключення";
 static const char STR_FIRMWARE_ITEM[] = "Прошивка";
-static const char STR_EDITOR_ITEM[] = "Редактор";
-static const char STR_SYNTH_ITEM[] = "Синтезатор";
 static const char STR_MAP_ITEM[] = "Мапа";
+static constexpr char MENU_UNKNOWN_CONTEXT_PREFIX[] = "Невідомий ідентифікатор контексту: ";
 
 uint8_t MenuContext::_last_sel_item_pos;
 
 MenuContext::MenuContext()
 {
   setCpuFrequency(FREQ_MIN);
+
   //
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
@@ -66,134 +64,37 @@ MenuContext::MenuContext()
   _scrollbar->setPos(_menu->getWidth() + _menu->getXPos(), _menu->getYPos());
   _scrollbar->setBackColor(COLOR_MAIN_BACK);
 
-  // Файли
-  MenuItem* files_item = WidgetCreator::getMenuItem(ID_ITEM_FILES);
-  _menu->addItem(files_item);
-
-  Image* files_img = new Image(1);
-  files_item->setImage(files_img);
-  files_img->setTransparent(true);
-  files_img->setWidth(ICO_WH);
-  files_img->setHeight(ICO_WH);
-  files_img->setSrc(SD_IMG);
-
-  Label* files_lbl = WidgetCreator::getItemLabel(STR_FILES_ITEM, font_10x20);
-  files_item->setLabel(files_lbl);
-
-  // Музика
-  MenuItem* mp3_item = WidgetCreator::getMenuItem(ID_ITEM_MP3);
-  _menu->addItem(mp3_item);
-
-  Image* mp3_img = files_img->clone(1);
-  mp3_item->setImage(mp3_img);
-  mp3_img->setSrc(HEADPHONES_IMG);
-
-  Label* mp3_lbl = WidgetCreator::getItemLabel(STR_MUSIC_ITEM, font_10x20);
-  mp3_item->setLabel(mp3_lbl);
-
-  // Мапа
-  MenuItem* map_item = WidgetCreator::getMenuItem(ID_ITEM_MAP);
-  _menu->addItem(map_item);
-
-  Image* map_img = files_img->clone(1);
-  map_item->setImage(map_img);
-  map_img->setSrc(MAP_IMG);
-
-  Label* map_lbl = WidgetCreator::getItemLabel(STR_MAP_ITEM, font_10x20);
-  map_item->setLabel(map_lbl);
-
-  // Застосунки
-  MenuItem* apps_item = WidgetCreator::getMenuItem(ID_ITEM_APPS);
-  _menu->addItem(apps_item);
-
-  Image* apps_img = files_img->clone(1);
-  apps_item->setImage(apps_img);
-  apps_img->setSrc(APPS_IMG);
-
-  Label* apps_lbl = WidgetCreator::getItemLabel(STR_APPS_ITEM, font_10x20);
-  apps_item->setLabel(apps_lbl);
-
-  // Синтезатор
+  addMenuItem(ID_ITEM_FILES, STR_FILES_ITEM, SD_IMG);
+  addMenuItem(ID_ITEM_MP3, STR_MUSIC_ITEM, HEADPHONES_IMG);
+  addMenuItem(ID_ITEM_MAP, STR_MAP_ITEM, MAP_IMG);
+  addMenuItem(ID_ITEM_APPS, "Застосунки", APPS_IMG);
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
-  MenuItem* synth_item = WidgetCreator::getMenuItem(ID_ITEM_SYNTH);
-  _menu->addItem(synth_item);
-
-  Image* synth_img = files_img->clone(1);
-  synth_item->setImage(synth_img);
-  synth_img->setSrc(SYNTH_IMG);
-
-  Label* synth_lbl = WidgetCreator::getItemLabel(STR_SYNTH_ITEM, font_10x20);
-  synth_item->setLabel(synth_lbl);
-#endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
-
-  // Ігри
-  MenuItem* game_item = WidgetCreator::getMenuItem(ID_ITEM_GAMES);
-  _menu->addItem(game_item);
-
-  Image* game_img = files_img->clone(1);
-  game_item->setImage(game_img);
-  game_img->setSrc(JOYSTICK_IMG);
-
-  Label* game_lbl = WidgetCreator::getItemLabel(STR_GAME_ITEM, font_10x20);
-  game_item->setLabel(game_lbl);
-
-  // Читалка
-  MenuItem* read_item = WidgetCreator::getMenuItem(ID_ITEM_READER);
-  _menu->addItem(read_item);
-
-  Image* read_img = files_img->clone(1);
-  read_item->setImage(read_img);
-  read_img->setSrc(BOOK_IMG);
-
-  Label* read_lbl = WidgetCreator::getItemLabel(STR_READER_ITEM, font_10x20);
-  read_item->setLabel(read_lbl);
-
-  // WiFi
-  MenuItem* wifi_item = WidgetCreator::getMenuItem(ID_ITEM_WIFI);
-  _menu->addItem(wifi_item);
-
-  Image* wifi_img = files_img->clone(1);
-  wifi_item->setImage(wifi_img);
-  wifi_img->setSrc(WIFI_IMG);
-
-  Label* wifi_lbl = WidgetCreator::getItemLabel(STR_WIFI_ITEM, font_10x20);
-  wifi_item->setLabel(wifi_lbl);
-
-  // Налаштування
-  MenuItem* pref_item = WidgetCreator::getMenuItem(ID_ITEM_PREF_SEL);
-  _menu->addItem(pref_item);
-
-  Image* pref_img = files_img->clone(1);
-  pref_item->setImage(pref_img);
-  pref_img->setSrc(SETTINGS_IMG);
-
-  Label* pref_lbl = WidgetCreator::getItemLabel(STR_PREFERENCES, font_10x20);
-  pref_item->setLabel(pref_lbl);
-
-  // Прошивка
-  MenuItem* firm_item = WidgetCreator::getMenuItem(ID_ITEM_FIRMWARE);
-  _menu->addItem(firm_item);
-
-  Image* firm_img = files_img->clone(1);
-  firm_item->setImage(firm_img);
-  firm_img->setSrc(CHIP_IMG);
-
-  Label* firm_lbl = WidgetCreator::getItemLabel(STR_FIRMWARE_ITEM, font_10x20);
-  firm_item->setLabel(firm_lbl);
-
-  // #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
-  //   // Редактор
-  //   MenuItem* editor_item = WidgetCreator::getMenuItem(ID_ITEM_EDITOR);
-  //   _menu->addItem(editor_item);
-
-  //   Label* editor_lbl = WidgetCreator::getItemLabel(STR_EDITOR_ITEM, font_10x20);
-  //   editor_item->setLabel(editor_lbl);
-  // #endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+  addMenuItem(ID_ITEM_SYNTH, "Синтезатор", SYNTH_IMG);
+#endif
+  addMenuItem(ID_ITEM_GAMES, STR_GAME_ITEM, JOYSTICK_IMG);
+  addMenuItem(ID_ITEM_READER, STR_READER_ITEM, BOOK_IMG);
+  addMenuItem(ID_ITEM_WIFI, STR_WIFI_ITEM, WIFI_IMG);
+  addMenuItem(ID_ITEM_PREF_SEL, STR_PREFERENCES, SETTINGS_IMG);
+  addMenuItem(ID_ITEM_FIRMWARE, STR_FIRMWARE_ITEM, CHIP_IMG);
   //
   _scrollbar->setMax(_menu->getSize());
 
   _menu->setCurrFocusPos(_last_sel_item_pos);
   _scrollbar->setValue(_last_sel_item_pos);
+}
+
+void MenuContext::addMenuItem(uint16_t id, const char* text, const uint16_t* icon)
+{
+  MenuItem* item = WidgetCreator::getMenuItem(id);
+  _menu->addItem(item);
+
+  Image* image = new Image(1);
+  item->setImage(image);
+  image->setTransparent(true);
+  image->setWidth(MENU_ICON_SIZE);
+  image->setHeight(MENU_ICON_SIZE);
+  image->setSrc(icon);
+  item->setLabel(WidgetCreator::getItemLabel(text, font_10x20));
 }
 
 MenuContext::~MenuContext()
@@ -222,7 +123,6 @@ void MenuContext::update()
   else if (_input.isReleased(BtnID::BTN_BACK))
   {
     _last_sel_item_pos = 0;
-    // _input.onKeyPressed(nullptr, nullptr);
     openContext(new HomeContext());
   }
 }
@@ -241,7 +141,7 @@ void MenuContext::down()
 
 void MenuContext::ok()
 {
-  uint16_t id = _menu->getCurrItemID();
+  const uint16_t id = _menu->getCurrItemID();
   _last_sel_item_pos = _menu->getCurrFocusPos();
 
   IContext* context{nullptr};
@@ -251,12 +151,20 @@ void MenuContext::ok()
     case ID_ITEM_FILES:
       context = new FilesContext();
       break;
-    case ID_ITEM_APPS:
-      context = new AppsContext();
-      break;
     case ID_ITEM_MP3:
       context = new Mp3Context();
       break;
+    case ID_ITEM_MAP:
+      context = new MapContext();
+      break;
+    case ID_ITEM_APPS:
+      context = new AppsContext();
+      break;
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+    case ID_ITEM_SYNTH:
+      context = new SynthContext();
+      break;
+#endif
     case ID_ITEM_GAMES:
       context = new GameListContext();
       break;
@@ -272,16 +180,8 @@ void MenuContext::ok()
     case ID_ITEM_FIRMWARE:
       context = new FirmwareContext();
       break;
-    case ID_ITEM_MAP:
-      context = new MapContext();
-      break;
-#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
-    case ID_ITEM_SYNTH:
-      context = new SynthContext();
-      break;
-#endif  // defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
     default:
-      log_e("Невідомий ідентифікатор контексту: %u", id);
+      log_e("%s%u", MENU_UNKNOWN_CONTEXT_PREFIX, static_cast<unsigned>(id));
       break;
   }
 

@@ -1,14 +1,15 @@
 #include "AppsContext.h"
 
 #include "../WidgetCreator.h"
+#include "PortContext.h"
 #include "batt_charger/BattChargerContext.h"
 #include "batt_test/BattTestContext.h"
 #include "context/menu/MenuContext.h"
 #include "widget/layout/EmptyLayout.h"
 #include "widget/menu/item/MenuItem.h"
 
-static const char STR_BATT_TEST_ITEM[] = "Тест акумуляторів";
-static const char STR_BATT_CHARG_ITEM[] = "Зярядник акумуляторів";
+static constexpr const char* APP_NAMES[] = {
+    "Тест акумуляторів", "Зарядник акумуляторів", "Сканер I2C", "UART-монітор"};
 
 using namespace pixeler;
 
@@ -35,21 +36,13 @@ AppsContext::AppsContext()
   _scrollbar->setPos(_menu->getWidth() + _menu->getXPos(), _menu->getYPos());
   _scrollbar->setBackColor(COLOR_MAIN_BACK);
 
-  // Тест акумів
-  MenuItem* test_batt_item = WidgetCreator::getMenuItem(ID_ITEM_TEST_BATT);
-  _menu->addItem(test_batt_item);
-
-  Label* test_batt_lbl = WidgetCreator::getItemLabel(STR_BATT_TEST_ITEM, font_10x20);
-  test_batt_item->setLabel(test_batt_lbl);
-
-  // Заряд акумів
-  MenuItem* charg_batt_item = WidgetCreator::getMenuItem(ID_ITEM_BATT_CHARGER);
-  _menu->addItem(charg_batt_item);
-
-  Label* charg_batt_lbl = WidgetCreator::getItemLabel(STR_BATT_CHARG_ITEM, font_10x20);
-  charg_batt_item->setLabel(charg_batt_lbl);
-
-  //------------------------
+  uint16_t id = ID_ITEM_TEST_BATT;
+  for (const char* name : APP_NAMES)
+  {
+    MenuItem* item = WidgetCreator::getMenuItem(id++);
+    item->setLabel(WidgetCreator::getItemLabel(name, font_10x20));
+    _menu->addItem(item);
+  }
 
   _scrollbar->setMax(_menu->getSize());
 }
@@ -89,7 +82,7 @@ void AppsContext::down()
 
 void AppsContext::ok()
 {
-  uint16_t id = _menu->getCurrItemID();
+  const uint16_t id = _menu->getCurrItemID();
 
   IContext* context{nullptr};
 
@@ -101,6 +94,14 @@ void AppsContext::ok()
 
     case ID_ITEM_BATT_CHARGER:
       context = new BattChargerContext();
+      break;
+
+    case ID_ITEM_I2C:
+      context = new PortContext(PortContext::I2C_SCANNER);
+      break;
+
+    case ID_ITEM_UART:
+      context = new PortContext(PortContext::UART_MONITOR);
       break;
 
     default:

@@ -1,8 +1,8 @@
 #include "EditorContext.h"
 
 #include <cstdio>
-#include <cstring>
 #include <cstdlib>
+#include <cstring>
 
 #include "../WidgetCreator.h"
 #include "manager/FileManager.h"
@@ -12,23 +12,68 @@ static constexpr uint16_t ID_EDITOR{1};
 static constexpr uint16_t ID_KEYBOARD{2};
 static constexpr uint16_t ID_MENU{3};
 static constexpr uint16_t ID_EDITOR_CONTAINER{4};
+static constexpr uint16_t ID_SHORTCUTS_NOTICE{1};
+static constexpr uint16_t DIALOG_MARGIN{10};
+static constexpr uint16_t SHORTCUTS_HEIGHT{150};
+static constexpr uint8_t MENU_VISIBLE_ITEMS{5};
+static constexpr uint8_t MENU_VERTICAL_PADDING{4};
+static constexpr uint8_t COLOR_DIGITS{4};
+static constexpr uint8_t COLOR_BASE{16};
+static constexpr uint16_t SAVE_PATH_ATTEMPTS{100};
+static constexpr size_t WRITE_BUFFER_SIZE{256};
 static constexpr uint16_t ID_SAVE{1};
 static constexpr uint16_t ID_DISCARD{2};
 static constexpr uint16_t ID_SAVE_KEEP{4};
 static constexpr uint16_t ID_SHORTCUTS{5};
 static constexpr uint16_t ID_COLORS{6};
 static constexpr uint16_t ID_COLOR_BACK{100};
-static constexpr uint16_t KEYBOARD_HEIGHT{100};
-static constexpr uint8_t CHORD_BACK{1u};
-static constexpr uint8_t CHORD_LEFT{2u};
-static constexpr uint8_t CHORD_DOWN{4u};
-static constexpr uint8_t CHORD_UP{8u};
-static constexpr uint8_t CHORD_RIGHT{16u};
 static constexpr char EDITOR_SETTINGS_DIR[]{"editor"};
-static constexpr const char* COLOR_KEYS[]{"text", "line_number", "line_background",
-    "lua_keyword", "lua_function", "lua_string", "lua_comment"};
-static constexpr const char* COLOR_LABELS[]{"Основний текст", "Номери рядків", "Фон номерів рядків",
-    "Ключові слова", "Функції", "Рядки", "Коментарі"};
+static constexpr char SHORTCUTS_TITLE[]{"Комбінації клавіш"};
+static constexpr char SHORTCUTS_MESSAGE[]{"Утримуйте OK та відпустіть:\nBACK - скасувати дію\nLEFT - видалити зліва\nDOWN - новий рядок\nUP - регістр\nRIGHT - пробіл"};
+static constexpr char BACK_BUTTON[]{"BACK"};
+static constexpr char SAVE_KEEP_LABEL[]{"Зберегти без виходу"};
+static constexpr char SAVE_EXIT_LABEL[]{"Зберегти і вийти"};
+static constexpr char DISCARD_LABEL[]{"Вийти без збереження"};
+static constexpr char EXIT_LABEL[]{"Вийти з редактора"};
+static constexpr char COLORS_LABEL[]{"Кольори редактора"};
+static constexpr char WRITE_MODE[]{"wb"};
+static constexpr char COLOR_FORMAT[]{"%04X"};
+static constexpr char TEMP_FILE_PREFIX[]{".pixeler-"};
+static constexpr char TEMP_FILE_SUFFIX[]{".tmp"};
+static constexpr char BACKUP_FILE_SUFFIX[]{".bak"};
+static constexpr char BACKUP_MESSAGE[]{"Резервна копія: "};
+static constexpr char TEMP_REMOVE_ERROR[]{"Не вдалося видалити тимчасовий файл "};
+static constexpr char BACKUP_RESTORE_ERROR[]{"Не вдалося відновити файл з "};
+static constexpr char BACKUP_REMOVE_ERROR[]{"Не вдалося видалити резервний файл "};
+
+struct EditorCommand
+{
+  const char* label;
+  uint16_t id;
+};
+
+static constexpr EditorCommand MAIN_MENU[]{
+    {SAVE_KEEP_LABEL, ID_SAVE_KEEP},
+    {SAVE_EXIT_LABEL, ID_SAVE},
+    {DISCARD_LABEL, ID_DISCARD},
+    {COLORS_LABEL, ID_COLORS},
+    {SHORTCUTS_TITLE, ID_SHORTCUTS}};
+
+struct SyntaxColor
+{
+  const char* key;
+  const char* label;
+};
+
+static constexpr SyntaxColor SYNTAX_COLORS[]{
+    {"text", "Основний текст"},
+    {"line_number", "Номери рядків"},
+    {"line_background", "Фон номерів рядків"},
+    {"lua_keyword", "Ключові слова"},
+    {"lua_function", "Функції"},
+    {"lua_string", "Рядки"},
+    {"lua_comment", "Коментарі"}};
+static constexpr size_t SYNTAX_COLOR_COUNT = sizeof(SYNTAX_COLORS) / sizeof(SYNTAX_COLORS[0]);
 
 struct PaletteColor
 {
@@ -37,16 +82,24 @@ struct PaletteColor
 };
 
 static constexpr PaletteColor COLOR_PALETTE[]{
-    {"Чорний", EDITOR_PALETTE_BLACK}, {"Білий", EDITOR_PALETTE_WHITE},
-    {"Сірий", EDITOR_PALETTE_GREY}, {"Червоний", EDITOR_PALETTE_RED},
-    {"Рожевий", EDITOR_PALETTE_PINK}, {"Помаранчевий", EDITOR_PALETTE_ORANGE},
-    {"Жовтий", EDITOR_PALETTE_YELLOW}, {"Зелений", EDITOR_PALETTE_GREEN},
-    {"Світло-зелений", EDITOR_PALETTE_LIGHT_GREEN}, {"Бірюзовий", EDITOR_PALETTE_CYAN},
-    {"Блакитний", EDITOR_PALETTE_LIGHT_BLUE}, {"Синій", EDITOR_PALETTE_BLUE},
-    {"Фіолетовий", EDITOR_PALETTE_PURPLE}, {"Золотистий", EDITOR_PALETTE_GOLD},
-    {"Блакитно-синій", EDITOR_PALETTE_AZURE}, {"Темно-сірий", EDITOR_PALETTE_DARK_GREY}};
+    {"Чорний", EDITOR_PALETTE_BLACK},
+    {"Білий", EDITOR_PALETTE_WHITE},
+    {"Сірий", EDITOR_PALETTE_GREY},
+    {"Червоний", EDITOR_PALETTE_RED},
+    {"Рожевий", EDITOR_PALETTE_PINK},
+    {"Помаранчевий", EDITOR_PALETTE_ORANGE},
+    {"Жовтий", EDITOR_PALETTE_YELLOW},
+    {"Зелений", EDITOR_PALETTE_GREEN},
+    {"Світло-зелений", EDITOR_PALETTE_LIGHT_GREEN},
+    {"Бірюзовий", EDITOR_PALETTE_CYAN},
+    {"Блакитний", EDITOR_PALETTE_LIGHT_BLUE},
+    {"Синій", EDITOR_PALETTE_BLUE},
+    {"Фіолетовий", EDITOR_PALETTE_PURPLE},
+    {"Золотистий", EDITOR_PALETTE_GOLD},
+    {"Блакитно-синій", EDITOR_PALETTE_AZURE},
+    {"Темно-сірий", EDITOR_PALETTE_DARK_GREY}};
 
-EditorContext::EditorContext(const String& path) : _path{path}
+EditorContext::EditorContext(const String& path) : _PATH{path}
 {
   setCpuFrequency(FREQ_MAX);
   IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
@@ -76,15 +129,53 @@ EditorContext::EditorContext(const String& path) : _path{path}
   _editor->setSelectionBackColor(THEME_EDITOR_SELECTION_BACK);
   _editor->setSelectionTextColor(THEME_EDITOR_SELECTION_TEXT);
   _editor->setShowLineNumbers(true);
-  _editor->setLuaSyntaxHighlighting(_path.endsWith(".lua"));
+  _editor->setLuaSyntaxHighlighting(_PATH.endsWith(STR_LUA_EXT));
   loadSyntaxColors();
   _editor_container->addWidget(_editor);
 
+  loadFile();
+}
+
+/**
+ * @brief Перевіряє, що текст має однорідні закінчення рядків LF або CRLF.
+ *
+ * @param text Буфер без завершального нуля.
+ * @param size Кількість байтів у буфері.
+ * @param[out] crlf Чи потрібно відновлювати CRLF під час запису.
+ * @return true для підтримуваного тексту, false для NUL, окремого CR або змішаних закінчень.
+ */
+static bool detectLineEndings(const char* text, size_t size, bool& crlf)
+{
+  if (memchr(text, '\0', size))
+    return false;
+
+  bool has_lf = false;
+  crlf = false;
+  for (size_t i = 0; i < size; ++i)
+  {
+    if (text[i] == '\r')
+    {
+      if (++i == size || text[i] != '\n')
+        return false;
+
+      crlf = true;
+    }
+    else if (text[i] == '\n')
+    {
+      has_lf = true;
+    }
+  }
+
+  return !(crlf && has_lf);
+}
+
+void EditorContext::loadFile()
+{
   struct stat file_stat;
-  if (!_fs.readStat(file_stat, _path.c_str()) || file_stat.st_size < 0)
+  if (_PATH.isEmpty() || !_fs.readStat(file_stat, _PATH.c_str()) || file_stat.st_size < 0)
     return;
 
-  FILE* file = _fs.openFile(_path.c_str(), "rb");
+  FILE* file = _fs.openFile(_PATH.c_str(), STR_READ_MODE);
   if (!file)
     return;
 
@@ -97,39 +188,13 @@ EditorContext::EditorContext(const String& path) : _path{path}
   }
 
   char* buffer = psramInit() ? static_cast<char*>(ps_malloc(size)) : static_cast<char*>(malloc(size));
-  if (buffer)
-  {
-    if (_fs.readFromFileExact(file, buffer, size) && !memchr(buffer, '\0', size))
-    {
-      bool has_crlf = false;
-      bool has_lf = false;
-      bool valid = true;
-      for (size_t i = 0; i < size; ++i)
-      {
-        if (buffer[i] == '\r')
-        {
-          if (i + 1 >= size || buffer[i + 1] != '\n')
-          {
-            valid = false;
-            break;
-          }
-          has_crlf = true;
-          ++i;
-        }
-        else if (buffer[i] == '\n')
-          has_lf = true;
-      }
-
-      if (valid && !(has_crlf && has_lf))
-      {
-        _crlf = has_crlf;
-        _ready = _editor->paste(buffer, size);
-      }
-    }
-    free(buffer);
-  }
-
+  const bool read_ok = buffer && _fs.readFromFileExact(file, buffer, size);
   _fs.closeFile(file);
+
+  if (read_ok && detectLineEndings(buffer, size, _crlf))
+    _ready = _editor->paste(buffer, size);
+
+  free(buffer);
   if (_ready)
   {
     _editor->clearUndoHistory();
@@ -154,287 +219,208 @@ bool EditorContext::loop()
 
 void EditorContext::update()
 {
-  if (_shortcuts)
-  {
-    if (_input.isReleased(BtnID::BTN_BACK))
-      hideShortcuts();
+  (this->*_state_handler)();
+}
 
-    return;
-  }
-
-  // Зчитуємо комбінації без блокування кнопок драйвером.
-  _input.setHoldLockTime(0);
-  const bool left_held = _input.isHolded(BtnID::BTN_LEFT);
-  const bool ok_held = _input.isHolded(BtnID::BTN_OK);
-  const bool chord_mode = ok_held && _mode != MODE_MENU;
-  uint8_t held_buttons = 0;
-  bool back_held = false;
-  if (chord_mode || _suppress_back || (!ok_held && _ok_active && (_chord_buttons & CHORD_BACK)))
-    back_held = _input.isHolded(BtnID::BTN_BACK);
-  if (chord_mode)
+void EditorContext::handleEditingInput()
+{
+  using Action = InputKeyboard::Action;
+  const Action action = _input_keyboard.readAction(_keyboard);
+  switch (action)
   {
-    if (back_held)
-      held_buttons |= CHORD_BACK;
-    if (left_held)
-      held_buttons |= CHORD_LEFT;
-    if (_input.isHolded(BtnID::BTN_DOWN))
-      held_buttons |= CHORD_DOWN;
-    if (_input.isHolded(BtnID::BTN_UP))
-      held_buttons |= CHORD_UP;
-    if (_input.isHolded(BtnID::BTN_RIGHT))
-      held_buttons |= CHORD_RIGHT;
-  }
-  _input.setHoldLockTime(HOLD_LOCK_TIME_MS);
-  const bool left_pressed = left_held && !_left_active;
-  const bool ok_released = !ok_held && _ok_active;
-  const uint8_t released_buttons = chord_mode ? (_chord_buttons & ~held_buttons) : 0;
-  if (chord_mode && held_buttons)
-    _shortcut_used = true;
-  if (ok_released && (_chord_buttons & CHORD_BACK))
-    _suppress_back = back_held;
-  if (_suppress_back && !back_held)
-    _suppress_back = false;
-  _chord_buttons = chord_mode ? held_buttons : 0;
-  _left_active = left_held;
-  _ok_active = ok_held;
-
-  if (released_buttons)
-  {
-    if (released_buttons & CHORD_BACK)
+    case Action::CONFIRM:
+      if (_keyboard)
+        keyboardClick();
+      else
+        showKeyboard();
+      break;
+    case Action::UP:
+      _editor->moveCursorUp();
+      break;
+    case Action::DOWN:
+      _editor->moveCursorDown();
+      break;
+    case Action::LEFT:
+      _editor->moveCursorLeft();
+      break;
+    case Action::RIGHT:
+      _editor->moveCursorRight();
+      break;
+    case Action::UNDO:
     {
       const bool can_undo = _editor->canUndo();
       if (_editor->undo())
         _dirty = true;
       else if (can_undo)
         showToast(STR_FAIL);
+      break;
     }
-    else if (released_buttons & CHORD_LEFT)
+    case Action::ERASE:
       _dirty |= _editor->rmChar();
-    else if (released_buttons & (CHORD_DOWN | CHORD_RIGHT))
-    {
-      const char ch = (released_buttons & CHORD_DOWN) ? '\n' : ' ';
-      if (_editor->addChar(ch))
+      break;
+    case Action::ENTER:
+    case Action::SPACE:
+      if (_editor->addChar(action == Action::ENTER ? '\n' : ' '))
         _dirty = true;
       else
         showToast(STR_FAIL);
-    }
-    else if (released_buttons & CHORD_UP)
-    {
-      _uppercase = !_uppercase;
-      if (_mode == MODE_KEYBOARD)
-        showKeyboard();
-    }
-  }
-  else if (ok_released)
-  {
-    if (_shortcut_used)
-    {
-      _shortcut_used = false;
-    }
-    else if (_mode == MODE_CURSOR)
-      showKeyboard();
-    else if (_mode == MODE_KEYBOARD)
-      keyboardClick();
-    else
-    {
-      const uint16_t id = _menu->getCurrItemID();
-      if (_menu_page == MENU_COLORS)
+      break;
+    case Action::BACK:
+      if (!_keyboard)
       {
-        if (id == ID_COLOR_BACK)
-          showMenu(_exiting);
-        else
-          showColorPalette(static_cast<uint8_t>(id - 1u));
+        showMenu();
+        break;
       }
-      else if (_menu_page == MENU_PALETTE)
-      {
-        if (id == ID_COLOR_BACK)
-        {
-          showColorMenu();
-        }
-        else
-        {
-          const uint16_t color = COLOR_PALETTE[id - 1u].color;
-          char value[5];
-          snprintf(value, sizeof(value), "%04X", static_cast<unsigned>(color));
-          if (SettingsManager::set(COLOR_KEYS[_color_index], value, EDITOR_SETTINGS_DIR))
-          {
-            applySyntaxColor(_color_index, color);
-            showColorMenu();
-          }
-          else
-          {
-            showToast(STR_FAIL);
-          }
-        }
-      }
-      else if (id == ID_SAVE)
-      {
-        if (save())
-        {
-          if (_exiting)
-            releaseContext();
-          else
-            hideMenu();
-        }
-      }
-      else if (id == ID_DISCARD)
-        releaseContext();
-      else if (id == ID_SAVE_KEEP && save())
-        hideMenu();
-      else if (id == ID_SHORTCUTS)
-        showShortcuts();
-      else if (id == ID_COLORS)
-        showColorMenu();
-    }
-  }
-  else if (chord_mode)
-    return;
-  else if (_input.isHolded(BtnID::BTN_UP))
-  {
-    if (_mode == MODE_CURSOR)
-      _editor->moveCursorUp();
-    else if (_mode == MODE_KEYBOARD)
-      _keyboard->focusUp();
-    else
-      _menu->focusUp();
-  }
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-  {
-    if (_mode == MODE_CURSOR)
-      _editor->moveCursorDown();
-    else if (_mode == MODE_KEYBOARD)
-      _keyboard->focusDown();
-    else
-      _menu->focusDown();
-  }
-  else if (left_held && !ok_held && (left_pressed || millis() - _left_move_time >= HOLD_LOCK_TIME_MS))
-  {
-    _left_move_time = millis();
-    if (_mode == MODE_CURSOR)
-      _editor->moveCursorLeft();
-    else if (_mode == MODE_KEYBOARD)
-      _keyboard->focusLeft();
-  }
-  else if (_input.isHolded(BtnID::BTN_RIGHT))
-  {
-    if (_mode == MODE_CURSOR)
-      _editor->moveCursorRight();
-    else if (_mode == MODE_KEYBOARD)
-      _keyboard->focusRight();
-  }
-  else if (!_suppress_back && _input.isReleased(BtnID::BTN_BACK))
-  {
-    if (_mode == MODE_KEYBOARD)
-    {
+
       getLayout()->delWidgetByID(ID_KEYBOARD);
       _keyboard = nullptr;
       _editor->setHeight(UI_HEIGHT);
-      _mode = MODE_CURSOR;
       getLayout()->drawForced();
-    }
-    else if (_mode == MODE_MENU)
-    {
-      if (_menu_page == MENU_PALETTE)
-        showColorMenu();
-      else if (_menu_page == MENU_COLORS)
-        showMenu(_exiting);
-      else
-        hideMenu();
-    }
-    else
-      showMenu(true);
+      break;
+    default:
+      break;
   }
+}
+
+void EditorContext::handleMenuInput()
+{
+  if (_input.isReleased(BtnID::BTN_OK))
+    selectMenuItem();
+  else if (_input.isHolded(BtnID::BTN_UP))
+    _menu->focusUp();
+  else if (_input.isHolded(BtnID::BTN_DOWN))
+    _menu->focusDown();
+  else if (_input.isReleased(BtnID::BTN_BACK))
+    goBackInMenu();
 }
 
 void EditorContext::showKeyboard()
 {
-  uint16_t x = 0;
-  uint16_t y = 0;
-  if (_keyboard)
-  {
-    x = _keyboard->getFocusXPos();
-    y = _keyboard->getFocusYPos();
-    getLayout()->delWidgetByID(ID_KEYBOARD);
-  }
-
-  _keyboard = WidgetCreator::getEditorKeyboard(ID_KEYBOARD, _ukrainian, _uppercase, _symbols);
-  _keyboard->setFocusPos(x, y);
+  _keyboard = _input_keyboard.createEditor(ID_KEYBOARD);
   getLayout()->addWidget(_keyboard);
-  _editor->setHeight(UI_HEIGHT - KEYBOARD_HEIGHT);
-  _mode = MODE_KEYBOARD;
+  _editor->setHeight(_keyboard->getYPosLoc());
   getLayout()->drawForced();
 }
 
 void EditorContext::keyboardClick()
 {
-  const uint16_t row = _keyboard->getFocusYPos();
-  const uint16_t id = _keyboard->getCurrBtnID();
-  if (row == 4)
-  {
-    if (id == 1)
-      _ukrainian = !_ukrainian;
-    else if (id == 2)
-      _uppercase = !_uppercase;
-    else if (id == 3)
-      _symbols = !_symbols;
-    else if (id == 4)
-    {
-      if (_editor->addChar(' '))
-        _dirty = true;
-      else
-        showToast(STR_FAIL);
-    }
-    else if (id == 5)
-    {
-      if (_editor->addChar('\n'))
-        _dirty = true;
-      else
-        showToast(STR_FAIL);
-    }
-    else if (id == 6 && _editor->rmChar())
-      _dirty = true;
-    else if (id == 7)
-    {
-      if (_editor->addChar('\t'))
-        _dirty = true;
-      else
-        showToast(STR_FAIL);
-    }
-
-    if (id <= 3)
-      showKeyboard();
+  const String key = _input_keyboard.readKey(*_keyboard);
+  if (key.isEmpty())
     return;
-  }
 
-  const String text = _keyboard->getCurrBtnTxt();
-  if (_editor->addChar(text.c_str()))
+  if (key[0] == '\b')
+    _dirty |= _editor->rmChar();
+  else if (_editor->addChar(key.c_str()))
     _dirty = true;
   else
     showToast(STR_FAIL);
 }
 
-void EditorContext::showMenu(bool exiting)
+void EditorContext::selectMenuItem()
 {
-  _exiting = exiting;
-  if (_menu)
-    getLayout()->delWidgetByID(ID_MENU);
-
-  _editor_container->disable();
-  _menu = WidgetCreator::getContextMenu(ID_MENU);
-  _menu->setWidth(UI_WIDTH - 20);
-  _menu->setHeight(5 * _menu->getItemHeight() + 4);
-  _menu->setPos(10, (UI_HEIGHT - _menu->getHeight()) / 2);
-  const char* labels[] = {"Зберегти без виходу", "Зберегти і вийти", _dirty ? "Вийти без збереження" : "Вийти з редактора", "Кольори редактора", "Комбінації клавіш"};
-  const uint16_t ids[] = {ID_SAVE_KEEP, ID_SAVE, ID_DISCARD, ID_COLORS, ID_SHORTCUTS};
-  for (uint16_t i = 0; i < 5; ++i)
+  const uint16_t id = _menu->getCurrItemID();
+  if (id == ID_COLOR_BACK)
   {
-    MenuItem* item = WidgetCreator::getMenuItem(ids[i]);
-    item->setLabel(WidgetCreator::getItemLabel(labels[i]));
+    goBackInMenu();
+    return;
+  }
+
+  if (_menu_page == MENU_COLORS)
+  {
+    showColorPalette(static_cast<uint8_t>(id - 1u));
+    return;
+  }
+
+  if (_menu_page == MENU_PALETTE)
+  {
+    const uint16_t color = COLOR_PALETTE[id - 1u].color;
+    char value[COLOR_DIGITS + 1];
+    const int length = snprintf(value, sizeof(value), COLOR_FORMAT, static_cast<unsigned>(color));
+    if (length != COLOR_DIGITS || !SettingsManager::set(SYNTAX_COLORS[_color_index].key, value, EDITOR_SETTINGS_DIR))
+    {
+      showToast(STR_FAIL);
+      return;
+    }
+
+    applySyntaxColor(_color_index, color);
+    showColorMenu();
+    return;
+  }
+
+  switch (id)
+  {
+    case ID_SAVE:
+      if (save())
+        releaseContext();
+      break;
+
+    case ID_SAVE_KEEP:
+      if (save())
+        hideMenu();
+      break;
+
+    case ID_DISCARD:
+      releaseContext();
+      break;
+
+    case ID_SHORTCUTS:
+      showShortcuts();
+      break;
+
+    case ID_COLORS:
+      showColorMenu();
+      break;
+  }
+}
+
+void EditorContext::goBackInMenu()
+{
+  if (_menu_page == MENU_PALETTE)
+    showColorMenu();
+  else if (_menu_page == MENU_COLORS)
+    showMenu();
+  else
+    hideMenu();
+}
+
+void EditorContext::showMenu()
+{
+  _editor_container->disable();
+  createMenu();
+  for (const EditorCommand& command : MAIN_MENU)
+  {
+    const char* label = command.id == ID_DISCARD && !_dirty ? EXIT_LABEL : command.label;
+    MenuItem* item = WidgetCreator::getMenuItem(command.id);
+    item->setLabel(WidgetCreator::getItemLabel(label));
     _menu->addItem(item);
   }
   getLayout()->addWidget(_menu);
   _menu_page = MENU_MAIN;
-  _mode = MODE_MENU;
+  _state_handler = &EditorContext::handleMenuInput;
+  getLayout()->drawForced();
+}
+
+void EditorContext::createMenu()
+{
+  if (_menu)
+    getLayout()->delWidgetByID(ID_MENU);
+
+  _menu = WidgetCreator::getContextMenu(ID_MENU);
+  _menu->setWidth(UI_WIDTH - 2 * DIALOG_MARGIN);
+  _menu->setHeight(MENU_VISIBLE_ITEMS * _menu->getItemHeight() + MENU_VERTICAL_PADDING);
+  _menu->setPos(DIALOG_MARGIN, (UI_HEIGHT - _menu->getHeight()) / 2);
+}
+
+void EditorContext::showColorPage(MenuPage page)
+{
+  MenuItem* back = WidgetCreator::getMenuItem(ID_COLOR_BACK);
+  back->setLabel(WidgetCreator::getItemLabel(STR_BACK));
+  _menu->addItem(back);
+  getLayout()->addWidget(_menu);
+  _menu_page = page;
+  if (page == MENU_COLORS)
+    _menu->setCurrFocusPos(_color_index);
+
   getLayout()->drawForced();
 }
 
@@ -443,21 +429,21 @@ void EditorContext::hideMenu()
   getLayout()->delWidgetByID(ID_MENU);
   _menu = nullptr;
   _editor_container->enable();
-  _mode = MODE_CURSOR;
+  _state_handler = &EditorContext::handleEditingInput;
   getLayout()->drawForced();
 }
 
 void EditorContext::loadSyntaxColors()
 {
-  for (uint8_t i = 0; i < sizeof(COLOR_KEYS) / sizeof(COLOR_KEYS[0]); ++i)
+  for (uint8_t i = 0; i < SYNTAX_COLOR_COUNT; ++i)
   {
-    const String value = SettingsManager::get(COLOR_KEYS[i], EDITOR_SETTINGS_DIR);
-    if (value.length() != 4)
+    const String value = SettingsManager::get(SYNTAX_COLORS[i].key, EDITOR_SETTINGS_DIR);
+    if (value.length() != COLOR_DIGITS)
       continue;
 
     char* end = nullptr;
-    const unsigned long color = strtoul(value.c_str(), &end, 16);
-    if (end == value.c_str() + 4 && color <= 0xFFFFu)
+    const unsigned long color = strtoul(value.c_str(), &end, COLOR_BASE);
+    if (end == value.c_str() + COLOR_DIGITS && color <= UINT16_MAX)
       applySyntaxColor(i, static_cast<uint16_t>(color));
   }
 }
@@ -466,200 +452,195 @@ void EditorContext::applySyntaxColor(uint8_t index, uint16_t color)
 {
   switch (index)
   {
-    case 0: _editor->setTextColor(color); break;
-    case 1: _editor->setLineNumTextColor(color); break;
-    case 2: _editor->setLineNumBackColor(color); break;
-    case 3: _editor->setLuaKeywordColor(color); break;
-    case 4: _editor->setLuaFunctionColor(color); break;
-    case 5: _editor->setLuaStringColor(color); break;
-    case 6: _editor->setLuaCommentColor(color); break;
+    case 0:
+      _editor->setTextColor(color);
+      break;
+    case 1:
+      _editor->setLineNumTextColor(color);
+      break;
+    case 2:
+      _editor->setLineNumBackColor(color);
+      break;
+    case 3:
+      _editor->setLuaKeywordColor(color);
+      break;
+    case 4:
+      _editor->setLuaFunctionColor(color);
+      break;
+    case 5:
+      _editor->setLuaStringColor(color);
+      break;
+    case 6:
+      _editor->setLuaCommentColor(color);
+      break;
   }
+}
+
+void EditorContext::addColorItem(uint16_t id, const char* name, uint16_t color)
+{
+  MenuItem* item = WidgetCreator::getMenuItem(id);
+  if (color == COLOR_BLACK)
+  {
+    item->setBackColor(THEME_PALETTE_CONTRAST);
+    item->setFocusBackColor(THEME_PALETTE_CONTRAST);
+  }
+
+  Label* label = WidgetCreator::getItemLabel(name);
+  label->setTextColor(color);
+  item->setLabel(label);
+  _menu->addItem(item);
 }
 
 void EditorContext::showColorMenu()
 {
-  getLayout()->delWidgetByID(ID_MENU);
-  _menu = WidgetCreator::getContextMenu(ID_MENU);
-  _menu->setWidth(UI_WIDTH - 20);
-  _menu->setHeight(5 * _menu->getItemHeight() + 4);
-  _menu->setPos(10, (UI_HEIGHT - _menu->getHeight()) / 2);
+  createMenu();
 
   const uint16_t colors[]{_editor->getTextColor(), _editor->getLineNumTextColor(), _editor->getLineNumBackColor(),
-      _editor->getLuaKeywordColor(), _editor->getLuaFunctionColor(),
-      _editor->getLuaStringColor(), _editor->getLuaCommentColor()};
-  for (uint8_t i = 0; i < sizeof(colors) / sizeof(colors[0]); ++i)
-  {
-    MenuItem* item = WidgetCreator::getMenuItem(i + 1u);
-    if (colors[i] == COLOR_BLACK)
-    {
-      item->setBackColor(THEME_PALETTE_CONTRAST);
-      item->setFocusBackColor(THEME_PALETTE_CONTRAST);
-    }
+                          _editor->getLuaKeywordColor(), _editor->getLuaFunctionColor(),
+                          _editor->getLuaStringColor(), _editor->getLuaCommentColor()};
+  static_assert(sizeof(colors) / sizeof(colors[0]) == SYNTAX_COLOR_COUNT, "Syntax color count mismatch");
+  for (uint8_t i = 0; i < SYNTAX_COLOR_COUNT; ++i)
+    addColorItem(i + 1u, SYNTAX_COLORS[i].label, colors[i]);
 
-    Label* label = WidgetCreator::getItemLabel(COLOR_LABELS[i]);
-    label->setTextColor(colors[i]);
-    item->setLabel(label);
-    _menu->addItem(item);
-  }
-
-  MenuItem* back = WidgetCreator::getMenuItem(ID_COLOR_BACK);
-  back->setLabel(WidgetCreator::getItemLabel("Назад"));
-  _menu->addItem(back);
-  getLayout()->addWidget(_menu);
-  _menu_page = MENU_COLORS;
-  _menu->setCurrFocusPos(_color_index);
-  getLayout()->drawForced();
+  showColorPage(MENU_COLORS);
 }
 
 void EditorContext::showColorPalette(uint8_t index)
 {
   _color_index = index;
-  getLayout()->delWidgetByID(ID_MENU);
-  _menu = WidgetCreator::getContextMenu(ID_MENU);
-  _menu->setWidth(UI_WIDTH - 20);
-  _menu->setHeight(5 * _menu->getItemHeight() + 4);
-  _menu->setPos(10, (UI_HEIGHT - _menu->getHeight()) / 2);
+  createMenu();
 
-  for (uint8_t i = 0; i < sizeof(COLOR_PALETTE) / sizeof(COLOR_PALETTE[0]); ++i)
-  {
-    MenuItem* item = WidgetCreator::getMenuItem(i + 1u);
-    if (COLOR_PALETTE[i].color == COLOR_BLACK)
-    {
-      item->setBackColor(THEME_PALETTE_CONTRAST);
-      item->setFocusBackColor(THEME_PALETTE_CONTRAST);
-    }
+  uint16_t id = 1;
+  for (const PaletteColor& entry : COLOR_PALETTE)
+    addColorItem(id++, entry.name, entry.color);
 
-    Label* label = WidgetCreator::getItemLabel(COLOR_PALETTE[i].name);
-    label->setTextColor(COLOR_PALETTE[i].color);
-    item->setLabel(label);
-    _menu->addItem(item);
-  }
-
-  MenuItem* back = WidgetCreator::getMenuItem(ID_COLOR_BACK);
-  back->setLabel(WidgetCreator::getItemLabel("Назад"));
-  _menu->addItem(back);
-  getLayout()->addWidget(_menu);
-  _menu_page = MENU_PALETTE;
-  getLayout()->drawForced();
+  showColorPage(MENU_PALETTE);
 }
 
 void EditorContext::showShortcuts()
 {
   _menu->disable();
-  _shortcuts = new Notification(1);
-  _shortcuts->setWidth(UI_WIDTH - 20);
-  _shortcuts->setHeight(150);
-  _shortcuts->setPos(10, (UI_HEIGHT - _shortcuts->getHeight()) / 2);
+  _shortcuts = new Notification(ID_SHORTCUTS_NOTICE);
+  _shortcuts->setWidth(UI_WIDTH - 2 * DIALOG_MARGIN);
+  _shortcuts->setHeight(SHORTCUTS_HEIGHT);
+  _shortcuts->setPos(DIALOG_MARGIN, (UI_HEIGHT - _shortcuts->getHeight()) / 2);
   _shortcuts->setBackColor(THEME_NOTICE_BACK);
   _shortcuts->setBorderColor(THEME_CONTEXT_BORDER);
-  _shortcuts->getTitleLbl()->setBackColor(THEME_NOTICE_BACK);
-  _shortcuts->getMsgLbl()->setBackColor(THEME_NOTICE_BACK);
-  _shortcuts->getLeftLbl()->setBackColor(THEME_NOTICE_BACK);
-  _shortcuts->getRightLbl()->setBackColor(THEME_NOTICE_BACK);
-  _shortcuts->getTitleLbl()->setTextColor(THEME_TEXT);
-  _shortcuts->getMsgLbl()->setTextColor(THEME_TEXT);
-  _shortcuts->getLeftLbl()->setTextColor(THEME_TEXT);
-  _shortcuts->getRightLbl()->setTextColor(THEME_TEXT);
-  _shortcuts->getMsgLbl()->setFont(font_6x12);
-  _shortcuts->getMsgLbl()->setAlign(IWidget::ALIGN_START);
-  _shortcuts->getMsgLbl()->setGravity(IWidget::GRAVITY_TOP);
-  _shortcuts->setTitleText("Комбінації клавіш");
-  _shortcuts->setMsgText("Утримуйте OK та відпустіть:\nBACK - скасувати дію\nLEFT - видалити зліва\nDOWN - новий рядок\nUP - регістр\nRIGHT - пробіл");
-  _shortcuts->setRightText("BACK");
+  Label* message = _shortcuts->getMsgLbl();
+  for (Label* label : {_shortcuts->getTitleLbl(), message, _shortcuts->getLeftLbl(), _shortcuts->getRightLbl()})
+  {
+    label->setBackColor(THEME_NOTICE_BACK);
+    label->setTextColor(THEME_TEXT);
+  }
+
+  message->setFont(font_6x12);
+  message->setAlign(IWidget::ALIGN_START);
+  message->setGravity(IWidget::GRAVITY_TOP);
+  _shortcuts->setTitleText(SHORTCUTS_TITLE);
+  _shortcuts->setMsgText(SHORTCUTS_MESSAGE);
+  _shortcuts->setRightText(BACK_BUTTON);
   showNotification(_shortcuts);
+  _state_handler = &EditorContext::handleShortcutsInput;
 }
 
-void EditorContext::hideShortcuts()
+void EditorContext::handleShortcutsInput()
 {
+  if (!_input.isReleased(BtnID::BTN_BACK))
+    return;
+
   _menu->enable();
   hideNotification();
   delete _shortcuts;
   _shortcuts = nullptr;
+  _state_handler = &EditorContext::handleMenuInput;
+}
+
+bool EditorContext::findSavePaths(String& temp_path, String& backup_path) const
+{
+  for (uint16_t i = 0; i < SAVE_PATH_ATTEMPTS; ++i)
+  {
+    temp_path = _PATH;
+    if (temp_path.length() != _PATH.length() || !temp_path.concat(TEMP_FILE_PREFIX) || !temp_path.concat(i))
+      return false;
+
+    backup_path = temp_path;
+    if (backup_path.length() != temp_path.length() || !temp_path.concat(TEMP_FILE_SUFFIX) ||
+        !backup_path.concat(BACKUP_FILE_SUFFIX))
+      return false;
+
+    if (!_fs.existsSilently(temp_path.c_str()) && !_fs.existsSilently(backup_path.c_str()))
+      return true;
+  }
+
+  return false;
+}
+
+bool EditorContext::writeText(FILE* file) const
+{
+  const size_t len = _editor->getByteLen();
+  const char* text = _editor->getText();
+  if (!_crlf)
+    return len == 0 || _fs.writeToFile(file, text, len) == len;
+
+  char buffer[WRITE_BUFFER_SIZE];
+  size_t used = 0;
+  for (size_t i = 0; i < len; ++i)
+  {
+    if (used + 2 > sizeof(buffer))
+    {
+      if (_fs.writeToFile(file, buffer, used) != used)
+        return false;
+
+      used = 0;
+    }
+
+    if (text[i] == '\n')
+      buffer[used++] = '\r';
+    buffer[used++] = text[i];
+  }
+
+  return used == 0 || _fs.writeToFile(file, buffer, used) == used;
 }
 
 bool EditorContext::save()
 {
   String temp_path;
   String backup_path;
-  bool available = false;
-  for (uint16_t i = 0; i < 100; ++i)
-  {
-    temp_path = _path + ".pixeler-" + String(i) + ".tmp";
-    backup_path = _path + ".pixeler-" + String(i) + ".bak";
-    if (!_fs.existsSilently(temp_path.c_str()) && !_fs.existsSilently(backup_path.c_str()))
-    {
-      available = true;
-      break;
-    }
-  }
-
-  if (!available)
+  if (!findSavePaths(temp_path, backup_path))
   {
     showToast(STR_FAIL);
     return false;
   }
 
-  FILE* file = _fs.openFile(temp_path.c_str(), "wb");
+  FILE* file = _fs.openFile(temp_path.c_str(), WRITE_MODE);
   if (!file)
   {
     showToast(STR_FAIL);
     return false;
   }
 
-  const size_t len = _editor->getByteLen();
-  const char* text = _editor->getText();
-  bool success = true;
-  if (!_crlf)
-    success = len == 0 || _fs.writeToFile(file, text, len) == len;
-  else
-  {
-    char buffer[256];
-    size_t used = 0;
-    for (size_t i = 0; i < len; ++i)
-    {
-      if (used + 2 > sizeof(buffer))
-      {
-        if (_fs.writeToFile(file, buffer, used) != used)
-        {
-          success = false;
-          break;
-        }
-        used = 0;
-      }
-
-      if (text[i] == '\n')
-        buffer[used++] = '\r';
-      buffer[used++] = text[i];
-    }
-    if (success && used > 0)
-      success = _fs.writeToFile(file, buffer, used) == used;
-  }
-
-  _fs.closeFile(file);
-  if (!success)
+  const bool written = writeText(file);
+  const bool closed = _fs.closeFile(file);
+  if (!written || !closed || !_fs.rename(_PATH.c_str(), backup_path.c_str()))
   {
     if (!_fs.rmFile(temp_path.c_str()))
-      log_e("Не вдалося видалити тимчасовий файл %s", temp_path.c_str());
+      log_e("%s%s", TEMP_REMOVE_ERROR, temp_path.c_str());
+
     showToast(STR_FAIL);
     return false;
   }
 
-  if (!_fs.rename(_path.c_str(), backup_path.c_str()))
+  if (!_fs.rename(temp_path.c_str(), _PATH.c_str()))
   {
-    if (!_fs.rmFile(temp_path.c_str()))
-      log_e("Не вдалося видалити тимчасовий файл %s", temp_path.c_str());
-    showToast(STR_FAIL);
-    return false;
-  }
-
-  if (!_fs.rename(temp_path.c_str(), _path.c_str()))
-  {
-    if (!_fs.rename(backup_path.c_str(), _path.c_str()))
+    if (!_fs.rename(backup_path.c_str(), _PATH.c_str()))
     {
-      log_e("Не вдалося відновити файл з %s", backup_path.c_str());
-      String message = "Резервна копія: ";
-      message += backup_path;
-      showToast(message.c_str(), TOAST_LENGTH_LONG);
+      log_e("%s%s", BACKUP_RESTORE_ERROR, backup_path.c_str());
+      String message = BACKUP_MESSAGE;
+      if (message.length() == sizeof(BACKUP_MESSAGE) - 1 && message.concat(backup_path))
+        showToast(message.c_str(), TOAST_LENGTH_LONG);
+      else
+        showToast(backup_path.c_str(), TOAST_LENGTH_LONG);
+
       return false;
     }
 
@@ -668,7 +649,7 @@ bool EditorContext::save()
   }
 
   if (!_fs.rmFile(backup_path.c_str()))
-    log_e("Не вдалося видалити резервний файл %s", backup_path.c_str());
+    log_e("%s%s", BACKUP_REMOVE_ERROR, backup_path.c_str());
 
   _dirty = false;
   showToast(STR_SUCCESS);

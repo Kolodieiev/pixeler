@@ -1,77 +1,152 @@
 #pragma once
 
+#include "../../InputKeyboard.h"
 #include "IChessGameContext.h"
 #include "game/online/GameClient.h"
 #include "manager/WiFiManager.h"
+#include "widget/menu/FixedMenu.h"
+#include "widget/text/Label.h"
 
 namespace chess
 {
   class ClientChessContext : public IChessGameContext
   {
   public:
+    /** @brief Запускає пошук мереж для підключення до шахового сервера. */
     ClientChessContext();
-    virtual ~ClientChessContext();
+
+    /** @brief Відписується від подій Wi-Fi, зупиняє клієнта та звільняє сцену. */
+    ~ClientChessContext() override;
 
   protected:
-    virtual bool loop() override;
-    virtual void update() override;
+    /**
+     * @brief Дозволяє оновлення клієнта.
+     *
+     * @return Завжди true, оскільки всі стани потребують оновлення.
+     */
+    bool loop() override;
 
-  private:
-    void showStateLabelTmpl(const String& msg_str);  // Метод для відображення повідомлення про поточну дію
-
-    void startScanAP();        // Метод для запуску сканування точок доступу
-    void showAPScanTmpl();     // Показати сканування точок доступа для клієнта
-    void handleAPScanInput();  // Обробка відміни сканування
-
-    void showAPListTmpl();                         // Показати список точок доступа для клієнта
-    void handleAPListInput();                      // Вибір точки доступу та підключення
-    void scrollSSIDsMenu(bool scroll_up = false);  // Метод для прокрутки списку знайдених точок доступу
-
-    void showPwdDialogTmpl(const String& ssid);  // Показати діалог вводу пароля до точки доступу
-    void handlePwdDialogInput();                 // Обробити ввід пароля
-
-    void connectToAP();               // Метод для обробки підключення до точки доступу
-    void showApConnectTmpl();         // Показати підключення до точки доступу
-    void connectToServer();           // Метод для обробки підключення до серверу
-    void showClientConnectTmpl();     // Показати підключення до сервера
-    void handleClientConnectInput();  // Обробка відміни підключення до AP
-    void subscribeClientHandlers(); //
-    void unsubscribeClientHandlers(); //
-    void cancelClientConnect();       // Вихід з лоббі або процесу підключення до сервера
-    void showLobbyTmpl();             // Показати клієнтське лобі
-    void handleLobbyInput();          // Вихід з клієнтського лобі
-
-    void startGame();
-    void handleGame();  
-
-
-    static void onClientConnectHandler(void* arg);                                  // Обробник події підключення до сервера
-    static void onClientDisconnectHandler(void* arg);                               // Обробник події відключення від сервера
-    static void onClientErrorHandler(pixeler::GameClient::Error error, void* arg);  // Обробник події отримання помилки клієнта
-    static void onGameStartHandler(void* arg);                                      // Обробник події запуску гри
-
-    static void onScanCompleteHandler(void* arg);                                       // Обробник події завешення сканування точок доступу
-    static void onApConnectHandler(void* arg, const String& ssid, wl_status_t status);  // Обробник події заверешення спроби підключення до точки доступу
+    /** @brief Викликає обробник поточного стану. */
+    void update() override;
 
   private:
     using StateHandler = void (ClientChessContext::*)();
 
-    enum WidgetID : uint8_t
-    {
-      ID_STATE_LBL = 1,
-      ID_SSIDS_LIST,
-      ID_DIALOG_LBL,
-      ID_DIALOG_TEXT,
-      ID_DIALOG_KB,
-    };
+    /**
+     * @brief Показує повідомлення по центру екрана.
+     *
+     * @param message Текст повідомлення.
+     */
+    void showStatus(const char* message);
 
-    enum ItemID : uint8_t
-    {
-      ID_ITEM_NICK = 1,
-    };
+    /** @brief Очікує звільнення модуля Wi-Fi та запускає пошук мереж. */
+    void startScan();
+
+    /** @brief Обробляє вихід з екрана пошуку. */
+    void handleScanInput();
+
+    /** @brief Показує знайдені мережі або повідомлення про їх відсутність. */
+    void showNetworkList();
+
+    /** @brief Обробляє навігацію та вибір мережі. */
+    void handleNetworkInput();
+
+    /**
+     * @brief Відкриває діалог введення пароля.
+     *
+     * @param ssid Назва мережі.
+     */
+    void showPasswordDialog(const String& ssid);
+
+    /** @brief Обробляє введення пароля, підтвердження та скасування. */
+    void handlePasswordInput();
+
+    /**
+     * @brief Запускає підключення зі збереженим паролем.
+     *
+     * @param ssid Назва мережі.
+     */
+    void connectToNetwork(const String& ssid);
+
+    /** @brief Обробляє скасування підключення до Wi-Fi. */
+    void handleWifiInput();
+
+    /** @brief Підключає клієнта до сервера з налаштованим нікнеймом. */
+    void connectToServer();
+
+    /** @brief Обробляє скасування підключення до сервера та вихід із лобі. */
+    void handleServerInput();
+
+    /** @brief Передає обробку подій клієнта контексту. */
+    void subscribeClientHandlers();
+
+    /** @brief Відписує контекст від подій клієнта. */
+    void unsubscribeClientHandlers();
+
+    /** @brief Передає керування клієнтом ігровій сцені. */
+    void startGame();
+
+    /** @brief Оновлює партію або повертає гравця до лобі чи меню шахів. */
+    void handleGame();
+
+    /**
+     * @brief Передає в інтерфейс повідомлення поточного сеансу сервера.
+     *
+     * @param message Текст зі статичним часом життя.
+     */
+    void postServerStatus(const char* message);
+
+    /**
+     * @brief Повідомляє про вхід до лобі.
+     *
+     * @param arg Вказівник на контекст клієнта.
+     */
+    static void onClientConnect(void* arg);
+
+    /**
+     * @brief Повідомляє про розрив з'єднання.
+     *
+     * @param arg Вказівник на контекст клієнта.
+     */
+    static void onClientDisconnect(void* arg);
+
+    /**
+     * @brief Передає повідомлення про помилку сервера.
+     *
+     * @param error Код помилки клієнта.
+     * @param arg Вказівник на контекст клієнта.
+     */
+    static void onClientError(pixeler::GameClient::Error error, void* arg);
+
+    /**
+     * @brief Передає запуск партії задачі інтерфейсу.
+     *
+     * @param arg Вказівник на контекст клієнта.
+     */
+    static void onGameStart(void* arg);
+
+    /**
+     * @brief Передає результати сканування задачі інтерфейсу.
+     *
+     * @param arg Вказівник на контекст клієнта.
+     */
+    static void onScanComplete(void* arg);
+
+    /**
+     * @brief Передає результат підключення до Wi-Fi задачі інтерфейсу.
+     *
+     * @param arg Вказівник на контекст клієнта.
+     * @param ssid Назва мережі.
+     * @param status Результат підключення.
+     */
+    static void onWifiConnect(void* arg, const String& ssid, wl_status_t status);
 
     pixeler::GameClient _client;
-
-    StateHandler _state_handler{nullptr};
+    StateHandler _state_handler{&ClientChessContext::handleScanInput};
+    pixeler::FixedMenu* _menu{nullptr};
+    pixeler::Label* _network_title{nullptr};
+    pixeler::TextBox* _password{nullptr};
+    pixeler::Keyboard* _keyboard{nullptr};
+    InputKeyboard _input_keyboard;
   };
 }  // namespace chess

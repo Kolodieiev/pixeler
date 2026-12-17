@@ -1,7 +1,9 @@
 #pragma once
 
+#include <stdio.h>
+
+#include "../InputKeyboard.h"
 #include "context/IContext.h"
-#include "widget/keyboard/Keyboard.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/text/TextArea.h"
 
@@ -16,7 +18,9 @@ public:
    * @param path Шлях до файлу без точки монтування.
    */
   explicit EditorContext(const String& path);
-  virtual ~EditorContext() override;
+
+  /** @brief Звільняє довідку, якщо вона відкрита. */
+  ~EditorContext() override;
 
   /**
    * @brief Перевіряє, чи вдалося завантажити файл.
@@ -27,16 +31,46 @@ public:
   bool isReady() const;
 
 protected:
-  virtual bool loop() override;
-  virtual void update() override;
+  /**
+   * @brief Дозволяє оновлення редактора на кожному такті.
+   *
+   * @return Завжди true, оскільки редактор не пропускає оновлень.
+   */
+  bool loop() override;
+
+  /** @brief Обробляє кнопки та їх комбінації в активному режимі. */
+  void update() override;
 
 private:
-  enum Mode : uint8_t
-  {
-    MODE_CURSOR,
-    MODE_KEYBOARD,
-    MODE_MENU
-  };
+  /**
+   * @brief Завантажує текст відкритого файлу в редактор.
+   */
+  void loadFile();
+
+  /**
+   * @brief Створює меню редактора зі стандартними розмірами.
+   */
+  void createMenu();
+
+  /**
+   * @brief Додає пункт до меню кольорів або палітри.
+   *
+   * @param id Ідентифікатор пункту.
+   * @param name Назва кольору або елемента підсвітки.
+   * @param color Колір підпису у форматі RGB565.
+   */
+  void addColorItem(uint16_t id, const char* name, uint16_t color);
+
+  using StateHandler = void (EditorContext::*)();
+
+  /** @brief Обробляє переміщення курсора, клавіатуру та комбінації редагування. */
+  void handleEditingInput();
+
+  /** @brief Обробляє навігацію сторінками меню. */
+  void handleMenuInput();
+
+  /** @brief Обробляє закриття довідки. */
+  void handleShortcutsInput();
 
   enum MenuPage : uint8_t
   {
@@ -46,7 +80,7 @@ private:
   };
 
   /**
-   * @brief Показує або оновлює екранну клавіатуру.
+   * @brief Відкриває екранну клавіатуру з останньою розкладкою.
    */
   void showKeyboard();
 
@@ -57,10 +91,21 @@ private:
 
   /**
    * @brief Показує меню збереження та виходу.
-   *
-   * @param exiting Чи було меню відкрито для виходу.
    */
-  void showMenu(bool exiting);
+  void showMenu();
+
+  /**
+   * @brief Додає пункт повернення і показує сторінку вибору кольорів.
+   *
+   * @param page Сторінка підсвітки або палітри.
+   */
+  void showColorPage(MenuPage page);
+
+  /** @brief Виконує команду вибраного пункту меню. */
+  void selectMenuItem();
+
+  /** @brief Повертається до попередньої сторінки меню або редактора. */
+  void goBackInMenu();
 
   /**
    * @brief Закриває меню редактора.
@@ -98,9 +143,21 @@ private:
   void showShortcuts();
 
   /**
-   * @brief Закриває довідку та повертає до меню.
+   * @brief Підбирає вільну пару імен поруч із вихідним файлом.
+   *
+   * @param[out] temp_path Шлях до тимчасового файлу.
+   * @param[out] backup_path Шлях до резервної копії.
+   * @return true, якщо обидва шляхи доступні, або false, якщо їх не вдалося підібрати.
    */
-  void hideShortcuts();
+  bool findSavePaths(String& temp_path, String& backup_path) const;
+
+  /**
+   * @brief Записує текст зі збереженням початкового формату кінців рядків.
+   *
+   * @param[in,out] file Відкритий тимчасовий файл.
+   * @return true, якщо всі байти записано, або false у разі помилки запису.
+   */
+  bool writeText(FILE* file) const;
 
   /**
    * @brief Зберігає текст у відкритий файл.
@@ -111,26 +168,17 @@ private:
   bool save();
 
 private:
-  String _path;
+  const String _PATH;
+  StateHandler _state_handler{&EditorContext::handleEditingInput};
   IWidgetContainer* _editor_container{nullptr};
   TextArea* _editor{nullptr};
   Keyboard* _keyboard{nullptr};
   FixedMenu* _menu{nullptr};
   Notification* _shortcuts{nullptr};
-  unsigned long _left_move_time{0};
-  Mode _mode{MODE_CURSOR};
+  InputKeyboard _input_keyboard;
   MenuPage _menu_page{MENU_MAIN};
   uint8_t _color_index{0};
-  uint8_t _chord_buttons{0};
-  bool _left_active{false};
-  bool _ok_active{false};
-  bool _shortcut_used{false};
-  bool _suppress_back{false};
   bool _ready{false};
   bool _dirty{false};
-  bool _ukrainian{false};
-  bool _uppercase{false};
-  bool _symbols{false};
-  bool _exiting{false};
   bool _crlf{false};
 };

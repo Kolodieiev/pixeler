@@ -8,24 +8,34 @@
 
 namespace chess
 {
-  static const uint8_t ITEMS_PER_PAGE = 4;
-  //----------------------------------------------------------------------------------------------------------
+  static constexpr uint16_t ID_STATUS{1};
+  static constexpr uint16_t ID_NETWORK_LIST{2};
+  static constexpr uint16_t ID_NETWORK_TITLE{3};
+  static constexpr uint16_t ID_PASSWORD{4};
+  static constexpr uint16_t ID_KEYBOARD{5};
+  static constexpr uint8_t ITEMS_PER_PAGE{4};
+  static constexpr uint8_t ROW_HEIGHT_REDUCTION{2};
+  static constexpr uint8_t DIALOG_MARGIN{5};
+  static constexpr uint8_t FIELD_HEIGHT{40};
+  static constexpr uint8_t FIELD_TEXT_SIZE{2};
+  static constexpr uint8_t FIELD_RADIUS{3};
+  static constexpr uint32_t WIFI_WAIT_MS{2000};
+  static constexpr uint32_t WIFI_POLL_MS{10};
+  static constexpr char WIFI_TIMEOUT_ERROR[] = "Модуль Wi-Fi не відповів вчасно";
+  static constexpr char POST_ERROR[] = "Не вдалося передати подію шахового клієнта в інтерфейс";
 
   ClientChessContext::ClientChessContext()
   {
-    showAPScanTmpl();
+    startScan();
   }
 
   ClientChessContext::~ClientChessContext()
   {
-    _client.disconnect();
-    delete _scene;
-
     _wifi.onScanComplete(nullptr, nullptr);
     _wifi.onConnectComplete(nullptr, nullptr);
+    _client.disconnect();
+    delete _scene;
   }
-
-  //----------------------------------------------------------------------------------------------------------
 
   bool ClientChessContext::loop()
   {
@@ -37,275 +47,205 @@ namespace chess
     (this->*_state_handler)();
   }
 
-  //----------------------------------------------------------------------------------------------------------
-
-  void ClientChessContext::showStateLabelTmpl(const String& msg_str)
+  void ClientChessContext::showStatus(const char* message)
   {
     EmptyLayout* layout = WidgetCreator::getEmptyLayout();
     setLayout(layout);
+    _menu = nullptr;
+    _network_title = nullptr;
+    _password = nullptr;
+    _keyboard = nullptr;
 
-    Label* state_lbl = new Label(ID_STATE_LBL);
-    state_lbl->setTextColor(THEME_TEXT);
-    layout->addWidget(state_lbl);
-
-    state_lbl->setText(msg_str);
-    state_lbl->setWidth(UI_WIDTH);
-    state_lbl->setAutoscroll(true);
-    state_lbl->setBackColor(layout->getBackColor());
-    state_lbl->setPos(0, getCenterY(state_lbl));
-    state_lbl->setAlign(IWidget::ALIGN_CENTER);
-    state_lbl->setGravity(IWidget::GRAVITY_CENTER);
+    Label* label = WidgetCreator::getWindowHeader(ID_STATUS, message);
+    layout->addWidget(label);
+    label->setAutoscroll(true);
+    label->setPos(DISPLAY_CUTOUT, getCenterY(label));
   }
-  //----------------------------------------------------------------------------------------------------------
 
-  void ClientChessContext::startScanAP()
+  void ClientChessContext::startScan()
   {
-    unsigned long ts = millis();
+    _state_handler = &ClientChessContext::handleScanInput;
+    showStatus(STR_AP_SCANNING);
+    _wifi.onConnectComplete(nullptr, nullptr);
+
+    const uint32_t start_ms = millis();
     while (_wifi.isBusy())
     {
-      if (millis() - ts > 2000)
+      if (millis() - start_ms > WIFI_WAIT_MS)
       {
         _wifi.disable();
-        log_e("Модуль wifi не відповів вчасно");
+        log_e("%s", WIFI_TIMEOUT_ERROR);
         openContext(new ChessContext());
-        _wifi.enable();
+        if (!_wifi.enable())
+          log_e("%s", STR_FAIL);
+
         return;
       }
-      delay(10);
+
+      delay(WIFI_POLL_MS);
     }
 
-    _wifi.onScanComplete(onScanCompleteHandler, this);
-    _wifi.onConnectComplete(onApConnectHandler, this);
-
-    _wifi.startScan();
+    _wifi.onScanComplete(onScanComplete, this);
+    if (!_wifi.startScan())
+      showStatus(STR_FAIL);
   }
 
-  void ClientChessContext::showAPScanTmpl()
-  {
-    _state_handler = &ClientChessContext::handleAPScanInput;
-    showStateLabelTmpl(STR_AP_SCANNING);
-    startScanAP();
-  }
-
-  void ClientChessContext::handleAPScanInput()
+  void ClientChessContext::handleScanInput()
   {
     if (_input.isPressed(BtnID::BTN_BACK))
       openContext(new ChessContext());
   }
 
-  //----------------------------------------------------------------------------------------------------------
-
-  void ClientChessContext::showAPListTmpl()
+  void ClientChessContext::showNetworkList()
   {
-    std::vector<String> ssids = _wifi.getScanResult();
+    _wifi.onScanComplete(nullptr, nullptr);
+    const auto ssids = _wifi.getScanResult();
     if (ssids.empty())
     {
-      showStateLabelTmpl(STR_AP_NOT_FOUND);
+      showStatus(STR_AP_NOT_FOUND);
       return;
     }
 
-    _state_handler = &ClientChessContext::handleAPListInput;
-
     EmptyLayout* layout = WidgetCreator::getEmptyLayout();
     setLayout(layout);
+    _menu = new FixedMenu(ID_NETWORK_LIST);
+    layout->addWidget(_menu);
+    _menu->setBackColor(COLOR_MAIN_BACK);
+    _menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
+    _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+    _menu->setItemHeight(_menu->getHeight() / ITEMS_PER_PAGE - ROW_HEIGHT_REDUCTION);
+    _menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT);
+    _menu->setLooped(true);
 
-    FixedMenu* ssids_menu = new FixedMenu(ID_SSIDS_LIST);
-    layout->addWidget(ssids_menu);
-    ssids_menu->setBackColor(COLOR_MAIN_BACK);
-    ssids_menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
-    ssids_menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
-    ssids_menu->setItemHeight((ssids_menu->getHeight() - 4) / ITEMS_PER_PAGE);
-    ssids_menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT);
-    ssids_menu->setLooped(true);
-
-    for (size_t i = 0; i < ssids.size(); ++i)
+    uint16_t id = 1;
+    for (const String& ssid : ssids)
     {
-      MenuItem* item = WidgetCreator::getMenuItem(i + 1);
-      ssids_menu->addItem(item);
-
-      Label* item_lbl = WidgetCreator::getItemLabel(ssids[i]);
-      item->setLabel(item_lbl);
+      MenuItem* item = WidgetCreator::getMenuItem(id++);
+      _menu->addItem(item);
+      item->setLabel(WidgetCreator::getItemLabel(ssid));
     }
+
+    _state_handler = &ClientChessContext::handleNetworkInput;
   }
 
-  void ClientChessContext::handleAPListInput()
+  void ClientChessContext::handleNetworkInput()
   {
     if (_input.isPressed(BtnID::BTN_BACK))
+    {
       openContext(new ChessContext());
+    }
     else if (_input.isReleased(BtnID::BTN_OK))
-      connectToAP();
+    {
+      const String ssid = _menu->getCurrItemText();
+      if (_wifi.hasKnownSSID(ssid))
+        connectToNetwork(ssid);
+      else
+        showPasswordDialog(ssid);
+    }
     else if (_input.isReleased(BtnID::BTN_UP))
-      scrollSSIDsMenu(true);
+    {
+      _menu->focusUp();
+    }
     else if (_input.isReleased(BtnID::BTN_DOWN))
-      scrollSSIDsMenu(false);
-  }
-
-  void ClientChessContext::connectToAP()
-  {
-    IWidget* raw_menu = getLayout()->getWidgetByID(ID_SSIDS_LIST);
-    if (!raw_menu)
-      return;
-
-    FixedMenu* ssids_list = raw_menu->castTo<FixedMenu>();
-
-    String selected_ssid = ssids_list->getCurrItemText();
-
-    if (_wifi.hasKnownSSID(selected_ssid))
     {
-      if (!_wifi.tryConnectToKnown(selected_ssid))
-        return;
-
-      showApConnectTmpl();
-    }
-    else
-    {
-      showPwdDialogTmpl(selected_ssid);
+      _menu->focusDown();
     }
   }
 
-  void ClientChessContext::scrollSSIDsMenu(bool scroll_up)
+  void ClientChessContext::showPasswordDialog(const String& ssid)
   {
-    IWidget* raw_menu = getLayout()->getWidgetByID(ID_SSIDS_LIST);
-    if (!raw_menu)
-      return;
-
-    FixedMenu* ssids_list = raw_menu->castTo<FixedMenu>();
-
-    if (scroll_up)
-      ssids_list->focusUp();
-    else
-      ssids_list->focusDown();
-  }
-
-  //----------------------------------------------------------------------------------------------------------
-
-  void ClientChessContext::showPwdDialogTmpl(const String& ssid)
-  {
-    _state_handler = &ClientChessContext::handlePwdDialogInput;
-
     EmptyLayout* layout = WidgetCreator::getEmptyLayout();
     setLayout(layout);
+    _menu = nullptr;
 
-    Label* title_lbl = new Label(ID_DIALOG_LBL);
-    layout->addWidget(title_lbl);
-    title_lbl->setText(ssid);
-    title_lbl->setAlign(IWidget::ALIGN_CENTER);
-    title_lbl->setGravity(IWidget::GRAVITY_CENTER);
-    title_lbl->setWidth(UI_WIDTH);
-    title_lbl->setBackColor(COLOR_MAIN_BACK);
-    title_lbl->setTextColor(THEME_TEXT_ACCENT);
-    title_lbl->setAutoscroll(true);
+    _network_title = WidgetCreator::getWindowHeader(ID_NETWORK_TITLE, ssid);
+    layout->addWidget(_network_title);
+    _network_title->setTextColor(THEME_TEXT_ACCENT);
+    _network_title->setAutoscroll(true);
 
-    TextBox* dialog_txt = new TextBox(ID_DIALOG_TEXT);
-    dialog_txt->setHintColor(THEME_INPUT_HINT);
-    layout->addWidget(dialog_txt);
-    dialog_txt->setHPadding(5);
-    dialog_txt->setWidth(UI_WIDTH - 10);
-    dialog_txt->setHeight(40);
-    dialog_txt->setBackColor(THEME_INPUT_BACK);
-    dialog_txt->setTextColor(THEME_INPUT_TEXT);
-    dialog_txt->setTextSize(2);
-    dialog_txt->setPos(5, title_lbl->getYPos() + title_lbl->getHeight() + 5);
-    dialog_txt->setCornerRadius(3);
+    _password = new TextBox(ID_PASSWORD);
+    layout->addWidget(_password);
+    _password->setHintColor(THEME_INPUT_HINT);
+    _password->setHPadding(DIALOG_MARGIN);
+    _password->setWidth(UI_WIDTH - 2 * DIALOG_MARGIN);
+    _password->setHeight(FIELD_HEIGHT);
+    _password->setBackColor(THEME_INPUT_BACK);
+    _password->setTextColor(THEME_INPUT_TEXT);
+    _password->setTextSize(FIELD_TEXT_SIZE);
+    _password->setPos(DIALOG_MARGIN, _network_title->getHeight() + DIALOG_MARGIN);
+    _password->setCornerRadius(FIELD_RADIUS);
 
-    Keyboard* keyboard = WidgetCreator::getStandardEnKeyboard(ID_DIALOG_KB);
-    layout->addWidget(keyboard);
-    keyboard->setPos(0, dialog_txt->getYPos() + dialog_txt->getHeight() + 5);
+    _keyboard = _input_keyboard.createDialog(ID_KEYBOARD);
+    layout->addWidget(_keyboard);
+    _keyboard->setPos(0, _password->getYPos() + _password->getHeight() + DIALOG_MARGIN);
+    _state_handler = &ClientChessContext::handlePasswordInput;
   }
 
-  void ClientChessContext::handlePwdDialogInput()
+  void ClientChessContext::handlePasswordInput()
   {
-    IWidget* raw_kb = getLayout()->getWidgetByID(ID_DIALOG_KB);
+    const auto action = _input_keyboard.handleDialog(*_keyboard, *_password);
+    if (action == InputKeyboard::Action::SUBMIT)
+    {
+      const String& ssid = _network_title->getText();
+      if (_wifi.saveSSID(ssid, _password->getText()))
+        connectToNetwork(ssid);
+      else
+        showToast(STR_FAIL);
+    }
+    else if (action == InputKeyboard::Action::CANCEL)
+    {
+      startScan();
+    }
+  }
 
-    if (!raw_kb)
+  void ClientChessContext::connectToNetwork(const String& ssid)
+  {
+    _wifi.onConnectComplete(onWifiConnect, this);
+    if (!_wifi.tryConnectToKnown(ssid))
+    {
+      _wifi.onConnectComplete(nullptr, nullptr);
+      showToast(STR_FAIL);
       return;
+    }
 
-    Keyboard* keyboard = raw_kb->castTo<Keyboard>();
-    TextBox* dialog_txt = getLayout()->getWidgetByID(ID_DIALOG_TEXT)->castTo<TextBox>();
-
-    if (_input.isHolded(BtnID::BTN_UP))
-    {
-      keyboard->focusUp();
-    }
-    else if (_input.isHolded(BtnID::BTN_DOWN))
-    {
-      keyboard->focusDown();
-    }
-    else if (_input.isHolded(BtnID::BTN_LEFT))
-    {
-      keyboard->focusLeft();
-    }
-    else if (_input.isHolded(BtnID::BTN_RIGHT))
-    {
-      keyboard->focusRight();
-    }
-    else if (_input.isReleased(BtnID::BTN_OK))
-    {
-      dialog_txt->addChars(keyboard->getCurrBtnTxt().c_str());
-    }
-    else if (_input.isReleased(BtnID::BTN_BACK))
-    {
-      dialog_txt->removeLastChar();
-    }
-    else if (_input.isPressed(BtnID::BTN_OK))
-    {
-      String tb_txt = dialog_txt->getText();
-      Label* dialog_lbl = getLayout()->getWidgetByID(ID_DIALOG_LBL)->castTo<Label>();
-      _wifi.saveSSID(dialog_lbl->getText(), tb_txt);
-      _wifi.tryConnectToKnown(dialog_lbl->getText());
-      showClientConnectTmpl();
-    }
-    else if (_input.isPressed(BtnID::BTN_BACK))
-    {
-      showAPScanTmpl();
-    }
+    _state_handler = &ClientChessContext::handleWifiInput;
+    showStatus(STR_AP_CONNECT);
   }
 
-  //----------------------------------------------------------------------------------------------------------
-
-  void ClientChessContext::showApConnectTmpl()
+  void ClientChessContext::handleWifiInput()
   {
-    _state_handler = &ClientChessContext::handleClientConnectInput;
-    showStateLabelTmpl(STR_AP_CONNECT);
+    if (_input.isPressed(BtnID::BTN_BACK))
+      startScan();
   }
 
   void ClientChessContext::connectToServer()
   {
-    _state_handler = &ClientChessContext::handleClientConnectInput;
-
+    _state_handler = &ClientChessContext::handleServerInput;
     subscribeClientHandlers();
 
     String client_name = SettingsManager::get(STR_PREF_NICKNAME, STR_CHESS_GAME_DIR);
     if (client_name.isEmpty())
       client_name = STR_DEF_NAME;
 
-    if (!_client.connect(client_name, STR_CHESS_GAME_ID))
-    {
-      showStateLabelTmpl(STR_SERVER_CONNECT_ERR);
+    const bool started = _client.connect(client_name, STR_CHESS_GAME_ID);
+    showStatus(started ? STR_SERVER_CONNECT : STR_SERVER_CONNECT_ERR);
+  }
+
+  void ClientChessContext::handleServerInput()
+  {
+    if (!_input.isPressed(BtnID::BTN_BACK))
       return;
-    }
 
-    showStateLabelTmpl(STR_SERVER_CONNECT);
-  }
-
-  void ClientChessContext::showClientConnectTmpl()
-  {
-    _state_handler = &ClientChessContext::handleClientConnectInput;
-    showStateLabelTmpl(STR_SERVER_CONNECT);
-  }
-
-  void ClientChessContext::handleClientConnectInput()
-  {
-    if (_input.isPressed(BtnID::BTN_BACK))
-      cancelClientConnect();
+    _client.disconnect();
+    startScan();
   }
 
   void ClientChessContext::subscribeClientHandlers()
   {
-    _client.onConnect(onClientConnectHandler, this);
-    _client.onDisconnect(onClientDisconnectHandler, this);
-    _client.onGameStart(onGameStartHandler, this);
-    _client.onError(onClientErrorHandler, this);
+    _client.onConnect(onClientConnect, this);
+    _client.onDisconnect(onClientDisconnect, this);
+    _client.onGameStart(onGameStart, this);
+    _client.onError(onClientError, this);
   }
 
   void ClientChessContext::unsubscribeClientHandlers()
@@ -316,35 +256,11 @@ namespace chess
     _client.onError(nullptr, nullptr);
   }
 
-  void ClientChessContext::cancelClientConnect()
-  {
-    _client.disconnect();
-    showAPScanTmpl();
-  }
-
-  //----------------------------------------------------------------------------------------------------------
-
-  void ClientChessContext::showLobbyTmpl()
-  {
-    _state_handler = &ClientChessContext::handleLobbyInput;
-    showStateLabelTmpl(STR_WAITING_GAME);
-  }
-
-  void ClientChessContext::handleLobbyInput()
-  {
-    if (_input.isPressed(BtnID::BTN_BACK))
-      cancelClientConnect();
-  }
-
-  //----------------------------------------------------------------------------------------------------------
-
   void ClientChessContext::startGame()
   {
+    unsubscribeClientHandlers();
     getLayout()->delWidgets();
     getLayout()->disable();
-
-    unsubscribeClientHandlers();
-
     _scene = new ClientChessScene(_stored_objs, _client);
     _state_handler = &ClientChessContext::handleGame;
   }
@@ -354,103 +270,112 @@ namespace chess
     if (!_scene->isReleased())
     {
       _scene->update();
+      return;
     }
-    else
+
+    delete _scene;
+    _scene = nullptr;
+    if (_client.getStatus() != GameClient::STATUS_CONNECTED)
     {
-      delete _scene;
-      _scene = nullptr;
-
-      if (_client.getStatus() == GameClient::STATUS_CONNECTED)
-      {
-        getLayout()->enable();
-        subscribeClientHandlers();
-        showLobbyTmpl();
-      }
-      else
-      {
-        openContext(new ChessContext());
-      }
+      openContext(new ChessContext());
+      return;
     }
+
+    _state_handler = &ClientChessContext::handleServerInput;
+    subscribeClientHandlers();
+    showStatus(STR_WAITING_GAME);
   }
 
-  //----------------------------------------------------------------------------------------------------------
-
-  void ClientChessContext::onClientConnectHandler(void* arg)
+  void ClientChessContext::postServerStatus(const char* message)
   {
-    ClientChessContext* self = static_cast<ClientChessContext*>(arg);
-    self->post([self]()
-               { self->showLobbyTmpl(); });
+    const bool posted = post([this, message]()
+                             {
+      if (_state_handler == &ClientChessContext::handleServerInput)
+        showStatus(message); });
+    if (!posted)
+      log_e("%s", POST_ERROR);
   }
 
-  void ClientChessContext::onClientDisconnectHandler(void* arg)
+  void ClientChessContext::onClientConnect(void* arg)
   {
-    ClientChessContext* self = static_cast<ClientChessContext*>(arg);
-    self->post([self]()
-               { self->showStateLabelTmpl(STR_CLIENT_DISCONNECTED); });
+    static_cast<ClientChessContext*>(arg)->postServerStatus(STR_WAITING_GAME);
   }
 
-  void ClientChessContext::onClientErrorHandler(pixeler::GameClient::Error error, void* arg)
+  void ClientChessContext::onClientDisconnect(void* arg)
   {
-    ClientChessContext* self = static_cast<ClientChessContext*>(arg);
+    static_cast<ClientChessContext*>(arg)->postServerStatus(STR_CLIENT_DISCONNECTED);
+  }
 
-    String err_msg;
-
+  void ClientChessContext::onClientError(GameClient::Error error, void* arg)
+  {
+    const char* message = STR_ERR_UNKNOWN;
     switch (error)
     {
-      case GameClient::Error::ERR_INCORRECT_SERVER:
-        err_msg = STR_ERR_INCORRECT_SERVER;
+      case GameClient::ERR_INCORRECT_SERVER:
+        message = STR_ERR_INCORRECT_SERVER;
         break;
-      case GameClient::Error::ERR_INCORRECT_NAME:
-        err_msg = STR_ERR_INCORRECT_NICKNAME;
+      case GameClient::ERR_INCORRECT_NAME:
+        message = STR_ERR_INCORRECT_NICKNAME;
         break;
-      case GameClient::Error::ERR_ACCESS_DENIED:
-        err_msg = STR_ERR_ACCESS_DENIED;
+      case GameClient::ERR_ACCESS_DENIED:
+        message = STR_ERR_ACCESS_DENIED;
         break;
-      case GameClient::Error::ERR_SERVER_BUSY:
-        err_msg = STR_ERR_SERVER_BUSY;
+      case GameClient::ERR_SERVER_BUSY:
+        message = STR_ERR_SERVER_BUSY;
         break;
-
       default:
-        err_msg = STR_ERR_UNKNOWN;
         break;
     }
 
-    self->post([self, err_msg]()
-               { self->showStateLabelTmpl(err_msg); });
+    static_cast<ClientChessContext*>(arg)->postServerStatus(message);
   }
 
-  void ClientChessContext::onGameStartHandler(void* arg)
+  void ClientChessContext::onGameStart(void* arg)
   {
     ClientChessContext* self = static_cast<ClientChessContext*>(arg);
-    self->post([self]()
-               { self->startGame(); });
-  }
-
-  //----------------------------------------------------------------------------------------------------------
-
-  void ClientChessContext::onScanCompleteHandler(void* arg)
-  {
-    ClientChessContext* self = static_cast<ClientChessContext*>(arg);
-    self->post([self]()
-               { self->showAPListTmpl(); });
-  }
-
-  void ClientChessContext::onApConnectHandler(void* arg, const String& ssid, wl_status_t status)
-  {
-    ClientChessContext* self = static_cast<ClientChessContext*>(arg);
-
-    if (status != WL_CONNECTED)
+    const bool posted = self->post([self]()
+                                   {
+      if (self->_state_handler == &ClientChessContext::handleServerInput &&
+          self->_client.getStatus() == GameClient::STATUS_CONNECTED)
+          self->startGame(); });
+    if (!posted)
     {
-      _wifi.forgetSSID(ssid);
-      self->post([self, ssid]()
-                 { self->showPwdDialogTmpl(ssid); });
-    }
-    else
-    {
-      self->post([self]()
-                 { self->connectToServer(); });
+      self->_client.deferPacket();
+      log_e("%s", POST_ERROR);
     }
   }
 
-  //----------------------------------------------------------------------------------------------------------
+  void ClientChessContext::onScanComplete(void* arg)
+  {
+    ClientChessContext* self = static_cast<ClientChessContext*>(arg);
+    const bool posted = self->post([self]()
+                                   {
+      if (self->_state_handler == &ClientChessContext::handleScanInput)
+        self->showNetworkList(); });
+    if (!posted)
+      log_e("%s", POST_ERROR);
+  }
+
+  void ClientChessContext::onWifiConnect(void* arg, const String& ssid, wl_status_t status)
+  {
+    ClientChessContext* self = static_cast<ClientChessContext*>(arg);
+    const bool posted = self->post([self, ssid, status]()
+                                   {
+      if (self->_state_handler != &ClientChessContext::handleWifiInput)
+        return;
+
+      _wifi.onConnectComplete(nullptr, nullptr);
+      if (status == WL_CONNECTED)
+      {
+        self->connectToServer();
+        return;
+      }
+
+      if (!_wifi.forgetSSID(ssid))
+        self->showToast(STR_FAIL);
+
+      self->showPasswordDialog(ssid); });
+    if (!posted)
+      log_e("%s", POST_ERROR);
+  }
 }  // namespace chess

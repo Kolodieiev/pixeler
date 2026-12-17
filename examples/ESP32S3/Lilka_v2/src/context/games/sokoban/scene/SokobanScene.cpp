@@ -89,6 +89,8 @@
 // Ігрові об'єкти
 #include "../obj/box/BoxObj.h"
 #include "../obj/box_point/BoxPointObj.h"
+
+static constexpr uint8_t SOKOBAN_LAST_LEVEL{70};
 //
 namespace sokoban
 {
@@ -618,7 +620,7 @@ namespace sokoban
   {
     if (id == TriggerID::TRIGGER_NEXT_SCENE)
     {
-      if (_level + 2 < 70)
+      if (_level + 2 <= SOKOBAN_LAST_LEVEL)
         openSceneByID(_level += 2);
       else
         _is_finished = true;

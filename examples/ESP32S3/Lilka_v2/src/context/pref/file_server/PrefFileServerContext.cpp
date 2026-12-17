@@ -1,23 +1,29 @@
 #include "PrefFileServerContext.h"
 
 #include "../../WidgetCreator.h"
+#include "../PrefSelectContext.h"
 #include "manager/SettingsManager.h"
+
+static constexpr uint8_t PREF_SERVER_LEFT_PADDING{5};
+static constexpr uint8_t PREF_SERVER_TOP_PADDING{DISPLAY_CUTOUT};
+static constexpr uint8_t PREF_SERVER_FIELD_SPACING{40};
+static constexpr uint8_t MAX_SSID_BYTES{32};
+static constexpr uint8_t MIN_PWD_BYTES{8};
+static constexpr uint8_t MAX_PWD_BYTES{63};
 
 bool PrefFileServerContext::loop()
 {
   return true;
 }
 
-// cppcheck-suppress useInitializationList
 PrefFileServerContext::PrefFileServerContext()
 {
-  _ssid_str = SettingsManager::get(STR_PREF_FS_AP_SSID);
-  if (_ssid_str.isEmpty())
-    _ssid_str = STR_DEF_SSID;
-
-  _pwd_str = SettingsManager::get(STR_PREF_FS_AP_PWD);
-  if (_pwd_str.isEmpty())
-    _pwd_str = STR_DEF_PWD;
+  _ssid = SettingsManager::get(STR_PREF_FS_AP_SSID);
+  _pwd = SettingsManager::get(STR_PREF_FS_AP_PWD);
+  if (_ssid.isEmpty())
+    _ssid = STR_DEF_SSID;
+  if (_pwd.isEmpty())
+    _pwd = STR_DEF_PWD;
 
   showMainTmpl();
 }
@@ -29,13 +35,10 @@ void PrefFileServerContext::showMainTmpl()
 
   //----------------------------------------------------
 
-  const uint8_t LEFT_PADDING = 5;
-  const uint8_t SPACE_BETWEEN = 40;
-
   _ssid_lbl = new Label(ID_LBL_SSID);
   layout->addWidget(_ssid_lbl);
   _ssid_lbl->setText(STR_AP_NAME);
-  _ssid_lbl->setPos(LEFT_PADDING, DISPLAY_CUTOUT);
+  _ssid_lbl->setPos(PREF_SERVER_LEFT_PADDING, PREF_SERVER_TOP_PADDING);
   _ssid_lbl->setBackColor(COLOR_MAIN_BACK);
   _ssid_lbl->initWidthToFit();
 
@@ -44,14 +47,14 @@ void PrefFileServerContext::showMainTmpl()
   _ssid_txt->setBackColor(COLOR_MAIN_BACK);
   _ssid_txt->setTextColor(THEME_TEXT);
   layout->addWidget(_ssid_txt);
-  _ssid_txt->setText(_ssid_str);
+  _ssid_txt->setText(_ssid);
   _ssid_txt->setHPadding(5);
   _ssid_txt->setFocusBorderColor(THEME_CONTEXT_BORDER);
   _ssid_txt->setChangingBorder(true);
   _ssid_txt->setTextSize(2);
   _ssid_txt->setHeight(_ssid_txt->getHeight() + 4);
-  _ssid_txt->setWidth(UI_WIDTH - LEFT_PADDING * 2);
-  _ssid_txt->setPos(LEFT_PADDING, _ssid_lbl->getYPos() + _ssid_lbl->getHeight() + 1);
+  _ssid_txt->setWidth(UI_WIDTH - PREF_SERVER_LEFT_PADDING * 2);
+  _ssid_txt->setPos(PREF_SERVER_LEFT_PADDING, _ssid_lbl->getYPos() + _ssid_lbl->getHeight() + 1);
 
   //----------------------------------------------------
 
@@ -59,13 +62,13 @@ void PrefFileServerContext::showMainTmpl()
   layout->addWidget(_pwd_lbl);
   _pwd_lbl->setText(STR_AP_PWD);
   _pwd_lbl->initWidthToFit();
-  _pwd_lbl->setPos(LEFT_PADDING, _ssid_txt->getYPos() + _ssid_txt->getHeight() + SPACE_BETWEEN);
+  _pwd_lbl->setPos(PREF_SERVER_LEFT_PADDING, _ssid_txt->getBottomYPos() + PREF_SERVER_FIELD_SPACING);
 
   _pwd_txt = _ssid_txt->clone(ID_TXT_PWD);
   layout->addWidget(_pwd_txt);
   _pwd_txt->setType(TextBox::TYPE_PASSWORD);
-  _pwd_txt->setText(_pwd_str);
-  _pwd_txt->setPos(LEFT_PADDING, _pwd_lbl->getYPos() + _pwd_lbl->getHeight() + 1);
+  _pwd_txt->setText(_pwd);
+  _pwd_txt->setPos(PREF_SERVER_LEFT_PADDING, _pwd_lbl->getBottomYPos() + 1);
 
   if (_is_ssid_edit)
   {
@@ -106,12 +109,10 @@ void PrefFileServerContext::showDialogTmpl()
   _dialog_txt->setPos(5, DISPLAY_CUTOUT);
   _dialog_txt->setCornerRadius(3);
 
-  if (_is_ssid_edit)
-    _dialog_txt->setText(_ssid_str);
-  else
-    _dialog_txt->setText(_pwd_str);
+  _dialog_txt->setText(_is_ssid_edit ? _ssid : _pwd);
 
-  _keyboard = WidgetCreator::getStandardEnKeyboard(ID_KEYBOARD);
+  _keyboard = _input_keyboard.createDialog(ID_KEYBOARD);
+  _keyboard->setPos(0, _dialog_txt->getBottomYPos() + 5);
   layout->addWidget(_keyboard);
 
   _mode = MODE_DIALOG;
@@ -121,88 +122,14 @@ void PrefFileServerContext::showDialogTmpl()
 
 void PrefFileServerContext::hideDialog()
 {
-  String dialog_res_str = _dialog_txt->getText();
+  const String& dialog_res_str = _dialog_txt->getText();
 
   if (_is_ssid_edit)
-    _ssid_str = dialog_res_str.isEmpty() ? STR_DEF_SSID : dialog_res_str;
+    _ssid = dialog_res_str.isEmpty() ? STR_DEF_SSID : dialog_res_str;
   else
-    _pwd_str = dialog_res_str.isEmpty() ? STR_DEF_PWD : dialog_res_str;
+    _pwd = dialog_res_str.isEmpty() ? STR_DEF_PWD : dialog_res_str;
 
   showMainTmpl();
-}
-
-void PrefFileServerContext::saveSettings()
-{
-  SettingsManager::set(STR_PREF_FS_AP_SSID, _ssid_str);
-  SettingsManager::set(STR_PREF_FS_AP_PWD, _pwd_str);
-}
-
-void PrefFileServerContext::up()
-{
-  if (_mode == MODE_MAIN)
-    changeTbFocus();
-  else
-    _keyboard->focusUp();
-}
-
-void PrefFileServerContext::down()
-{
-  if (_mode == MODE_MAIN)
-    changeTbFocus();
-  else
-    _keyboard->focusDown();
-}
-
-void PrefFileServerContext::left()
-{
-  if (_mode == MODE_DIALOG)
-    _keyboard->focusLeft();
-}
-
-void PrefFileServerContext::right()
-{
-  if (_mode == MODE_DIALOG)
-    _keyboard->focusRight();
-}
-
-void PrefFileServerContext::okPressed()
-{
-  if (_mode == MODE_MAIN)
-  {
-    saveSettings();
-    releaseContext();
-  }
-  else if (_mode == MODE_DIALOG)
-    hideDialog();
-}
-
-void PrefFileServerContext::ok()
-{
-  if (_mode == MODE_MAIN)
-    showDialogTmpl();
-  else if (_mode == MODE_DIALOG)
-    keyboardClickHandler();
-}
-
-void PrefFileServerContext::keyboardClickHandler()
-{
-  _dialog_txt->addChars(_keyboard->getCurrBtnTxt().c_str());
-}
-
-void PrefFileServerContext::back()
-{
-  if (_mode == MODE_MAIN)
-    releaseContext();
-  else if (_mode == MODE_DIALOG)
-    _dialog_txt->removeLastChar();
-}
-
-void PrefFileServerContext::backPressed()
-{
-  if (_mode == MODE_MAIN)
-    releaseContext();
-  else
-    hideDialog();
 }
 
 void PrefFileServerContext::changeTbFocus()
@@ -229,20 +156,37 @@ void PrefFileServerContext::changeTbFocus()
 
 void PrefFileServerContext::update()
 {
+  if (_mode == MODE_DIALOG)
+  {
+    if (_input_keyboard.handleDialog(*_keyboard, *_dialog_txt) != InputKeyboard::Action::NONE)
+      hideDialog();
+
+    return;
+  }
+
   if (_input.isPressed(BtnID::BTN_OK))
-    okPressed();
-  else if (_input.isPressed(BtnID::BTN_BACK))
-    backPressed();
-  else if (_input.isHolded(BtnID::BTN_UP))
-    up();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    down();
-  else if (_input.isHolded(BtnID::BTN_RIGHT))
-    right();
-  else if (_input.isHolded(BtnID::BTN_LEFT))
-    left();
+  {
+    if (_ssid.isEmpty() || _ssid.length() > MAX_SSID_BYTES ||
+        _pwd.length() < MIN_PWD_BYTES || _pwd.length() > MAX_PWD_BYTES ||
+        !SettingsManager::set(STR_PREF_FS_AP_SSID, _ssid) ||
+        !SettingsManager::set(STR_PREF_FS_AP_PWD, _pwd))
+    {
+      showToast(STR_FAIL);
+      return;
+    }
+
+    openContext(new PrefSelectContext());
+  }
+  else if (_input.isPressed(BtnID::BTN_BACK) || _input.isReleased(BtnID::BTN_BACK))
+  {
+    openContext(new PrefSelectContext());
+  }
+  else if (_input.isHolded(BtnID::BTN_UP) || _input.isHolded(BtnID::BTN_DOWN))
+  {
+    changeTbFocus();
+  }
   else if (_input.isReleased(BtnID::BTN_OK))
-    ok();
-  else if (_input.isReleased(BtnID::BTN_BACK))
-    back();
+  {
+    showDialogTmpl();
+  }
 }

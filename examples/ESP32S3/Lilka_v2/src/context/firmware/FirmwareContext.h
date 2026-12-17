@@ -3,8 +3,6 @@
 #include <esp_ota_ops.h>
 #include <stdio.h>
 
-#include <vector>
-
 #include "context/IContext.h"
 #include "manager/file/FileExplorer.h"
 #include "widget/menu/FixedMenu.h"
@@ -15,33 +13,111 @@ using namespace pixeler;
 class FirmwareContext : public IContext
 {
 public:
+  /** @brief Відкриває останній каталог та перевіряє альтернативну прошивку. */
   FirmwareContext();
+
+  /** @brief Звільняє ресурси незавершеного запису. */
   ~FirmwareContext() override;
 
 protected:
+  /**
+   * @brief Дозволяє обробку чергового такту інтерфейсу.
+   *
+   * @return Завжди true, оскільки всі стани потребують оновлення.
+   */
   bool loop() override;
+
+  /** @brief Викликає обробник активного екрана. */
   void update() override;
 
 private:
-  enum Mode : uint8_t
+  using StateHandler = void (FirmwareContext::*)();
+
+  enum class MenuAction : uint8_t
   {
-    MODE_FILES,
-    MODE_INSTALL,
-    MODE_WRITING,
+    NONE,
+    BACK,
+    SELECT
   };
 
-  void showFiles();
-  void showInstallMenu();
-  void showProgress();
-  void startWriting(bool primary);
-  void writeChunk();
-  void finishWriting();
-  void bootAlternative();
-  bool loadAlternative();
+  /**
+   * @brief Переміщує фокус або повертає команду активного меню.
+   *
+   * @return BACK чи SELECT для переходу, NONE за відсутності команди.
+   */
+  MenuAction readMenuAction();
 
+  /** @brief Обробляє навігацію каталогами та вибір прошивки. */
+  void handleFilesInput();
+
+  /** @brief Обробляє вибір способу встановлення. */
+  void handleInstallInput();
+
+  /** @brief Обробляє скасування або записує черговий блок прошивки. */
+  void handleWriting();
+
+  /**
+   * @brief Показує каталог прошивок і доступну альтернативну прошивку.
+   */
+  void showFiles();
+
+  /**
+   * @brief Показує варіанти встановлення вибраної прошивки.
+   */
+  void showInstallMenu();
+
+  /**
+   * @brief Показує перебіг запису прошивки.
+   */
+  void showProgress();
+
+  /**
+   * @brief Готує запис прошивки в неактивний розділ.
+   *
+   * @param primary Чи зробити прошивку основною після запису.
+   */
+  void startWriting(bool primary);
+
+  /**
+   * @brief Перевіряє записаний образ і застосовує вибраний спосіб встановлення.
+   */
+  void completeInstallation();
+
+  /**
+   * @brief Зберігає дані для перевірки та запуску додаткової прошивки.
+   *
+   * @return true, якщо всі дані записано, false у разі помилки SHA-256 або NVS.
+   */
+  bool saveAlternative() const;
+
+  /**
+   * @brief Звільняє ресурси запису, повертає до списку та показує результат.
+   * Якщо запис не розпочався, повторно перевіряє збережений образ перед показом у меню.
+   *
+   * @param message Повідомлення для користувача.
+   */
+  void finishWriting(const char* message);
+
+  /**
+   * @brief Скасовує незавершений OTA-запис і звільняє його ресурси.
+   */
+  void releaseWritingResources();
+
+  /**
+   * @brief Перевіряє та запускає альтернативну прошивку.
+   */
+  void bootAlternative();
+
+  /**
+   * @brief Завантажує та перевіряє дані альтернативної прошивки.
+   *
+   * @return Перевірений розділ або nullptr, якщо дані відсутні чи не пройшли перевірку.
+   */
+  const esp_partition_t* loadAlternative();
+
+  StateHandler _state_handler{&FirmwareContext::handleFilesInput};
   FileExplorer _explorer;
   String _selected_name;
-  String _selected_path;
   String _alternative_name;
   FixedMenu* _menu{nullptr};
   ProgressBar* _progress{nullptr};
@@ -51,7 +127,6 @@ private:
   uint8_t* _buffer{nullptr};
   uint32_t _file_size{0};
   uint32_t _written{0};
-  Mode _mode{MODE_FILES};
   bool _ota_active{false};
   bool _primary{false};
 };

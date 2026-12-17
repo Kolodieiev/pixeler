@@ -54,19 +54,11 @@ namespace sokoban
         has_point = true;                       // Підіймаємо прапор, але не перериваємо цикл, щоб переконатися у відсутності ящика
     }
 
-    if (!has_point)  // Якщо точку не знайдено значить далі або прохід або стіна.
-    {
-      _is_ok = false;
-      setImgVariant(VARIANT_BOX_NORMAL);
-      // Перевіряємо чи не впираємося в стіну за ящиком
-      if (!_scene.canPass(*this, x, y))
-        return false;  // Якщо впираємося в стіну, рух продовжувати не можна
-    }
-    else
-    {
-      _is_ok = true;                      // Підняти прапор, який вказує, що ящик встановлено в потрібному місці
-      setImgVariant(VARIANT_BOX_DOCKED);  // Змінити спрайт об'єкта
-    }
+    if (!has_point && !_scene.canPass(*this, x, y))
+      return false;
+
+    _is_ok = has_point;
+    setImgVariant(has_point ? VARIANT_BOX_DOCKED : VARIANT_BOX_NORMAL);
 
     // Якщо всі перевірки пройдено переміщуємо цей об'єкт ящика на нову плитку
     _x_global = x;

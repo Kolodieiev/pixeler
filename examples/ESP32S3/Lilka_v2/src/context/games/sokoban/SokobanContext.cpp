@@ -5,15 +5,16 @@
 #include "context/games/GameListContext.h"
 #include "scene/SokobanScene.h"
 
-#define LEVEL_NUM 70u
-
-const char STR_LVL[] = "Рівень ";
+static constexpr uint8_t FIRST_LEVEL{6};
+static constexpr uint8_t LAST_LEVEL{70};
+static constexpr char STR_LVL[]{"Рівень "};
 
 namespace sokoban
 {
   SokobanContext::SokobanContext()
   {
     setCpuFrequency(FREQ_BALANCED);
+
     EmptyLayout* layout = WidgetCreator::getEmptyLayout();
     setLayout(layout);
     showLvlMenu();
@@ -21,6 +22,7 @@ namespace sokoban
 
   SokobanContext::~SokobanContext()
   {
+    delete _scene;
   }
 
   bool SokobanContext::loop()
@@ -35,10 +37,12 @@ namespace sokoban
       if (!_scene->isFinished())
       {
         if (!_scene->isReleased())
+        {
           _scene->update();
+        }
         else
         {
-          uint8_t next_lvl = _scene->getNextSceneID();
+          const uint8_t next_lvl = _scene->getNextSceneID();
           delete _scene;
           _scene = new SokobanScene(_stored_objs, false, next_lvl);
           _is_game_started = true;
@@ -47,6 +51,7 @@ namespace sokoban
       else
       {
         delete _scene;
+        _scene = nullptr;
         _is_game_started = false;
         showLvlMenu();
       }
@@ -69,9 +74,10 @@ namespace sokoban
       }
       else if (_input.isReleased(BtnID::BTN_OK))
       {
-        _prev_lvl = _lvl_menu->getCurrItemID();
+        _level_pos = _lvl_menu->getCurrFocusPos();
+        const uint8_t level = _lvl_menu->getCurrItemID();
         getLayout()->delWidgets();
-        _scene = new SokobanScene(_stored_objs, false, _prev_lvl);
+        _scene = new SokobanScene(_stored_objs, false, level);
         _is_game_started = true;
       }
     }
@@ -97,7 +103,7 @@ namespace sokoban
     _scrollbar->setPos(UI_WIDTH - SCROLLBAR_WIDTH, DISPLAY_CUTOUT);
     _scrollbar->setBackColor(COLOR_MAIN_BACK);
 
-    for (uint8_t i{6}; i <= LEVEL_NUM; ++i)
+    for (uint8_t i{FIRST_LEVEL}; i <= LAST_LEVEL; ++i)
     {
       MenuItem* lvl_item = WidgetCreator::getMenuItem(i);
       _lvl_menu->addItem(lvl_item);
@@ -112,10 +118,7 @@ namespace sokoban
 
     _scrollbar->setMax(_lvl_menu->getSize());
 
-    if (_prev_lvl > _lvl_menu->getSize())
-      _prev_lvl = _lvl_menu->getSize();
-
-    _lvl_menu->setCurrFocusPos(_prev_lvl - 1);
-    _scrollbar->setValue(_prev_lvl - 1);
+    _lvl_menu->setCurrFocusPos(_level_pos);
+    _scrollbar->setValue(_level_pos);
   }
 }  // namespace sokoban

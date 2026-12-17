@@ -10,14 +10,14 @@ class PrefSelectContext : public IContext
 {
 public:
   PrefSelectContext();
-  virtual ~PrefSelectContext() {}
+  virtual ~PrefSelectContext() override {}
 
 protected:
   virtual bool loop() override;
   virtual void update() override;
 
 private:
-  enum Widget_ID : uint8_t
+  enum WidgetId : uint8_t
   {
     ID_MENU = 2,
     ID_SCROLLBAR,
@@ -38,17 +38,34 @@ private:
   {
     MODE_NORMAL = 0,
     MODE_SD_UNCONN,
-    MODE_SUBCONTEXT,
   };
 
-  Mode _mode = MODE_NORMAL;
+  FixedMenu* _menu{nullptr};
+  ScrollBar* _scrollbar{nullptr};
+  Mode _mode{MODE_NORMAL};
 
-  FixedMenu* _menu;
-  ScrollBar* _scrollbar;
+  /**
+   * @brief Додає пункт меню налаштувань.
+   *
+   * @param id Ідентифікатор пункту.
+   * @param text Назва пункту.
+   */
+  void addMenuItem(uint16_t id, const char* text);
 
-  IContext* _sub_context{nullptr};
+  /**
+   * @brief Зберігає новий стан вибраного перемикача.
+   *
+   * @param key Назва налаштування.
+   * @param subdir Каталог налаштування.
+   */
+  void toggleSetting(const char* key, const String& subdir);
 
+  /** @brief Обробляє вибраний пункт меню. */
   void ok();
+
+  /** @brief Показує повідомлення про відсутню карту пам'яті. */
   void showSDErrTmpl();
+
+  /** @brief Показує список налаштувань. */
   void showMainTmpl();
 };

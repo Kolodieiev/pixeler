@@ -15,18 +15,18 @@ public:
   /**
    * @brief Створює читалку та за потреби відкриває книгу.
    *
-   * @param directory Абсолютний шлях до каталогу або порожній рядок.
+   * @param directory Абсолютний шлях до каталогу книги; порожній для звичайного запуску.
    * @param book Назва книги у вказаному каталозі.
    */
   explicit ReaderContext(const String& directory = String(), const String& book = String());
-  virtual ~ReaderContext();
+  ~ReaderContext() override;
 
 protected:
-  virtual bool loop() override;
-  virtual void update() override;
+  bool loop() override;
+  void update() override;
 
 private:
-  enum Widget_ID : uint8_t
+  enum WidgetId : uint8_t
   {
     ID_F_MENU = 1,
     ID_D_MENU,
@@ -38,35 +38,73 @@ private:
     ID_MSG_LBL
   };
 
-  enum Mode : uint8_t
+  using StateHandler = void (ReaderContext::*)();
+  enum class Action : uint8_t
   {
-    MODE_BOOK_DIR_SEL = 0,
-    MODE_BOOK_SEL,
-    MODE_BOOK_READ,
-    MODE_BOOK_LOAD,
-    MODE_TASK_CANCELING,
-    MODE_CONTEXT_MENU,
-    MODE_SD_UNCONN
+    NONE,
+    OPEN_MENU,
+    EXIT,
+    UP,
+    DOWN,
+    NEXT,
+    PREVIOUS,
+    SELECT,
+    BACK
   };
 
-  enum BlMenuItemsID : uint8_t
+  /**
+   * @brief Опитує кнопки в порядку пріоритету.
+   *
+   * @return Перша активна дія або Action::NONE.
+   */
+  Action readAction();
+
+  /** @brief Обробляє список книг. */
+  void handleBooks();
+
+  /** @brief Обробляє контекстне меню книги. */
+  void handleMenu();
+
+  /** @brief Обробляє читання сторінки. */
+  void handleReading();
+
+  /** @brief Перевіряє завершення індексації або скасовує її. */
+  void handleLoading();
+
+  /** @brief Чекає на зупинку індексації. */
+  void handleCanceling();
+
+  /** @brief Обробляє вихід з екрана помилки SD. */
+  void handleStorageError();
+
+  enum BookMenuItemId : uint8_t
   {
     ID_ITEM_DEL = 1,
     ID_CONT_ITEM,
   };
   //
+  /** @brief Відкриває вибраний каталог або книгу. */
+  void selectBook();
+
+  /** @brief Виконує вибрану дію над книгою. */
+  void selectMenuItem();
+
+  /** @brief Перемикає видимість прогресу та блокування кнопок. */
+  void toggleReadingControls();
+
+  /** @brief Зберігає позицію та повертає список книг. */
+  void leaveBook();
+
+  /** @brief Повертається до батьківського каталогу або головного меню. */
+  void openParent();
+
   void savePref();
   //
-  void ok();
-  void up();
-  void down();
-  void left();
-  void right();
-  void back();
-  void backPressed();
   //
-  void showBookDirsTmpl();
-  void fillBookDirs();
+  /**
+   * @brief Індексує кореневий каталог і показує його вміст.
+   */
+  void showRootBooks();
   //
   void showBooksListTmpl();
   void fillBooks(uint16_t pos = 0);
@@ -76,7 +114,7 @@ private:
   void hideContextMenu();
   //
   void showLoadBookTmpl();
-  void openBook(bool contn = false);
+  void openBook(bool continue_reading = false);
   //
   void showSDErrTmpl();
   void showReadTmpl();
@@ -93,7 +131,7 @@ private:
   void handlePrevItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id);
   static void onPrevItemsLoad(std::vector<MenuItem*>& items, uint8_t size, uint16_t cur_id, void* arg);
   //
-  String getBookPath(const char* dirname, const char* book_name);
+  static String getBookPath(const char* dirname, const char* book_name);
   void loadBookPage(bool is_back_read = false, bool is_first_read = false);
 
   static void createBookPagesTask(void* params);
@@ -101,16 +139,18 @@ private:
 
   void cancelBookLoad();
 
+  /**
+   * @brief Перевіряє стан фонової індексації.
+   *
+   * @return true, якщо задача ще працює; false, якщо вона завершила роботу з контекстом.
+   */
+  bool isBookLoading();
+
 private:
   String _dirname;
   String _book_name;
 
-  // для 320х240
-#define ROWS_PER_PAGE 11
-#define CHARS_PER_LINE 30
-#define NUM_BYTES_TO_READ ROWS_PER_PAGE * CHARS_PER_LINE * 2  //  ROWS_PER_PAGE рядків x CHARS_PER_LINE символів х 2 байти на символ для 320х240
-
-  char _bytes_buff[NUM_BYTES_TO_READ + 1];
+  char* _bytes_buff{nullptr};
 
   struct BookPage
   {
@@ -119,7 +159,6 @@ private:
   };
 
   FileExplorer _explorer;
-  const std::vector<FileInfo>& _dirs{_explorer.getEntries()};
   const std::vector<FileInfo>& _books{_explorer.getEntries()};
   std::vector<BookPage> _pages;
 
@@ -128,19 +167,16 @@ private:
   Label* _page;
   ScrollBar* _scrollbar;
   FixedMenu* _context_menu;
-  FixedMenu* _book_dirs_menu;
   DynamicMenu* _books_list_menu;
 
-  unsigned long _upd_msg_time{0};
-
   size_t _cur_book_page{0};
+  portMUX_TYPE _book_task_lock = portMUX_INITIALIZER_UNLOCKED;
 
   uint16_t _book_pos{0};
   //
-  Mode _mode{MODE_BOOK_DIR_SEL};
+  StateHandler _state_handler{&ReaderContext::handleBooks};
 
   bool _need_load_book{false};
   bool _is_book_loading{false};
-  bool _is_cont_read{false};
-  bool _brightness_edit_en{true};
+  bool _controls_enabled{true};
 };

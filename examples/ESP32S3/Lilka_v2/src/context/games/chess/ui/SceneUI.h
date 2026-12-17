@@ -1,19 +1,35 @@
 #pragma once
 
-#include "game/2D/IGameObject2D.h"
+#include "../obj/Board.h"
 #include "game/ui/IGameUI.h"
-
-using namespace pixeler;
+#include "widget/text/Label.h"
 
 namespace chess
 {
-  class SceneUI : public IGameUI
+  class SceneUI : public pixeler::IGameUI
   {
   public:
-    SceneUI() {}
-    virtual ~SceneUI() {}
-    virtual void onDraw() override;
+    /**
+     * @brief Створює підпис стану партії.
+     *
+     * @param board Дошка, стан якої відображається.
+     */
+    explicit SceneUI(const Board& board);
+
+    /**
+     * @brief Перемикає підпис між очікуванням суперника та станом партії.
+     *
+     * @param waiting true під час очікування готовності клієнта, false після його відповіді.
+     */
+    void setWaitingForOpponent(bool waiting);
+
+    /** @brief Малює підпис після повороту дошки. */
+    void onDraw() override;
 
   private:
+    const Board& _BOARD;
+    pixeler::Label _message_label;
+    const char* _last_message{nullptr};
+    bool _waiting{false};
   };
 }  // namespace chess

@@ -1,10 +1,12 @@
 #include "BattChargerContext.h"
 
 #include "../../WidgetCreator.h"
+#include "bus/I2C_BusGuard.h"
 #include "context/apps/AppsContext.h"
 #include "manager/SettingsManager.h"
 
 static const char STR_ERR_ADS[] = "ADS не відповідає";
+static const char STR_ERR_PWM[] = "Помилка керування ШІМ";
 static const char STR_ERR_VOLT_DIFF[] = "Напруга на датчиках відрізняється";
 static const char STR_ERR_MODULE_BROKEN[] = "Модуль пошкоджено, негайно від'єднайте АКБ!";
 static const char STR_ERR_ACCUM_BROKEN[] = "АКБ не заряджаєтся коректно. Процесс зупинено дочасно";
@@ -61,6 +63,7 @@ static const float TEMP_PROF_MAX_CURRENT = 0.1f;  // Максимальний с
 static const float MIN_WARNING_CURRENT = 0.01f;   // Мінімальний струм спокою, при якому модуль вважається пошкодженим
 static const float MIN_VOLTAGE_GROWTH = 0.01f;    // Мінімальний приріст напруги за інтервал CHECK_INTERVAL_MS
 
+static constexpr float MIN_CHARGE_CURRENT = 0.01f;
 static const float MAX_CHARGE_CURRENT = 3.0f;
 static const float MIN_CHARGE_VOLT = 1.3f;
 
@@ -74,6 +77,7 @@ static const float MIN_VOLT_LIFEPO = 2.4f;
 
 static const unsigned long UPD_READINGS_DELAY_MS = 200LU;  // Затримка між оновленням показників в UI
 static const unsigned long WDT_CHECK_DELAY_MS = 2000UL;
+static constexpr uint32_t WDT_STOP = 1;
 static const unsigned long CHECK_INTERVAL_MS = 30UL * 60UL * 1000UL;
 static const unsigned long VOLT_ALARM_MS = 5000UL;
 
@@ -105,34 +109,31 @@ BattChargerContext::BattChargerContext() : _ina{INA_ADDR}, _profile{.max_voltage
 
   turnOffDcIn();
 
-  ledcAttach(PIN_VOUT_PWM, PWM_VOUT_FREQ, PWM_VOUT_RES);
-  ledcWrite(PIN_VOUT_PWM, 0);
-
-  _i2c.begin();
-
-  if (!_ina.begin() || !_i2c.hasConnect(INA_ADDR))
+  if (!ledcAttach(PIN_VOUT_PWM, PWM_VOUT_FREQ, PWM_VOUT_RES) || !ledcWrite(PIN_VOUT_PWM, 0))
   {
-    log_e("Модуль INA219 не відповідає за вказаною адресою: 0x%02X", INA_ADDR);
-    showErrLabelTmpl(STR_ERR_INA219);
-
+    showErrLabelTmpl(STR_ERR_PWM);
     return;
   }
 
-  if (!_ads.begin() || !_i2c.hasConnect(ADS1X15_ADDRESS))
+  if (!_ads.begin())
   {
     log_e("Модуль ADS не відповідає за вказаною адресою: 0x%02X", ADS1X15_ADDRESS);
     showErrLabelTmpl(STR_ERR_ADS);
-
     return;
   }
 
-  _ina.setMaxCurrentShunt(INA_MAX_CURR, INA_SHUNT_R);
-  _ina.setShuntSamples(5);
-  _ina.setBusSamples(5);
+  if (!_ina.begin() || !_ina.setMaxCurrentShunt(INA_MAX_CURR, INA_SHUNT_R) ||
+      !_ina.setShuntSamples(5) || !_ina.setBusSamples(5))
+  {
+    log_e("Помилка налаштування INA219: 0x%02X", INA_ADDR);
+    showErrLabelTmpl(STR_ERR_INA219);
+    return;
+  }
 
-  updateReadings();
+  if (!updateReadings())
+    return;
 
-  if (_current_now > MIN_WARNING_CURRENT)
+  if (fabsf(_current_now) > MIN_WARNING_CURRENT)
   {
     log_e("Виявлено витік струму в стані спокою: %f A", _current_now);
     showErrLabelTmpl(STR_ERR_MODULE_BROKEN);
@@ -147,10 +148,18 @@ BattChargerContext::BattChargerContext() : _ina{INA_ADDR}, _profile{.max_voltage
 
 BattChargerContext::~BattChargerContext()
 {
-  ledcWrite(PIN_VOUT_PWM, 0);
-  ledcDetach(PIN_VOUT_PWM);
+  turnOffDcIn();
+  if (!ledcWrite(PIN_VOUT_PWM, 0))
+    log_e("%s", STR_ERR_PWM);
 
-  _i2c.end();
+  if (!ledcDetach(PIN_VOUT_PWM))
+    log_e("%s", STR_ERR_PWM);
+
+  const I2C_BusGuard lock(_i2c, pdMS_TO_TICKS(I2C_AWAIT_TIME_MS));
+  if (lock)
+    _i2c.end();
+  else
+    log_e("Шина I2C зайнята");
 }
 
 // -----------------------------------------------------------------------------------------------------------------------
@@ -158,12 +167,6 @@ BattChargerContext::~BattChargerContext()
 void BattChargerContext::showErrLabelTmpl(const String& msg_str)
 {
   turnOffDcIn();
-
-  if (_wdt_task_handle)
-  {
-    vTaskDelete(_wdt_task_handle);
-    _wdt_task_handle = nullptr;
-  }
 
   _state_handler = &BattChargerContext::handleErrState;
 
@@ -293,36 +296,48 @@ void BattChargerContext::handleMainState()
   }
 }
 
+BattChargerContext::BatChargeProfile BattChargerContext::getVoltageLimits(BatType type)
+{
+  switch (type)
+  {
+    case BATT_TYPE_LIP:
+      return {MAX_VOLT_LIP, MIN_VOLT_LIP};
+    case BATT_TYPE_HVLIP:
+      return {MAX_VOLT_HVLIP, MIN_VOLT_HVLIP};
+    case BATT_TYPE_LIFEPO:
+      return {MAX_VOLT_LIFEPO, MIN_VOLT_LIFEPO};
+    default:
+      return {};
+  }
+}
+
+bool BattChargerContext::loadProfile(ProfileSetup& profile) const
+{
+  if (_menu->getCurrItemID() == ID_ITEM_TEMP_PROFILE)
+    profile = _profile;
+  else if (!SettingsManager::load(&profile, sizeof(profile), _menu->getCurrItemText(), STR_APP_DIR))
+    return false;
+
+  const BatChargeProfile limits = getVoltageLimits(profile.batt_type);
+  return limits.max_voltage > 0.0f && profile.max_voltage >= limits.min_voltage && profile.max_voltage <= limits.max_voltage &&
+         profile.max_current >= MIN_CHARGE_CURRENT && profile.max_current <= MAX_CHARGE_CURRENT;
+}
+
 void BattChargerContext::updateProfileHint()
 {
-  uint16_t item_id = _menu->getCurrItemID();
-
-  float hint_voltage = 999.0f;
-  float hint_current = 0.0f;
-  BatType batt_type = BatType::BATT_TYPE_LIP;
-
-  if (item_id == ID_ITEM_TEMP_PROFILE)
+  ProfileSetup profile;
+  if (!loadProfile(profile))
   {
-    hint_voltage = _profile.max_voltage;
-    hint_current = _profile.max_current;
-  }
-  else
-  {
-    ProfileSetup prof_setup;
-    if (SettingsManager::load(&prof_setup, sizeof(prof_setup), _menu->getCurrItemText(), STR_APP_DIR))
-    {
-      hint_voltage = prof_setup.max_voltage;
-      hint_current = prof_setup.max_current;
-      batt_type = prof_setup.batt_type;
-    }
+    _prof_hint_lbl->setText(STR_FAIL);
+    return;
   }
 
-  String hint_str = String(hint_voltage);
+  String hint_str = String(profile.max_voltage);
   hint_str += "V  ";
-  hint_str += hint_current;
+  hint_str += profile.max_current;
   hint_str += "A  ";
   hint_str += "Type: ";
-  hint_str += getNameByBattType(batt_type);
+  hint_str += getNameByBattType(profile.batt_type);
 
   _prof_hint_lbl->setText(hint_str);
 }
@@ -405,26 +420,17 @@ void BattChargerContext::handleProfileContextMenuState()
     {
       case ID_ITEM_RUN_PROFILE:
       {
-        String profile_name = _menu->getCurrItemText();
-        if (!profile_name.equals(STR_TEMP_PROFILE))
+        ProfileSetup profile;
+        if (!loadProfile(profile))
         {
-          ProfileSetup prof_setup;
-          bool result = SettingsManager::load(&prof_setup, sizeof(prof_setup), _menu->getCurrItemText(), STR_APP_DIR);
-          if (!result)
-          {
-            showToast(STR_FAIL);
-            return;
-          }
-          else
-          {
-            _profile = prof_setup;
-          }
+          showToast(STR_FAIL);
+          return;
         }
 
+        _profile = profile;
         showChargeTmpl();
+        break;
       }
-
-      break;
 
       case ID_ITEM_DELETE_PROFILE:
         if (!SettingsManager::remove(_menu->getCurrItemText(), STR_APP_DIR))
@@ -440,26 +446,16 @@ void BattChargerContext::handleProfileContextMenuState()
 
       case ID_ITEM_EDIT_PROFILE:
       {
+        if (!loadProfile(_profile_edit))
+        {
+          showToast(STR_FAIL);
+          return;
+        }
+
         _profile_edit_name = _menu->getCurrItemText();
-
-        ProfileSetup prof_setup;
-        if (!_profile_edit_name.equals(STR_TEMP_PROFILE))
-        {
-          if (!SettingsManager::load(&prof_setup, sizeof(prof_setup), _profile_edit_name, STR_APP_DIR))
-            showToast(STR_FAIL);
-          else
-            _profile_edit = prof_setup;
-        }
-        else
-        {
-          _profile_edit.max_voltage = TEMP_PROF_MAX_VOLT;
-          _profile_edit.max_current = TEMP_PROF_MAX_CURRENT;
-          _profile_edit.batt_type = BatType::BATT_TYPE_LIP;
-        }
-
         showProfileEditTmpl();
+        break;
       }
-      break;
 
       case ID_ITEM_NEW_PROFILE:
         _profile_edit_name = STR_NEW_PROFILE;
@@ -619,7 +615,7 @@ void BattChargerContext::showProfileNameDialog()
   _profile_name_tb->setPos(5, DISPLAY_CUTOUT);
   _profile_name_tb->setCornerRadius(3);
 
-  _keyboard = WidgetCreator::getStandardEnKeyboard(ID_PROF_NAME_KB);
+  _keyboard = _input_keyboard.createDialog(ID_PROF_NAME_KB);
   layout->addWidget(_keyboard);
 
   _keyboard->setPos(0, _profile_name_tb->getBottomYPos() + 5);
@@ -627,39 +623,24 @@ void BattChargerContext::showProfileNameDialog()
 
 void BattChargerContext::handleProfileNameDialogState()
 {
-  if (_input.isPressed(BtnID::BTN_OK))
+  const auto action = _input_keyboard.handleDialog(*_keyboard, *_profile_name_tb, [](const String&, const String& key)
+                                                   { return !strchr(STR_INVALID_FILENAME_CHARS, key[0]); });
+  if (action == InputKeyboard::Action::NONE)
+    return;
+
+  if (action == InputKeyboard::Action::SUBMIT)
   {
-    String tb_text = _profile_name_tb->getText();
-    if (tb_text.isEmpty() || tb_text.equals(STR_TEMP_PROFILE))
+    const String& name = _profile_name_tb->getText();
+    if (name.isEmpty() || name == STR_TEMP_PROFILE || name == "." || name == "..")
     {
       showToast(STR_ERR_INCORRECT_NAME);
+      return;
     }
-    else
-    {
-      _profile_edit_name = tb_text;
-      showProfileEditTmpl();
-    }
-    return;
+
+    _profile_edit_name = name;
   }
 
-  if (_input.isPressed(BtnID::BTN_BACK))
-  {
-    showProfileEditTmpl();
-    return;
-  }
-
-  if (_input.isHolded(BtnID::BTN_UP))
-    _keyboard->focusUp();
-  else if (_input.isHolded(BtnID::BTN_DOWN))
-    _keyboard->focusDown();
-  else if (_input.isHolded(BtnID::BTN_RIGHT))
-    _keyboard->focusRight();
-  else if (_input.isHolded(BtnID::BTN_LEFT))
-    _keyboard->focusLeft();
-  else if (_input.isReleased(BtnID::BTN_OK))
-    _profile_name_tb->addChars(_keyboard->getCurrBtnTxt().c_str());
-  else if (_input.isReleased(BtnID::BTN_BACK))
-    _profile_name_tb->removeLastChar();
+  showProfileEditTmpl();
 }
 
 // -----------------------------------------------------------------------------------------------------------------------
@@ -685,27 +666,9 @@ void BattChargerContext::showProfileMaxVoltDialog()
   _spinbox->setType(SpinBox::TYPE_FLOAT);
   _spinbox->setStep(0.1f);
 
-  switch (_profile_edit.batt_type)
-  {
-    case BatType::BATT_TYPE_LIP:
-      _spinbox->setMin(MIN_VOLT_LIP);
-      _spinbox->setMax(MAX_VOLT_LIP);
-      break;
-
-    case BatType::BATT_TYPE_HVLIP:
-      _spinbox->setMin(MIN_VOLT_HVLIP);
-      _spinbox->setMax(MAX_VOLT_HVLIP);
-      break;
-
-    case BatType::BATT_TYPE_LIFEPO:
-      _spinbox->setMin(MIN_VOLT_LIFEPO);
-      _spinbox->setMax(MAX_VOLT_LIFEPO);
-      break;
-
-    default:
-      _spinbox->setMax(0);
-      break;
-  }
+  const BatChargeProfile limits = getVoltageLimits(_profile_edit.batt_type);
+  _spinbox->setMin(limits.min_voltage);
+  _spinbox->setMax(limits.max_voltage);
 
   _spinbox->setValue(_profile_edit.max_voltage);
   _spinbox->setWidth(130);
@@ -758,7 +721,7 @@ void BattChargerContext::showProfileMaxCurrDialog()
 
   _spinbox->setType(SpinBox::TYPE_FLOAT);
   _spinbox->setStep(0.01f);
-  _spinbox->setMin(0.01f);
+  _spinbox->setMin(MIN_CHARGE_CURRENT);
   _spinbox->setMax(MAX_CHARGE_CURRENT);
   _spinbox->setValue(_profile_edit.max_current);
   _spinbox->setWidth(130);
@@ -855,6 +818,12 @@ void BattChargerContext::handleProfileBatTypeDialogState()
         break;
     }
 
+    const BatChargeProfile limits = getVoltageLimits(_profile_edit.batt_type);
+    if (_profile_edit.max_voltage > limits.max_voltage)
+      _profile_edit.max_voltage = limits.max_voltage;
+    else if (_profile_edit.max_voltage < limits.min_voltage)
+      _profile_edit.max_voltage = limits.min_voltage;
+
     showProfileEditTmpl();
     return;
   }
@@ -873,22 +842,33 @@ void BattChargerContext::handleProfileBatTypeDialogState()
 
 // -----------------------------------------------------------------------------------------------------------------------
 
-void BattChargerContext::updateReadings()
+bool BattChargerContext::updateReadings()
 {
-  int16_t adc = _ads.readADC_SingleEnded(0);
-  _bat_voltage = _ads.computeVolts(adc);
+  const int16_t battery = _ads.readADC_SingleEnded(0);
+  if (_ads.getLastError() != Adafruit_ADS1X15::Error::NONE)
+  {
+    showErrLabelTmpl(STR_ERR_ADS);
+    return false;
+  }
 
-  adc = _ads.readADC_SingleEnded(2);
-  _ads_out_voltage = _ads.computeVolts(adc);
+  const int16_t output = _ads.readADC_SingleEnded(2);
+  if (_ads.getLastError() != Adafruit_ADS1X15::Error::NONE)
+  {
+    showErrLabelTmpl(STR_ERR_ADS);
+    return false;
+  }
 
   _ina_out_voltage = _ina.getBusVoltage();
   _current_now = _ina.getCurrent();
+  if (_ina.getLastError() || _ina_out_voltage < 0.0f)
+  {
+    showErrLabelTmpl(STR_ERR_INA219);
+    return false;
+  }
 
-  // log_i("Bat voltage: %f V", _bat_voltage);
-  // log_i("Out voltage(ads): %f V", _ads_out_voltage);
-  // log_i("Out voltage(ina): %f V", _ina_out_voltage);
-  // log_i("Charge curent: %f A", _current_now);
-  // log_i();
+  _bat_voltage = _ads.computeVolts(battery);
+  _ads_out_voltage = _ads.computeVolts(output);
+  return true;
 }
 
 void BattChargerContext::updateReadingsUI()
@@ -897,25 +877,19 @@ void BattChargerContext::updateReadingsUI()
   volt_str += "V";
   _voltage_lbl->setText(volt_str);
 
-  // -------------
-
-  String current_str = String(abs(_current_now), 3);
+  String current_str = String(fabsf(_current_now), 3);
   current_str += "A";
   _current_lbl->setText(current_str);
-
-  // -------------
-
-  if (_stage_handler == &BattChargerContext::handleFinishStage)
-    return;
 }
 
 void BattChargerContext::updateBatCapacity()
 {
-  const double average_current = 0.5 * (static_cast<double>(_current_prev) + _current_now);
+  const float average_current = 0.5f * (_current_prev + _current_now);
   _current_prev = _current_now;
 
   const uint32_t elapsed_ms = millis() - _readings_upd_ts;
-  _capacity_mah += fabs(average_current) * elapsed_ms / 3600.0;
+  if (average_current > 0.0f)
+    _capacity_mah += average_current * elapsed_ms / 3600.0f;
 
   String capacity_str = String(_capacity_mah);
   capacity_str += "mAh";
@@ -927,7 +901,7 @@ void BattChargerContext::updateChargingTime()
   const unsigned int total_time = millis() - _charg_start_ts;
   String charge_time_str;
 
-  uint32_t minutes = floor(static_cast<float>(total_time) / 60000);
+  const uint32_t minutes = total_time / 60000;
   if (minutes < 100)
     charge_time_str += "0";
   if (minutes < 10)
@@ -936,7 +910,7 @@ void BattChargerContext::updateChargingTime()
 
   charge_time_str += ":";
 
-  uint32_t sec = static_cast<float>(total_time - minutes * 60000) / 1000;
+  const uint32_t sec = total_time / 1000 % 60;
 
   if (sec < 10)
     charge_time_str += "0";
@@ -1019,22 +993,16 @@ void BattChargerContext::showChargeTmpl()
 
 void BattChargerContext::setupCharging()
 {
-  _charg_start_ts = millis();
-  updateReadings();
+  if (!updateReadings())
+    return;
 
   // Струм протікає самостійно до початку заряджання
-  if (_current_now > MIN_WARNING_CURRENT)
+  if (fabsf(_current_now) > MIN_WARNING_CURRENT)
   {
     log_e("Виявлено витік струму в стані спокою: %f A", _current_now);
     showErrLabelTmpl(STR_ERR_MODULE_BROKEN);
     return;
   }
-
-  // Спеціально не скидаємо акумулятор ємності, щоб лишився результат попереднього заряджання
-  // до виходу з застосунку
-  // _capacity_mah = 0;
-
-  _current_prev = _current_now;
 
   if (_bat_voltage < MIN_CHARGE_VOLT)
   {
@@ -1043,36 +1011,22 @@ void BattChargerContext::setupCharging()
     return;
   }
 
+  _charg_start_ts = millis();
+  _readings_upd_ts = _charg_start_ts;
+  _volt_alarm = false;
+  updateReadingsUI();
+  updateChargingTime();
+  _capacity_lbl->setText(String(_capacity_mah) + "mAh");
+
   if (_bat_voltage >= _profile.max_voltage)
   {
     _charge_state_lbl->setText(STR_CHARGE_STAGE_STOPPED);
     turnOffDcIn();
-    _stage_handler = &BattChargerContext::handleFinishStage;
     return;
   }
 
-  switch (_profile.batt_type)
-  {
-    case BATT_TYPE_LIP:
-      _min_voltage = MIN_VOLT_LIP;
-      break;
-
-    case BATT_TYPE_HVLIP:
-      _min_voltage = MIN_VOLT_HVLIP;
-      break;
-
-    case BATT_TYPE_LIFEPO:
-      _min_voltage = MIN_VOLT_LIFEPO;
-      break;
-
-    default:
-      log_e("Невідомий тип акумулятора");
-      esp_restart();
-      break;
-  }
-
-  xTaskCreatePinnedToCore(wdt_task, "charg_wdt", 4 * 512, this, 10, &_wdt_task_handle, 0);
-  if (!_wdt_task_handle)
+  _min_voltage = getVoltageLimits(_profile.batt_type).min_voltage;
+  if (xTaskCreatePinnedToCore(wdtTask, "charg_wdt", 4 * 512, nullptr, 10, &_wdt_task_handle, 0) != pdPASS)
   {
     log_e("%s", STR_ERR_START_TASK);
     showErrLabelTmpl(STR_ERR_START_TASK);
@@ -1086,9 +1040,24 @@ void BattChargerContext::setupCharging()
 
 void BattChargerContext::handleChargeState()
 {
-  _was_wdt_fed = true;
+  if (_input.isPressed(BTN_BACK))
+  {
+    turnOffDcIn();
+    showMainTmpl();
+    return;
+  }
 
-  updateReadings();
+  if (_wdt_task_handle)
+    xTaskNotify(_wdt_task_handle, 0, eNoAction);
+
+  if (!updateReadings())
+    return;
+
+  if (_stage_handler && _bat_voltage < MIN_CHARGE_VOLT)
+  {
+    showErrLabelTmpl(STR_ERR_ACCUM_LOW_VOLT);
+    return;
+  }
 
   if (_is_working && _ads_out_voltage < 1.1f)
   {
@@ -1112,20 +1081,8 @@ void BattChargerContext::handleChargeState()
     _readings_upd_ts = millis();
   }
 
-  (this->*_stage_handler)();
-
-  if (_input.isPressed(BTN_BACK))
-  {
-    if (_wdt_task_handle)
-    {
-      vTaskDelete(_wdt_task_handle);
-      _wdt_task_handle = nullptr;
-    }
-
-    turnOffDcIn();
-    showMainTmpl();
-    return;
-  }
+  if (_stage_handler)
+    (this->*_stage_handler)();
 }
 
 void BattChargerContext::handleVoltageLevelingStage()
@@ -1140,12 +1097,11 @@ void BattChargerContext::handleVoltageLevelingStage()
   }
   else
   {
-    _dynamics_ts = millis();
-    _last_voltage_check = _bat_voltage;
-
     turnOnDcOut();
 
     _dynamics_ts = millis();
+    _readings_upd_ts = _dynamics_ts;
+    _current_prev = _current_now;
     _last_voltage_check = _bat_voltage;
 
     if (_bat_voltage < _min_voltage)
@@ -1171,6 +1127,7 @@ void BattChargerContext::handlePrechargeStage()
     // Переходимо до основного заряджання
     _charge_state_lbl->setText(STR_CHARGE_STAGE_CHARGING);
     _stage_handler = &BattChargerContext::handleChargeStage;
+    return;
   }
 
   // Заряджаємо струмом 1/10 від заданого користувачем
@@ -1189,6 +1146,7 @@ void BattChargerContext::handleChargeStage()
     _last_current_check = _current_now;
     _charge_state_lbl->setText(STR_CHARGE_STAGE_STABILIZATION);
     _stage_handler = &BattChargerContext::handleStabilizationStage;
+    return;
   }
 
   adjustCurrentTo(_profile.max_current);
@@ -1199,20 +1157,15 @@ void BattChargerContext::handleStabilizationStage()
   if (!checkCurrentDynamics())
     return;
 
-  if (_current_now < _profile.max_current * 0.1f)
+  if (_current_now >= 0.0f && _current_now < _profile.max_current * 0.1f &&
+      _bat_voltage >= _profile.max_voltage - MAX_VOLT_DEV)
   {
     _charge_state_lbl->setText(STR_CHARGE_STAGE_CHARGED);
     turnOffDcIn();
-    _stage_handler = &BattChargerContext::handleFinishStage;
     return;
   }
 
   stabilizeVoltage();
-}
-
-void BattChargerContext::handleFinishStage()
-{
-  // Stub
 }
 
 void BattChargerContext::stabilizeVoltage()
@@ -1232,8 +1185,8 @@ void BattChargerContext::adjustCurrentTo(float current)
     return;
   }
 
-  float diff = current - _current_now;
-  float abs_diff = abs(diff);
+  const float diff = current - _current_now;
+  const float abs_diff = fabsf(diff);
   if (abs_diff <= MAX_CUR_DEV)
     return;
 
@@ -1296,7 +1249,14 @@ void BattChargerContext::turnOnDcIn()
 void BattChargerContext::turnOffDcIn()
 {
   digitalWrite(PIN_DC_IN_EN, LOW);
-  turnOffDcOut();
+  digitalWrite(PIN_DC_OUT_EN, LOW);
+  _is_working = false;
+  _stage_handler = nullptr;
+  if (_wdt_task_handle)
+  {
+    xTaskNotify(_wdt_task_handle, WDT_STOP, eSetBits);
+    _wdt_task_handle = nullptr;
+  }
 }
 
 void BattChargerContext::turnOnDcOut()
@@ -1305,17 +1265,11 @@ void BattChargerContext::turnOnDcOut()
   digitalWrite(PIN_DC_OUT_EN, HIGH);
 }
 
-void BattChargerContext::turnOffDcOut()
-{
-  _is_working = false;
-  digitalWrite(PIN_DC_OUT_EN, LOW);
-}
-
 // -----------------------------------------------------------------------------------------------------------------------
 
 uint16_t BattChargerContext::getPwmStepByDiffVolt(float voltage_diff)
 {
-  float abs_diff = abs(voltage_diff);
+  const float abs_diff = fabsf(voltage_diff);
 
   if (abs_diff > 1.0f)
     return 50;
@@ -1331,31 +1285,33 @@ uint16_t BattChargerContext::getPwmStepByDiffVolt(float voltage_diff)
 
 void BattChargerContext::incOutVoltagePwm(uint16_t inc_step)
 {
-  int next_val = _vout_pwm_duty + inc_step;
+  const int next_val = _vout_pwm_duty + inc_step;
   if (next_val > MAX_VOUT_PWM_DUTY)
     _vout_pwm_duty = MAX_VOUT_PWM_DUTY;
   else
     _vout_pwm_duty += inc_step;
 
-  ledcWrite(PIN_VOUT_PWM, _vout_pwm_duty);
+  if (!ledcWrite(PIN_VOUT_PWM, _vout_pwm_duty))
+    showErrLabelTmpl(STR_ERR_PWM);
 }
 
 void BattChargerContext::decOutVoltagePwm(uint16_t dec_step)
 {
-  int next_val = _vout_pwm_duty - dec_step;
+  const int next_val = _vout_pwm_duty - dec_step;
   if (next_val < 0)
     _vout_pwm_duty = 0;
   else
     _vout_pwm_duty -= dec_step;
 
-  ledcWrite(PIN_VOUT_PWM, _vout_pwm_duty);
+  if (!ledcWrite(PIN_VOUT_PWM, _vout_pwm_duty))
+    showErrLabelTmpl(STR_ERR_PWM);
 }
 
 // -----------------------------------------------------------------------------------------------------------------------
 
 bool BattChargerContext::checkOutVoltageDiff()
 {
-  const float diff = abs(_ads_out_voltage - _ina_out_voltage);
+  const float diff = fabsf(_ads_out_voltage - _ina_out_voltage);
 
   if (diff < MAX_VOLT_DIFF)
   {
@@ -1409,22 +1365,20 @@ const char* BattChargerContext::getNameByBattType(BatType batt_type)
 
 // -----------------------------------------------------------------------------------------------------------------------
 
-void BattChargerContext::wdt_task(void* arg)
+void BattChargerContext::wdtTask(void*)
 {
-  log_i("wdt_task працює");
-
-  BattChargerContext* self = static_cast<BattChargerContext*>(arg);
-
-  while (1)
+  uint32_t notification = 0;
+  while (xTaskNotifyWait(0, UINT32_MAX, &notification, pdMS_TO_TICKS(WDT_CHECK_DELAY_MS)) == pdTRUE)
   {
-    delay(WDT_CHECK_DELAY_MS);
-    if (!self->_was_wdt_fed)
+    if (notification == WDT_STOP)
     {
-      self->turnOffDcIn();
-      log_e("Основна задача не відповідає. Можливо, датчики несправні. Заряджання зупинено");
-      esp_restart();
+      vTaskDelete(nullptr);
+      return;
     }
-
-    self->_was_wdt_fed = false;
   }
+
+  digitalWrite(PIN_DC_IN_EN, LOW);
+  digitalWrite(PIN_DC_OUT_EN, LOW);
+  log_e("Основна задача не відповідає. Можливо, датчики несправні. Заряджання зупинено");
+  esp_restart();
 }

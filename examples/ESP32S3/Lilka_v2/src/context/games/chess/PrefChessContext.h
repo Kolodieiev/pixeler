@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../InputKeyboard.h"
 #include "context/IContext.h"
 #include "widget/menu/FixedMenu.h"
 
@@ -8,53 +9,43 @@ namespace chess
   class PrefChessContext : public pixeler::IContext
   {
   public:
+    /** @brief Відкриває налаштування шахової гри. */
     PrefChessContext();
-    virtual ~PrefChessContext();
+
+    /** @brief Звільняє віджети разом із контейнером контексту. */
+    ~PrefChessContext() override = default;
 
   protected:
-    virtual bool loop() override;
-    virtual void update() override;
+    /**
+     * @brief Дозволяє оновлення налаштувань.
+     *
+     * @return Завжди true, оскільки меню і діалог постійно приймають ввід.
+     */
+    bool loop() override;
 
-  private:
-    void showMainTmpl();  // Головне меню
-    void procMainMenu();  // Обробка вводу головного меню
-
-    void showDialogNicknameTmpl();                                     // Показати вікно налаштувань нікнейма
-    void showDialogServNameTmpl();                                     // Показати вікно налаштувань серверного імені
-    void showDialogServPwdTmpl();                                      // Показати вікно налаштувань серверного пароля
-    void addDialog(const String& title_txt, const String& start_txt);  // Додати до layout діалог вводу
-    void handleDialogInput();                                          // Обробка вводу діалогового вікна
-
-    void saveDialogResult(String& result_str);
+    /** @brief Викликає обробник поточного екрана. */
+    void update() override;
 
   private:
     using StateHandler = void (PrefChessContext::*)();
 
-    enum WidgetID : uint8_t
-    {
-      ID_MAIN_MENU = 1,
-      ID_DIALOG_LBL,
-      ID_DIALOG_TEXT,
-      ID_DIALOG_KB,
-    };
+    /** @brief Показує доступні налаштування гравця та сервера. */
+    void showMainMenu();
 
-    enum ItemID : uint8_t
-    {
-      ID_ITEM_NICK = 1,
-      ID_ITEM_SERV_NAME,
-      ID_ITEM_SERV_PWD
-    };
+    /** @brief Обробляє вибір налаштування й повернення до меню шахів. */
+    void handleMenuInput();
 
-    enum PrefDialogID : uint8_t
-    {
-      DIALOG_ID_NICK = 0,
-      DIALOG_ID_SERV_NAME,
-      DIALOG_ID_SERV_PWD,
-      DIALOG_ID_SERVER_CONN,
-    };
+    /** @brief Завантажує вибране налаштування в діалог редагування. */
+    void showSettingDialog();
 
-    StateHandler _state_handler{nullptr};
+    /** @brief Обробляє введення, збереження та скасування змін. */
+    void handleDialogInput();
 
-    PrefDialogID _dialog_id{DIALOG_ID_NICK};
+    StateHandler _state_handler{&PrefChessContext::handleMenuInput};
+    pixeler::FixedMenu* _menu{nullptr};
+    pixeler::Keyboard* _keyboard{nullptr};
+    pixeler::TextBox* _field{nullptr};
+    const char* _setting_key{nullptr};
+    InputKeyboard _input_keyboard;
   };
 }  // namespace chess
