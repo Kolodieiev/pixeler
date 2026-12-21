@@ -322,7 +322,7 @@ namespace pixeler
     return false;
   }
 
-  bool FileManager::rename(const char* old_name, const char* new_name)
+  bool FileManager::rename(const char* old_name, const char* new_name, bool replace)
   {
     if (!exists(old_name))
       return false;
@@ -341,7 +341,59 @@ namespace pixeler
 
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
-    return _card_state == CardState::READY && ::rename(source.c_str(), destination.c_str()) == 0;
+    if (_card_state != CardState::READY)
+      return false;
+
+    struct stat target_info;
+    if (stat(destination.c_str(), &target_info) == 0)
+    {
+      struct stat source_info;
+      if (!replace || !isRemovalPathSafe(old_name) || !isRemovalPathSafe(new_name) ||
+          source.equalsIgnoreCase(destination) || source.indexOf("//") >= 0 || destination.indexOf("//") >= 0 ||
+          source.indexOf("/./") >= 0 || destination.indexOf("/./") >= 0 ||
+          stat(source.c_str(), &source_info) != 0 || !S_ISREG(source_info.st_mode) || !S_ISREG(target_info.st_mode))
+        return false;
+
+      String backup;
+      bool available = false;
+      for (uint32_t index = 0; index <= MAX_FILENAME_SUFFIX; ++index)
+      {
+        backup = destination;
+        if (backup != destination || !backup.concat(".bak") || !backup.concat(index))
+          return false;
+
+        struct stat backup_info;
+        if (stat(backup.c_str(), &backup_info) != 0)
+        {
+          if (errno != ENOENT)
+            return false;
+
+          available = true;
+          break;
+        }
+      }
+      if (!available || ::rename(destination.c_str(), backup.c_str()) != 0)
+        return false;
+
+      if (::rename(source.c_str(), destination.c_str()) != 0)
+      {
+        if (::rename(backup.c_str(), destination.c_str()) != 0)
+          log_e("Не вдалося відновити файл; резервна копія: %s", backup.c_str());
+
+        return false;
+      }
+
+      if (!rmFileUnlocked(backup.c_str()))
+        log_e("Не вдалося видалити резервну копію: %s", backup.c_str());
+
+      return true;
+    }
+    else if (errno != ENOENT)
+    {
+      return false;
+    }
+
+    return ::rename(source.c_str(), destination.c_str()) == 0;
   }
 
   size_t FileManager::readFile(const char* path, void* out_buffer, size_t len, int32_t seek_pos)

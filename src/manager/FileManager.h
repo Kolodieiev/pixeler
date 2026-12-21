@@ -181,10 +181,11 @@ namespace pixeler
      *
      * @param old_name Поточний шлях без точки монтування.
      * @param new_name Новий шлях без точки монтування.
+     * @param replace Дозволити заміну наявного файла зі збереженням резервної копії під час операції.
      * @return true - якщо операція виконана успішно.
      * @return false - якщо операція завершилася невдачею
      */
-    bool rename(const char* old_name, const char* new_name);
+    bool rename(const char* old_name, const char* new_name, bool replace = false);
 
     /**
      * @brief Створює папку з указаним іменем.

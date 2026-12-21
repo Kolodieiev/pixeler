@@ -948,15 +948,15 @@ namespace pixeler
 
   bool FileServer::finishUpload()
   {
-    _fs.closeFile(_in_file);
-    bool success = true;
-    if (_upload_replace && _fs.fileExistSilently(_upload_target_path.c_str()) &&
-        !_fs.rmFile(_upload_target_path.c_str()))
+    if (!_fs.closeFile(_in_file))
     {
-      log_e("Не вдалося замінити файл; завантаження збережено: %s", _upload_temp_path.c_str());
-      success = false;
+      log_e("Не вдалося завершити запис завантаженого файлу: %s", _upload_temp_path.c_str());
+      discardUpload();
+      return false;
     }
-    else if (!_fs.rename(_upload_temp_path.c_str(), _upload_target_path.c_str()))
+
+    bool success = true;
+    if (!_fs.rename(_upload_temp_path.c_str(), _upload_target_path.c_str(), _upload_replace))
     {
       log_e("Не вдалося перейменувати завантаження; файл збережено: %s", _upload_temp_path.c_str());
       success = false;
