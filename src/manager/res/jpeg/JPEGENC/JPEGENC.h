@@ -26,7 +26,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <stdio.h>
-#define memcpy_P memcpy
+#define memcpy memcpy
 #define PROGMEM
 #else
 #include <Arduino.h>
