@@ -1,14 +1,11 @@
 #include "SynthGenerator.h"
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
-
-#include <esp_heap_caps.h>
-#include <esp_system.h>
-
 #include <cmath>
 #include <cstring>
+#include <iterator>
 
 #include "bus/I2S_Out_Bus.h"
+#include "lib/audio/wav/WavDecoder.h"
 #include "manager/FileManager.h"
 
 static constexpr uint32_t MIN_SAMPLE_RATE{8000u};
@@ -34,7 +31,7 @@ static constexpr uint32_t MIN_LOOP_FRAMES{256u};
 static constexpr uint32_t LOOP_FADE_FRAMES{64u};
 
 static constexpr uint32_t AUDIO_TASK_STACK_BYTES{6144u};
-static constexpr UBaseType_t AUDIO_TASK_PRIORITY{10u};
+static constexpr UBaseType_t AUDIO_TASK_PRIORITY{12u};
 static constexpr BaseType_t AUDIO_TASK_CORE{0};
 static constexpr uint32_t STOP_TIMEOUT_MS{2000u};
 static constexpr uint32_t MAX_SEEK_POS{0x7FFFFFFFu};
@@ -215,6 +212,39 @@ static constexpr uint8_t CMD_LOOP_STOP{11u};
 static constexpr uint8_t CMD_LOOP_CLEAR{12u};
 static constexpr uint8_t CMD_DRUM_TRIGGER{13u};
 static constexpr uint8_t CMD_RESET_TRANSPORT{14u};
+static constexpr uint8_t CMD_NOTE_LEVEL{15u};
+static constexpr uint8_t CMD_NOTE_TIMBRE{16u};
+static constexpr float STRING_DETUNE{1.003f};
+
+struct TimbreProfile
+{
+  float attack;
+  float decay;
+  float sustain;
+  float release;
+  pixeler::WaveType wave;
+};
+
+static constexpr TimbreProfile TIMBRE_PROFILES[] = {
+    {0.0f, 0.0f, 0.0f, 0.0f, pixeler::WaveType::SINE},
+    {0.12f, 0.15f, 1.00f, 0.16f, pixeler::WaveType::SINE},
+    {0.004f, 1.20f, 0.00f, 0.12f, pixeler::WaveType::TRIANGLE},
+    {0.002f, 0.65f, 0.00f, 0.10f, pixeler::WaveType::SINE},
+    {0.012f, 0.15f, 0.90f, 0.08f, pixeler::WaveType::SQUARE},
+    {0.003f, 0.85f, 0.00f, 0.10f, pixeler::WaveType::TRIANGLE},
+    {0.006f, 0.50f, 0.60f, 0.08f, pixeler::WaveType::TRIANGLE},
+    {0.003f, 0.60f, 0.00f, 0.10f, pixeler::WaveType::TRIANGLE},
+    {0.10f, 0.20f, 0.80f, 0.18f, pixeler::WaveType::TRIANGLE},
+    {0.045f, 0.20f, 0.80f, 0.09f, pixeler::WaveType::SAW},
+    {0.035f, 0.20f, 0.75f, 0.08f, pixeler::WaveType::PULSE},
+    {0.03f, 0.15f, 0.80f, 0.08f, pixeler::WaveType::SINE},
+    {0.008f, 0.20f, 0.80f, 0.10f, pixeler::WaveType::SQUARE},
+    {0.18f, 0.25f, 0.85f, 0.28f, pixeler::WaveType::TRIANGLE},
+    {0.10f, 0.80f, 0.55f, 0.30f, pixeler::WaveType::SUPERSAW},
+    {0.01f, 0.70f, 0.35f, 0.12f, pixeler::WaveType::TRIANGLE},
+    {0.002f, 0.45f, 0.00f, 0.08f, pixeler::WaveType::SINE},
+    {0.03f, 0.70f, 0.40f, 0.20f, pixeler::WaveType::NOISE}};
+static_assert(std::size(TIMBRE_PROFILES) == static_cast<uint8_t>(pixeler::NoteTimbre::COUNT), "Missing timbre profile");
 
 static constexpr uint8_t ENV_IDLE{0u};
 static constexpr uint8_t ENV_ATTACK{1u};
@@ -490,51 +520,9 @@ namespace
     return x;
   }
 
-  inline void* allocTempBuffer(size_t bytes)
-  {
-    void* ptr = ps_malloc(bytes);
-    if (!ptr)
-      ptr = malloc(bytes);
-
-    return ptr;
-  }
-
   inline float decodeWavSample(const uint8_t* ptr, uint16_t audio_format, uint16_t bits_per_sample)
   {
-    if (audio_format == WAV_FMT_IEEE_FLOAT)
-    {
-      float val{0.0f};
-      memcpy(&val, ptr, sizeof(float));
-      if (std::isnan(val) || std::isinf(val))
-        return 0.0f;
-
-      return clampFloat(val, -1.0f, 1.0f);
-    }
-
-    if (bits_per_sample == 16u)
-    {
-      int16_t s{0};
-      memcpy(&s, ptr, sizeof(int16_t));
-      return static_cast<float>(s) * (1.0f / 32768.0f);
-    }
-    else if (bits_per_sample == 8u)
-    {
-      return (static_cast<float>(ptr[0]) - 128.0f) * (1.0f / 128.0f);
-    }
-    else if (bits_per_sample == 24u)
-    {
-      const uint32_t u = static_cast<uint32_t>(ptr[0]) |
-          (static_cast<uint32_t>(ptr[1]) << 8u) |
-          (static_cast<uint32_t>(ptr[2]) << 16u);
-      const int32_t s = (u & 0x800000u) ? (static_cast<int32_t>(u) - 0x1000000) : static_cast<int32_t>(u);
-      return static_cast<float>(s) * (1.0f / 8388608.0f);
-    }
-    else
-    {
-      int32_t s{0};
-      memcpy(&s, ptr, sizeof(int32_t));
-      return static_cast<float>(s) * (1.0f / 2147483648.0f);
-    }
+    return pixeler::WavDecoder::sample(ptr, audio_format, bits_per_sample);
   }
 
   inline void decodeWavFrame(const uint8_t* ptr, const WavFmtBody& fmt, float& out_l, float& out_r)
@@ -575,6 +563,7 @@ namespace pixeler
     uint8_t id;
     uint8_t src;
     uint8_t stage;
+    NoteTimbre timbre;
     bool gate;
     bool use_base_freq;
     bool slide;
@@ -878,6 +867,9 @@ namespace pixeler
     float lim_env;
     float lim_attack_coeff;
     float lim_release_coeff;
+    float timbre_attack_inc[static_cast<uint8_t>(NoteTimbre::COUNT)];
+    float timbre_decay_mult[static_cast<uint8_t>(NoteTimbre::COUNT)];
+    float timbre_release_mult[static_cast<uint8_t>(NoteTimbre::COUNT)];
     float snap_peak_level;
 
     uint32_t chorus_write_idx;
@@ -956,15 +948,7 @@ namespace pixeler
       return false;
     }
 
-    if (!psramInit())
-    {
-      log_e("SynthGenerator: PSRAM недоступна або не ініціалізована");
-      return false;
-    }
-
-    void* dsp_mem = heap_caps_calloc(1u, sizeof(DspState), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!dsp_mem)
-      dsp_mem = calloc(1u, sizeof(DspState));
+    void* dsp_mem = calloc(1u, sizeof(DspState));
 
     if (!dsp_mem)
     {
@@ -982,6 +966,12 @@ namespace pixeler
     _dsp->metro_decay_mult = expf(-1.0f / (METRO_DECAY_SEC * sr_f));
     _dsp->lim_attack_coeff = 1.0f - expf(-1.0f / (LIMITER_ATTACK_SEC * sr_f));
     _dsp->lim_release_coeff = 1.0f - expf(-1.0f / (LIMITER_RELEASE_SEC * sr_f));
+    for (uint32_t i = 1; i < std::size(TIMBRE_PROFILES); ++i)
+    {
+      _dsp->timbre_attack_inc[i] = fminf(1.0f, 1.0f / (TIMBRE_PROFILES[i].attack * sr_f));
+      _dsp->timbre_decay_mult[i] = calcExpDecayMult(TIMBRE_PROFILES[i].decay, sr_f);
+      _dsp->timbre_release_mult[i] = calcExpDecayMult(TIMBRE_PROFILES[i].release, sr_f);
+    }
 
     for (uint32_t i{0u}; i < SINE_LUT_SIZE; ++i)
       _dsp->sine_lut[i] = sinf(TWO_PI_F * static_cast<float>(i) / SINE_LUT_SIZE_F);
@@ -1106,21 +1096,21 @@ namespace pixeler
     _dsp->cur_step_len = calcStepSamples(sample_rate, t.bpm, t.swing, 0u);
     _dsp->cur_delay_samples = (MIN_DELAY_SEC + (MAX_DELAY_SEC - MIN_DELAY_SEC) * t.delay_time) * sr_f;
 
-    _dsp->chorus_buf = static_cast<float*>(ps_malloc(CHORUS_BUF_LEN * sizeof(float)));
+    _dsp->chorus_buf = static_cast<float*>(malloc(CHORUS_BUF_LEN * sizeof(float)));
     if (!_dsp->chorus_buf)
     {
-      log_e("SynthGenerator: не вдалося виділити буфер хорусу у PSRAM");
+      log_e("SynthGenerator: не вдалося виділити буфер хорусу");
       __freeResources();
       return false;
     }
     memset(_dsp->chorus_buf, 0, CHORUS_BUF_LEN * sizeof(float));
 
     _dsp->delay_buf_len = sample_rate;
-    _dsp->delay_buf_l = static_cast<float*>(ps_malloc(_dsp->delay_buf_len * sizeof(float)));
-    _dsp->delay_buf_r = static_cast<float*>(ps_malloc(_dsp->delay_buf_len * sizeof(float)));
+    _dsp->delay_buf_l = static_cast<float*>(malloc(_dsp->delay_buf_len * sizeof(float)));
+    _dsp->delay_buf_r = static_cast<float*>(malloc(_dsp->delay_buf_len * sizeof(float)));
     if (!_dsp->delay_buf_l || !_dsp->delay_buf_r)
     {
-      log_e("SynthGenerator: не вдалося виділити буфери ділею у PSRAM");
+      log_e("SynthGenerator: не вдалося виділити буфери ділею");
       __freeResources();
       return false;
     }
@@ -1159,10 +1149,10 @@ namespace pixeler
     }
 
     _dsp->reverb_total_samples = total_rev;
-    _dsp->reverb_mem = static_cast<float*>(ps_malloc(total_rev * sizeof(float)));
+    _dsp->reverb_mem = static_cast<float*>(malloc(total_rev * sizeof(float)));
     if (!_dsp->reverb_mem)
     {
-      log_e("SynthGenerator: не вдалося виділити буфер реверберації у PSRAM");
+      log_e("SynthGenerator: не вдалося виділити буфер реверберації");
       __freeResources();
       return false;
     }
@@ -1189,10 +1179,10 @@ namespace pixeler
     {
       _dsp->max_loop_frames = sample_rate * max_loop_sec;
       const uint32_t loop_bytes = _dsp->max_loop_frames * 2u * sizeof(int16_t);
-      _dsp->loop_buf = static_cast<int16_t*>(ps_malloc(loop_bytes));
+      _dsp->loop_buf = static_cast<int16_t*>(malloc(loop_bytes));
       if (!_dsp->loop_buf)
       {
-        log_e("SynthGenerator: не вдалося виділити буфер лупера (%lu байт) у PSRAM", static_cast<unsigned long>(loop_bytes));
+        log_e("SynthGenerator: не вдалося виділити буфер лупера (%lu байт)", static_cast<unsigned long>(loop_bytes));
         __freeResources();
         return false;
       }
@@ -1299,12 +1289,14 @@ namespace pixeler
 
     _audio_task = nullptr;
     _i2s_out.clearBuffer();
-    _i2s_out.disable();
+    _i2s_out.deinit();
 
     portENTER_CRITICAL(&_state_mux);
     DspState* old_dsp = _dsp;
     _dsp = nullptr;
     _sample_rate = 0u;
+    _pcm_head = _pcm_tail = _pcm_count = 0;
+    _pcm32_head = _pcm32_tail = _pcm32_count = 0;
     portEXIT_CRITICAL(&_state_mux);
 
     __freeResources(old_dsp);
@@ -1375,6 +1367,22 @@ namespace pixeler
     __pushCmd(CMD_NOTE_ON, clamped, snapped, freq_hz);
   }
 
+  void SynthGenerator::setNoteLevel(uint8_t note_id, float level)
+  {
+    if (!std::isfinite(level))
+      return;
+
+    __pushCmd(CMD_NOTE_LEVEL, note_id, MIDI_NOTE_NONE, clampFloat(level, 0.0f, 1.0f));
+  }
+
+  void SynthGenerator::setNoteTimbre(uint8_t note_id, NoteTimbre timbre)
+  {
+    if (static_cast<uint8_t>(timbre) >= static_cast<uint8_t>(NoteTimbre::COUNT))
+      return;
+
+    __pushCmd(CMD_NOTE_TIMBRE, note_id, static_cast<uint8_t>(timbre), 0.0f);
+  }
+
   void SynthGenerator::noteOff()
   {
     __pushCmd(CMD_NOTE_OFF, 0u, MIDI_NOTE_NONE, 0.0f);
@@ -1399,6 +1407,99 @@ namespace pixeler
   void SynthGenerator::stopAllSound()
   {
     __pushCmd(CMD_STOP_ALL_SOUND, 0u, MIDI_NOTE_NONE, 0.0f);
+  }
+
+  uint8_t SynthGenerator::commandSlotsFree() const
+  {
+    portENTER_CRITICAL(&_state_mux);
+    const uint8_t free_slots = _is_inited && _dsp ? (_dsp->cmd_tail - _dsp->cmd_head - 1u) & CMD_QUEUE_MASK : 0;
+    portEXIT_CRITICAL(&_state_mux);
+    return free_slots;
+  }
+
+  bool SynthGenerator::queuePcm8k(const int16_t* samples, uint16_t count)
+  {
+    portENTER_CRITICAL(&_state_mux);
+    const bool available = _is_inited && _sample_rate == 32000 && count <= 640 - _pcm_count;
+    if (available)
+    {
+      for (uint16_t i = 0; i < count; ++i)
+      {
+        _pcm_8k[_pcm_head] = samples[i];
+        _pcm_head = (_pcm_head + 1) % 640;
+      }
+      _pcm_count += count;
+    }
+    portEXIT_CRITICAL(&_state_mux);
+    return available;
+  }
+
+  void SynthGenerator::clearPcm8k()
+  {
+    portENTER_CRITICAL(&_state_mux);
+    _pcm_head = _pcm_tail = _pcm_count = 0;
+    portEXIT_CRITICAL(&_state_mux);
+  }
+
+  uint16_t SynthGenerator::pcm8kQueued() const
+  {
+    portENTER_CRITICAL(&_state_mux);
+    const uint16_t count = _pcm_count;
+    portEXIT_CRITICAL(&_state_mux);
+    return count;
+  }
+
+  bool SynthGenerator::queuePcm32k(const int16_t* samples, uint16_t count)
+  {
+    portENTER_CRITICAL(&_state_mux);
+    const bool available = _is_inited && _sample_rate == 32000 && count <= 1024 - _pcm32_count;
+    if (available)
+    {
+      for (uint16_t i = 0; i < count; ++i)
+      {
+        _pcm_32k[_pcm32_head * 2] = samples[i * 2];
+        _pcm_32k[_pcm32_head * 2 + 1] = samples[i * 2 + 1];
+        _pcm32_head = (_pcm32_head + 1) % 1024;
+      }
+      _pcm32_count += count;
+    }
+    portEXIT_CRITICAL(&_state_mux);
+    return available;
+  }
+
+  void SynthGenerator::clearPcm32k()
+  {
+    portENTER_CRITICAL(&_state_mux);
+    _pcm32_head = _pcm32_tail = _pcm32_count = 0;
+    portEXIT_CRITICAL(&_state_mux);
+  }
+
+  uint16_t SynthGenerator::pcm32kQueued() const
+  {
+    portENTER_CRITICAL(&_state_mux);
+    const uint16_t count = _pcm32_count;
+    portEXIT_CRITICAL(&_state_mux);
+    return count;
+  }
+
+  void SynthGenerator::setSynthLevel(float level)
+  {
+    if (!std::isfinite(level))
+      return;
+
+    portENTER_CRITICAL(&_state_mux);
+    _synth_level = clampFloat(level, 0.0f, 1.0f);
+    portEXIT_CRITICAL(&_state_mux);
+  }
+
+  void SynthGenerator::setPcmLevel(float level, bool stereo)
+  {
+    if (!std::isfinite(level))
+      return;
+
+    portENTER_CRITICAL(&_state_mux);
+    (stereo ? _pcm32_level : _pcm8_level) = clampFloat(level, 0.0f, 1.0f);
+    portEXIT_CRITICAL(&_state_mux);
   }
 
   void SynthGenerator::resetTransport()
@@ -2850,8 +2951,8 @@ namespace pixeler
       return false;
     }
 
-    uint8_t* raw_buf = static_cast<uint8_t*>(allocTempBuffer(IO_CHUNK_FRAMES * fmt.block_align));
-    float* mix_buf = static_cast<float*>(allocTempBuffer(IO_CHUNK_FRAMES * 2u * sizeof(float)));
+    uint8_t* raw_buf = static_cast<uint8_t*>(malloc(IO_CHUNK_FRAMES * fmt.block_align));
+    float* mix_buf = static_cast<float*>(malloc(IO_CHUNK_FRAMES * 2u * sizeof(float)));
     if (!raw_buf || !mix_buf)
     {
       log_e("SynthGenerator: не вдалося виділити тимчасові буфери читання WAV");
@@ -2875,7 +2976,7 @@ namespace pixeler
     xSemaphoreGive(_loop_mutex);
 
     const uint32_t backup_bytes = saved_len * 2u * sizeof(int16_t);
-    int16_t* loop_backup = backup_bytes ? static_cast<int16_t*>(ps_malloc(backup_bytes)) : nullptr;
+    int16_t* loop_backup = backup_bytes ? static_cast<int16_t*>(malloc(backup_bytes)) : nullptr;
     if (backup_bytes && !loop_backup)
     {
       log_e("SynthGenerator: не вдалося виділити резервний буфер лупера");
@@ -3202,7 +3303,7 @@ namespace pixeler
     portEXIT_CRITICAL(&_state_mux);
     xSemaphoreGive(_loop_mutex);
 
-    int16_t* io_buf = static_cast<int16_t*>(allocTempBuffer(IO_CHUNK_FRAMES * 2u * sizeof(int16_t)));
+    int16_t* io_buf = static_cast<int16_t*>(malloc(IO_CHUNK_FRAMES * 2u * sizeof(int16_t)));
     bool ok{false};
 
     if (io_buf)
@@ -3335,6 +3436,7 @@ namespace pixeler
       if (manual_idx >= 0)
       {
         Voice& v = dsp.voices[manual_idx];
+        v.timbre = NoteTimbre::GLOBAL;
         const bool legato = v.gate;
         v.id = id;
         v.target_freq_hz = freq_hz;
@@ -3357,6 +3459,7 @@ namespace pixeler
         target_idx = oldest_idx;
 
       Voice& v = dsp.voices[target_idx];
+      v.timbre = NoteTimbre::GLOBAL;
       const bool is_idle = (v.stage == ENV_IDLE);
       v.id = id;
       v.src = VOICE_SRC_MANUAL;
@@ -3410,6 +3513,7 @@ namespace pixeler
     if (slide && slide_src_idx >= 0)
     {
       Voice& v = dsp.voices[slide_src_idx];
+      v.timbre = NoteTimbre::GLOBAL;
       v.id = id;
       v.target_freq_hz = freq_hz;
       v.vel = vel;
@@ -3430,6 +3534,7 @@ namespace pixeler
       target_idx = oldest_idx;
 
     Voice& v = dsp.voices[target_idx];
+    v.timbre = NoteTimbre::GLOBAL;
     const bool is_retrigger = (v.stage != ENV_IDLE);
     const bool keep_smooth_retrigger = (reuse_idx >= 0 && target_idx == reuse_idx);
 
@@ -4164,6 +4269,18 @@ namespace pixeler
           }
         }
       }
+      else if (cmd.type == CMD_NOTE_LEVEL)
+      {
+        for (uint32_t v = 0; v < MAX_VOICES; ++v)
+          if (dsp.voices[v].src == VOICE_SRC_MANUAL && dsp.voices[v].id == cmd.id && dsp.voices[v].stage != ENV_IDLE)
+            dsp.voices[v].vel = cmd.value;
+      }
+      else if (cmd.type == CMD_NOTE_TIMBRE)
+      {
+        for (uint32_t v = 0; v < MAX_VOICES; ++v)
+          if (dsp.voices[v].src == VOICE_SRC_MANUAL && dsp.voices[v].id == cmd.id && dsp.voices[v].stage != ENV_IDLE)
+            dsp.voices[v].timbre = static_cast<NoteTimbre>(cmd.param);
+      }
       else if (cmd.type == CMD_NOTE_OFF)
       {
         if (tgt.arp_mode != ArpMode::OFF)
@@ -4660,6 +4777,13 @@ namespace pixeler
       const float steal_sample = voice.steal_sample;
       float steal_fade = voice.steal_fade;
       uint8_t stage = voice.stage;
+      const bool strings = voice.timbre == NoteTimbre::STRINGS;
+      const uint8_t timbre = static_cast<uint8_t>(voice.timbre);
+      const WaveType wave = timbre ? TIMBRE_PROFILES[timbre].wave : tgt.wave_type;
+      const float voice_attack_inc = timbre ? dsp.timbre_attack_inc[timbre] : attack_inc;
+      const float voice_decay_mult = timbre ? dsp.timbre_decay_mult[timbre] : decay_mult;
+      const float voice_sustain = timbre ? TIMBRE_PROFILES[timbre].sustain : sustain_lvl;
+      const float voice_release_mult = timbre ? dsp.timbre_release_mult[timbre] : release_mult;
 
       for (uint32_t s{0u}; s < BLOCK_FRAMES; ++s)
       {
@@ -4672,19 +4796,31 @@ namespace pixeler
         const float dt = eff_freq * dsp.inv_sample_rate;
         float sample{0.0f};
 
-        if (tgt.wave_type == WaveType::SINE)
+        if (strings)
+        {
+          float harmonic_phase = phase * 2.0f;
+          if (harmonic_phase >= 1.0f)
+            harmonic_phase -= 1.0f;
+          sample = 0.52f * sampleSineLut(dsp.sine_lut, phase) +
+              0.28f * sampleSineLut(dsp.sine_lut, phase2) +
+              0.20f * sampleSineLut(dsp.sine_lut, harmonic_phase);
+          phase2 += dt * STRING_DETUNE;
+          if (phase2 >= 1.0f)
+            phase2 -= 1.0f;
+        }
+        else if (wave == WaveType::SINE)
         {
           sample = sampleSineLut(dsp.sine_lut, phase);
         }
-        else if (tgt.wave_type == WaveType::TRIANGLE)
+        else if (wave == WaveType::TRIANGLE)
         {
           sample = (phase < 0.5f) ? (4.0f * phase - 1.0f) : (3.0f - 4.0f * phase);
         }
-        else if (tgt.wave_type == WaveType::SAW)
+        else if (wave == WaveType::SAW)
         {
           sample = (2.0f * phase - 1.0f) - polyBlep(phase, dt);
         }
-        else if (tgt.wave_type == WaveType::SQUARE)
+        else if (wave == WaveType::SQUARE)
         {
           float phase_half = phase + 0.5f;
           if (phase_half >= 1.0f)
@@ -4692,7 +4828,7 @@ namespace pixeler
 
           sample = ((phase < 0.5f) ? 1.0f : -1.0f) + polyBlep(phase, dt) - polyBlep(phase_half, dt);
         }
-        else if (tgt.wave_type == WaveType::PULSE)
+        else if (wave == WaveType::PULSE)
         {
           float phase_pw = phase - pw;
           if (phase_pw < 0.0f)
@@ -4700,7 +4836,7 @@ namespace pixeler
 
           sample = ((phase < pw) ? 1.0f : -1.0f) + polyBlep(phase, dt) - polyBlep(phase_pw, dt) - pw_dc_offset;
         }
-        else if (tgt.wave_type == WaveType::SUPERSAW)
+        else if (wave == WaveType::SUPERSAW)
         {
           const float dt2 = fminf(dt * (1.0f + ss_detune), 0.48f);
           const float dt3 = fminf(dt * (1.0f - ss_detune), 0.48f);
@@ -4742,7 +4878,7 @@ namespace pixeler
 
         if (stage == ENV_ATTACK)
         {
-          env += attack_inc;
+          env += voice_attack_inc;
           if (env >= 1.0f)
           {
             env = 1.0f;
@@ -4751,32 +4887,32 @@ namespace pixeler
         }
         else if (stage == ENV_DECAY)
         {
-          if (env > sustain_lvl)
+          if (env > voice_sustain)
           {
-            env = sustain_lvl + (env - sustain_lvl) * decay_mult;
-            if (env - sustain_lvl <= ENV_SILENCE_THRESHOLD)
+            env = voice_sustain + (env - voice_sustain) * voice_decay_mult;
+            if (env - voice_sustain <= ENV_SILENCE_THRESHOLD)
             {
-              env = sustain_lvl;
+              env = voice_sustain;
               stage = ENV_SUSTAIN;
             }
           }
           else
           {
-            env = sustain_lvl;
+            env = voice_sustain;
             stage = ENV_SUSTAIN;
           }
         }
         else if (stage == ENV_SUSTAIN)
         {
-          const float diff = sustain_lvl - env;
+          const float diff = voice_sustain - env;
           if (fabsf(diff) > 1.0e-5f)
             env += diff * SUSTAIN_SMOOTH_COEFF;
           else
-            env = sustain_lvl;
+            env = voice_sustain;
         }
         else
         {
-          env *= release_mult;
+          env *= voice_release_mult;
           if (env <= ENV_SILENCE_THRESHOLD)
           {
             env = 0.0f;
@@ -5343,6 +5479,33 @@ namespace pixeler
         dsp.metro_env = 0.0f;
     }
 
+    int16_t pcm[BLOCK_FRAMES / 4]{};
+    int16_t pcm32[BLOCK_FRAMES * 2]{};
+    portENTER_CRITICAL(&_state_mux);
+    const float synth_level = _synth_level;
+    const float pcm8_level = _pcm8_level;
+    const float pcm32_level = _pcm32_level;
+    for (uint32_t i = 0; i < BLOCK_FRAMES / 4 && _pcm_count; ++i)
+    {
+      pcm[i] = _pcm_8k[_pcm_tail];
+      _pcm_tail = (_pcm_tail + 1) % 640;
+      --_pcm_count;
+    }
+    for (uint32_t i = 0; i < BLOCK_FRAMES && _pcm32_count; ++i)
+    {
+      pcm32[i * 2] = _pcm_32k[_pcm32_tail * 2];
+      pcm32[i * 2 + 1] = _pcm_32k[_pcm32_tail * 2 + 1];
+      _pcm32_tail = (_pcm32_tail + 1) % 1024;
+      --_pcm32_count;
+    }
+    portEXIT_CRITICAL(&_state_mux);
+    for (uint32_t i = 0; i < BLOCK_FRAMES; ++i)
+    {
+      const float sample = pcm[i / 4] * (pcm8_level / 32768.0f);
+      dsp.live_l[i] = dsp.live_l[i] * synth_level + sample + pcm32[i * 2] * (pcm32_level / 32768.0f);
+      dsp.live_r[i] = dsp.live_r[i] * synth_level + sample + pcm32[i * 2 + 1] * (pcm32_level / 32768.0f);
+    }
+
     float dc_in_l = dsp.dc_prev_in_l;
     float dc_out_l = dsp.dc_prev_out_l;
     float dc_in_r = dsp.dc_prev_in_r;
@@ -5470,5 +5633,3 @@ namespace pixeler
     return pushed;
   }
 }  // namespace pixeler
-
-#endif  // defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
