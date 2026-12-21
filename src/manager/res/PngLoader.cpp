@@ -100,6 +100,22 @@ namespace pixeler
     return 1;
   }
 
+  bool PngLoader::decodeMemory(uint8_t* data, size_t length, uint16_t* pixels, uint16_t width, uint16_t height)
+  {
+    if (!data || length < 33 || length > INT32_MAX || !pixels || !width || !height ||
+        width > INT32_MAX / sizeof(uint16_t) / height)
+      return false;
+
+    const std::unique_ptr<PNG> decoder(new (std::nothrow) PNG);
+    if (!decoder || decoder->openRAM(data, length, drawRow) != PNG_SUCCESS ||
+        decoder->getWidth() != width || decoder->getHeight() != height)
+      return false;
+
+    PngImageContext context{decoder.get(), pixels};
+    return decoder->decode(&context, PNG_CHECK_CRC | PNG_FAST_PALETTE) == PNG_SUCCESS &&
+        context.rows_written == height;
+  }
+
   uint16_t* PngLoader::decode(FILE* file, size_t offset, size_t length, uint16_t& width, uint16_t& height, bool psram_only)
   {
     width = 0;
