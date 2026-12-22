@@ -19,7 +19,7 @@ namespace pixeler
    * @param case_insensitive Ігнорувати регістр символів.
    * @return true, якщо префікс збігається, інакше false.
    */
-  bool startsWith(const char* base, const char* str, bool case_insensitive = false);
+  bool startsWith(const char* base, const char* str, bool case_insensitive = true);
 
   /**
    * @brief Перевіряє закінчення рядка.
@@ -29,7 +29,7 @@ namespace pixeler
    * @param case_insensitive Ігнорувати регістр символів.
    * @return true, якщо непорожній суфікс збігається, інакше false.
    */
-  bool endsWith(const char* base, const char* suffix, bool case_insensitive = false);
+  bool endsWith(const char* base, const char* suffix, bool case_insensitive = true);
 
   bool isEmptyStr(const char* str);
   void trim(char* str);

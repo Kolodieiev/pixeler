@@ -172,7 +172,7 @@ bool MapContext::initializeStorage()
     showToast(GPS_UNAVAILABLE);
   }
   _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
-  _explorer.setExtensions({MAP_EXTENSION}, true);
+  _explorer.setExtensions({MAP_EXTENSION});
   if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
   {
     showMessage(MAP_CARD_READ_ERROR);

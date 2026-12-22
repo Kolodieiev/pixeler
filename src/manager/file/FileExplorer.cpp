@@ -64,7 +64,7 @@ namespace pixeler
         if (entry.isDir())
           return false;
         for (const String& extension : _extensions)
-          if (_case_insensitive ? endsWith(entry.getName(), extension.c_str(), true) : entry.nameEndsWith(extension.c_str()))
+          if (_case_insensitive ? endsWith(entry.getName(), extension.c_str()) : entry.nameEndsWith(extension.c_str()))
             return false;
         return true; }),
                     entries.end());
