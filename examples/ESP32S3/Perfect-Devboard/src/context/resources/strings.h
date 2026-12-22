@@ -84,6 +84,7 @@ const char STR_NEW_DIR[] = "Новий каталог";
 const char STR_ROOT[] = "/";
 const char STR_READ_MODE[] = "rb";
 const char STR_LUA_EXT[] = ".lua";
+const char STR_JAR_EXTENSIONS[] = ".jar";
 const char STR_TXT_EXT[] = ".txt";
 const char STR_MP3_EXT[] = ".mp3";
 const char STR_AAC_EXT[] = ".aac";

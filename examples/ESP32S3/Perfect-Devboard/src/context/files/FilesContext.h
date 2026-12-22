@@ -72,6 +72,7 @@ private:
     ID_ITEM_BACK_IMPORT,
     ID_ITEM_EXPORT,
     ID_ITEM_READ,
+    ID_ITEM_JME,
     ID_ITEM_PLAY_DIR,
     ID_ITEM_SETTINGS,
     ID_ITEM_SHOW_HIDDEN,
@@ -312,6 +313,7 @@ private:
   Image* _ico_audio{nullptr};
   Image* _ico_txt{nullptr};
   Image* _ico_img{nullptr};
+  Image* _ico_jar{nullptr};
   Label* _msg_lbl{nullptr};
   uint16_t* _qr_img_buff{nullptr};
   FixedMenu* _context_menu{nullptr};

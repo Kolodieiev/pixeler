@@ -2,9 +2,11 @@
 
 #include "../WidgetCreator.h"
 #include "context/games/chess/ChessContext.h"
+#include "context/games/jme/JmeLauncherContext.h"
 #include "context/games/sokoban/SokobanContext.h"
 #include "context/menu/MenuContext.h"
 #include "icons/chess_ico.h"
+#include "icons/jme_ico.h"
 #include "icons/sokoban_ico.h"
 #include "widget/layout/EmptyLayout.h"
 #include "widget/menu/item/MenuItem.h"
@@ -13,6 +15,7 @@ static constexpr uint16_t ID_MENU{1};
 static constexpr uint16_t ID_SCROLLBAR{2};
 static constexpr uint16_t ID_ITEM_SOKOBAN{1};
 static constexpr uint16_t ID_ITEM_CHESS{2};
+static constexpr uint16_t ID_ITEM_JME{3};
 static constexpr uint16_t ID_ICON{1};
 static constexpr uint16_t ICON_SIZE{32};
 static constexpr uint8_t ICON_RADIUS{5};
@@ -21,6 +24,7 @@ static constexpr uint8_t MENU_PADDING{2};
 static constexpr uint8_t VISIBLE_ROWS{4};
 static constexpr char STR_SOKOBAN_ITEM[] = "Комірник";
 static constexpr char STR_CHESS_ITEM[] = "Шахи";
+static constexpr char STR_JME_ITEM[] = "Java ME";
 static constexpr char STR_UNKNOWN_CONTEXT[] = "Невідомий ідентифікатор контексту";
 
 GameListContext::GameListContext()
@@ -44,6 +48,7 @@ GameListContext::GameListContext()
   _scrollbar->setHeight(UI_HEIGHT);
   _scrollbar->setPos(UI_WIDTH - SCROLLBAR_WIDTH, 0);
 
+  addGame(ID_ITEM_JME, STR_JME_ITEM, ICO_JME.data());
   addGame(ID_ITEM_SOKOBAN, STR_SOKOBAN_ITEM, ICO_SOKOBAN);
   addGame(ID_ITEM_CHESS, STR_CHESS_ITEM, ICO_CHESS);
 
@@ -97,6 +102,10 @@ void GameListContext::update()
 
       case ID_ITEM_CHESS:
         openContext(new chess::ChessContext());
+        break;
+
+      case ID_ITEM_JME:
+        openContext(new JmeLauncherContext());
         break;
 
       default:

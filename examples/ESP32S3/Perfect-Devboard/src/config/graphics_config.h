@@ -15,7 +15,7 @@
 
 #ifndef DIRECT_DRAWING
 #define DOUBLE_BUFFERRING  // Подвійна буферизація. Працює тільки за наявності PSRAM. Інакше буде викликано рестарт МК
-// #define SHOW_FPS             // Відображати значення FPS на дисплеї
+#define SHOW_FPS           // Відображати значення FPS на дисплеї
 // #define ENABLE_SCREENSHOTER  // Увімкнути підтримку створення скриншотів. Тримай закоментованим, якщо не використовується
 #endif  // #ifndef DIRECT_DRAWING
 
