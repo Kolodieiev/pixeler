@@ -23,12 +23,12 @@ namespace pixeler
       BmpLoader loader;
       resource = loader.load(path, res_name);
     }
-    else if (endsWith(path, ".jpg") || endsWith(path, ".jpeg"))
+    else if (endsWith(path, ".jpg", true) || endsWith(path, ".jpeg", true))
     {
       JpegLoader loader;
       resource = loader.load(path, res_name);
     }
-    else if (endsWith(path, ".png") || endsWith(path, ".PNG"))
+    else if (endsWith(path, ".png", true))
     {
       PngLoader loader;
       resource = loader.load(path, res_name);

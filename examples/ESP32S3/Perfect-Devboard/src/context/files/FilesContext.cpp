@@ -137,7 +137,7 @@ static bool isAudio(const char* filename)
  */
 static bool isPng(const char* filename)
 {
-  return endsWith(filename, STR_PNG_EXT) || endsWith(filename, STR_PNG_EXT_UPPER);
+  return endsWith(filename, STR_PNG_EXT, true);
 }
 
 /**
@@ -148,8 +148,8 @@ static bool isPng(const char* filename)
  */
 static bool isImage(const char* filename)
 {
-  return isPng(filename) || endsWith(filename, STR_BMP_EXT) || endsWith(filename, STR_JPEG_EXT) ||
-      endsWith(filename, STR_JPG_EXT) || endsWith(filename, STR_JPEG_EXT_UPPER) || endsWith(filename, STR_JPG_EXT_UPPER);
+  return isPng(filename) || endsWith(filename, STR_BMP_EXT) || endsWith(filename, STR_JPEG_EXT, true) ||
+      endsWith(filename, STR_JPG_EXT, true);
 }
 
 bool FilesContext::loop()

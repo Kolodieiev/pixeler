@@ -25,16 +25,14 @@ HomeContext::HomeContext()
 
   if (!walpp_path.isEmpty())
   {
-    const bool png = endsWith(walpp_path.c_str(), STR_PNG_EXT) || endsWith(walpp_path.c_str(), STR_PNG_EXT_UPPER);
+    const bool png = endsWith(walpp_path.c_str(), STR_PNG_EXT, true);
     if (png)
     {
       PngLoader loader;
       _wall_res = loader.load(walpp_path.c_str());
     }
-    else if (endsWith(walpp_path.c_str(), STR_JPG_EXT) ||
-             endsWith(walpp_path.c_str(), STR_JPEG_EXT) ||
-             endsWith(walpp_path.c_str(), STR_JPG_EXT_UPPER) ||
-             endsWith(walpp_path.c_str(), STR_JPEG_EXT_UPPER))
+    else if (endsWith(walpp_path.c_str(), STR_JPG_EXT, true) ||
+             endsWith(walpp_path.c_str(), STR_JPEG_EXT, true))
     {
       JpegLoader loader;
       _wall_res = loader.load(walpp_path.c_str());

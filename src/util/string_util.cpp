@@ -1,5 +1,6 @@
 #include "string_util.h"
 
+#include <cctype>
 #include <cstring>
 
 namespace pixeler
@@ -12,12 +13,27 @@ namespace pixeler
       filename.remove(dot_pos);
   }
 
-  bool startsWith(const char* base, const char* str)
+  bool startsWith(const char* base, const char* str, bool case_insensitive)
   {
     char c;
-    while ((c = *str++) != '\0')
-      if (c != *base++)
-        return false;
+    if (case_insensitive)
+    {
+      while ((c = *str++) != '\0')
+      {
+        const char base_char = *base++;
+        if (c != base_char &&
+            std::tolower(static_cast<unsigned char>(c)) !=
+                std::tolower(static_cast<unsigned char>(base_char)))
+          return false;
+      }
+    }
+    else
+    {
+      while ((c = *str++) != '\0')
+        if (c != *base++)
+          return false;
+    }
+
     return true;
   }
 
@@ -58,7 +74,7 @@ namespace pixeler
     }
   }
 
-  bool endsWith(const char* base, const char* suffix)
+  bool endsWith(const char* base, const char* suffix, bool case_insensitive)
   {
     const size_t suffix_len = std::strlen(suffix);
     if (suffix_len == 0)
@@ -68,7 +84,8 @@ namespace pixeler
     if (base_len < suffix_len)
       return false;
 
-    return std::memcmp(base + base_len - suffix_len, suffix, suffix_len) == 0;
+    return case_insensitive ? startsWith(base + base_len - suffix_len, suffix, true) :
+                              std::memcmp(base + base_len - suffix_len, suffix, suffix_len) == 0;
   }
 
   int indexOf(const char* base, const char* str, int startIndex)

@@ -91,10 +91,7 @@ const char STR_FLAC_EXT[] = ".flac";
 const char STR_FM_EXT[] = ".fm";
 const char STR_JPEG_EXT[] = ".jpeg";
 const char STR_JPG_EXT[] = ".jpg";
-const char STR_JPEG_EXT_UPPER[] = ".JPEG";
-const char STR_JPG_EXT_UPPER[] = ".JPG";
 const char STR_PNG_EXT[] = ".png";
-const char STR_PNG_EXT_UPPER[] = ".PNG";
 //
 const char STR_BRIGHT[] = "Яскравість";
 const char STR_WIFI_POWER[] = "Потужність WiFi";

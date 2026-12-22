@@ -25,7 +25,6 @@ static constexpr char LATITUDE_INPUT_TITLE[] = "Широта: -85.051 .. 85.051"
 static constexpr char COORDINATE_INPUT_HINT[] = "Наприклад: 50.4501";
 static constexpr char COORDINATE_CONTROLS_HINT[] = "OK: символ, утримати OK: далі; BACK: стерти/вихід";
 static constexpr char MAP_EXTENSION[] = ".pmtiles";
-static constexpr char MAP_EXTENSION_UPPER[] = ".PMTILES";
 static constexpr char GPS_POWER_ON_ERROR[] = "Не вдалося увімкнути живлення GPS";
 static constexpr char GPS_POWER_OFF_ERROR[] = "Не вдалося вимкнути живлення GPS";
 static constexpr char GPS_START_ERROR[] = "Не вдалося запустити GPS";
@@ -173,7 +172,7 @@ bool MapContext::initializeStorage()
     showToast(GPS_UNAVAILABLE);
   }
   _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
-  _explorer.setExtensions({MAP_EXTENSION, MAP_EXTENSION_UPPER});
+  _explorer.setExtensions({MAP_EXTENSION}, true);
   if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
   {
     showMessage(MAP_CARD_READ_ERROR);

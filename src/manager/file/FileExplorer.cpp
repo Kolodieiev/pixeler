@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "manager/FileManager.h"
+#include "util/string_util.h"
 
 namespace pixeler
 {
@@ -63,7 +64,7 @@ namespace pixeler
         if (entry.isDir())
           return false;
         for (const String& extension : _extensions)
-          if (entry.nameEndsWith(extension.c_str()))
+          if (_case_insensitive ? endsWith(entry.getName(), extension.c_str(), true) : entry.nameEndsWith(extension.c_str()))
             return false;
         return true; }),
                     entries.end());
@@ -88,9 +89,10 @@ namespace pixeler
     return OK;
   }
 
-  void FileExplorer::setExtensions(const std::vector<String>& extensions)
+  void FileExplorer::setExtensions(const std::vector<String>& extensions, bool case_insensitive)
   {
     _extensions = extensions;
+    _case_insensitive = case_insensitive;
   }
 
   void FileExplorer::setShowHidden(bool show_hidden)

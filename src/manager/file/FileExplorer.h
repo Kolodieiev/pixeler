@@ -33,8 +33,9 @@ namespace pixeler
      * @brief Встановлює розширення файлів для наступної індексації.
      *
      * @param extensions Розширення з крапкою; порожній список дозволяє всі файли.
+     * @param case_insensitive Ігнорувати регістр розширень.
      */
-    void setExtensions(const std::vector<String>& extensions);
+    void setExtensions(const std::vector<String>& extensions, bool case_insensitive = false);
 
     /**
      * @brief Встановлює видимість прихованих елементів для наступної індексації.
@@ -163,5 +164,6 @@ namespace pixeler
     std::vector<String> _extensions;
     std::vector<FileInfo> _entries;
     bool _show_hidden{false};
+    bool _case_insensitive{false};
   };
 }  // namespace pixeler
