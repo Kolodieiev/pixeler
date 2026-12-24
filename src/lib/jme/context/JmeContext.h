@@ -59,15 +59,8 @@ namespace pixeler
     unsigned long _stop_time{0};
     unsigned long _yield_time{0};
     unsigned long _last_present{0};
-#if JME_PERF_LOG_ENABLED
-    unsigned long _profile_start{0};
-    unsigned long _frame_ready_time{0};
-    uint32_t _profile_ticks{0};
-    uint32_t _profile_vm_ms{0};
-    uint32_t _profile_vm_max_ms{0};
-    uint32_t _profile_frames{0};
-    uint32_t _profile_frame_wait_ms{0};
-    uint32_t _profile_flush_ms{0};
+#if JME_DIAGNOSTICS_ENABLED
+    jme::Diagnostics::Presentation _diagnostics;
 #endif
     jme::Machine::Status _status{jme::Machine::Status::IDLE};
     bool _frame_pending{false};

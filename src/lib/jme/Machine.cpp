@@ -8,6 +8,7 @@
 #include <cstring>
 #include <iterator>
 
+#include "Diagnostics.h"
 #include "config/config.hpp"
 #include "config/jme_input_config.hpp"
 #include "driver/graphics/DisplayWrapper.h"
@@ -92,6 +93,54 @@ namespace pixeler::jme
   static constexpr std::string_view LIGHT_3D = "javax/microedition/m3g/Light";
   static constexpr std::string_view TRANSFORM_3D = "javax/microedition/m3g/Transform";
   static constexpr float RADIANS_PER_DEGREE_3D = 0.017453292519943295f;
+  static constexpr uint8_t OP_GETFIELD_Q = 0xd0;
+  static constexpr uint8_t OP_PUTFIELD_Q = 0xd1;
+  static constexpr uint8_t OP_GETSTATIC_Q = 0xd2;
+  static constexpr uint8_t OP_PUTSTATIC_Q = 0xd3;
+  static constexpr uint8_t OP_LDC_INT_Q = 0xd4;
+  static constexpr uint8_t OP_LDC_INT_W_Q = 0xd5;
+  static constexpr uint8_t OP_NEW_Q = 0xd6;
+  static constexpr uint8_t OP_INVOKESTATIC_Q = 0xd7;
+  static constexpr uint8_t OP_INVOKESPECIAL_Q = 0xd8;
+  static constexpr uint8_t OP_INVOKEVIRTUAL_Q = 0xd9;
+  static constexpr uint8_t UNQUICKEN[10] = {0xb4, 0xb5, 0xb2, 0xb3, 0x12, 0x13, 0xbb, 0xb8, 0xb7, 0xb6};
+
+  enum class ResolvedTag : uint8_t
+  {
+    NONE,
+    FIELD_INSTANCE,
+    FIELD_STATIC,
+    INT_CONST,
+    NEW_CLASS,
+    DIRECT_METHOD,
+    VIRTUAL_METHOD
+  };
+
+  struct ResolvedEntry
+  {
+    void* target{nullptr};
+    const LoadedClass* cached_class{nullptr};
+    uint32_t aux{0};
+    uint16_t extra{0};
+    ResolvedTag tag{ResolvedTag::NONE};
+    uint8_t width{0};
+  };
+
+  struct MethodInfo
+  {
+    const ClassFile* owner{nullptr};
+    ResolvedEntry* resolved_pool{nullptr};
+    const uint8_t* code{nullptr};
+    const uint8_t* boundaries{nullptr};
+    std::string_view name;
+    std::string_view result;
+    MethodCode method_code{};
+    uint16_t args{0};
+    bool is_clinit{false};
+    bool is_synchronized{false};
+    bool is_static{false};
+  };
+
   static constexpr auto OPCODE_SIZES = []
   {
     std::array<uint8_t, 256> sizes{};
@@ -107,10 +156,11 @@ namespace pixeler::jme
           (op >= 0x94 && op <= 0x96) || op == 0xc2 || op == 0xc3)
         sizes[op] = 1;
       else if (op == 0x10 || op == 0x12 || (op >= 0x15 && op <= 0x19) ||
-               (op >= 0x36 && op <= 0x3a) || op == 0xbc)
+               (op >= 0x36 && op <= 0x3a) || op == 0xbc || op == OP_LDC_INT_Q)
         sizes[op] = 2;
       else if (op == 0x11 || op == 0x13 || op == 0x14 || op == 0x84 || (op >= 0x99 && op <= 0xa7) ||
-               (op >= 0xb2 && op <= 0xb8) || op == 0xbb || op == 0xbd || op == 0xc0 || op == 0xc1 || op == 0xc6 || op == 0xc7)
+               (op >= 0xb2 && op <= 0xb8) || op == 0xbb || op == 0xbd || op == 0xc0 || op == 0xc1 || op == 0xc6 || op == 0xc7 ||
+               (op >= OP_GETFIELD_Q && op <= OP_PUTSTATIC_Q) || (op >= OP_LDC_INT_W_Q && op <= OP_INVOKEVIRTUAL_Q))
         sizes[op] = 3;
       else if (op == 0xc5)
         sizes[op] = 4;
@@ -165,7 +215,7 @@ namespace pixeler::jme
       return "java/lang/RuntimeException";
     if (name == "java/lang/RuntimeException" || name == "java/io/IOException" || name == "javax/microedition/media/MediaException")
       return "java/lang/Exception";
-    if (name == "java/lang/OutOfMemoryError")
+    if (name == "java/lang/OutOfMemoryError" || name == "java/lang/NoClassDefFoundError")
       return "java/lang/Error";
     if (name == "java/lang/Exception" || name == "java/lang/Error")
       return THROWABLE;
@@ -210,10 +260,15 @@ namespace pixeler::jme
     std::string_view name;
     LoadedClass* parent{nullptr};
     std::unique_ptr<Slot[], ReleaseBuffer> fields;
+    std::unique_ptr<ResolvedEntry[], ReleaseBuffer> resolved_pool;
     uint32_t instance_size{0};
     uint32_t own_fields{0};
     uint32_t field_slots{0};
+    const void* init_owner{nullptr};
+    uint16_t pool_size{0};
     bool initialized{false};
+    bool initializing{false};
+    bool initialization_failed{false};
   };
 
   static bool derives(const LoadedClass* type, std::string_view name)
@@ -240,9 +295,9 @@ namespace pixeler::jme
       }
 
       const ClassFile& file = *type->source;
-      if (file.getName() == name || file.getParent() == name)
+      if (type->name == name || file.getParent() == name)
         return true;
-      if (name != GAME_CANVAS && name != CANVAS && name != MIDLET && !nativeFields(name) && file.implements(name))
+      if (file.implements(name) && name != GAME_CANVAS && name != CANVAS && name != MIDLET && !nativeFields(name))
         return true;
       if (file.getParent() == CANVAS && name == DISPLAYABLE)
         return true;
@@ -263,7 +318,7 @@ namespace pixeler::jme
     const uintptr_t hash = (reinterpret_cast<uintptr_t>(type) >> 3) ^
         (reinterpret_cast<uintptr_t>(name.data()) >> 2) ^
         (reinterpret_cast<uintptr_t>(signature.data()) >> 2);
-    MethodCache& cached = _method_cache[hash % std::size(_method_cache)];
+    MethodCache& cached = _method_cache[hash & (std::size(_method_cache) - 1)];
     if (cached.type == type &&
         (cached.name.data() == name.data() ? cached.name.size() == name.size() : cached.name == name) &&
         (cached.signature.data() == signature.data() ? cached.signature.size() == signature.size() : cached.signature == signature))
@@ -314,9 +369,11 @@ namespace pixeler::jme
   struct Machine::Frame
   {
     const ClassFile* owner;
+    ResolvedEntry* resolved_pool{nullptr};
     std::string_view name;
     MethodCode code;
-    std::unique_ptr<uint8_t[], ReleaseBuffer> boundaries;
+    const uint8_t* boundaries{nullptr};
+    std::unique_ptr<uint8_t[], ReleaseBuffer> fallback_boundaries;
     Slot monitor{};
     Slot image_stream{};
     Slot image_buffer{};
@@ -336,9 +393,11 @@ namespace pixeler::jme
     uint16_t base;
     uint16_t stack;
     uint16_t limit;
-    uint16_t capacity{0};
+    uint16_t args{0};
+    uint16_t fallback_capacity{0};
     uint16_t instruction;
     StreamOp stream_op{StreamOp::NONE};
+    bool is_clinit{false};
     bool monitor_acquired{false};
     bool image_pending{false};
     bool image_waiting{false};
@@ -439,7 +498,153 @@ namespace pixeler::jme
 
   Machine::Machine(const JarArchive& jar, const ClassFile& main_class, uint32_t heap_bytes)
       : _jar{jar}, _main{main_class}, _heap{heap_bytes} {}
-  Machine::~Machine() = default;
+  Machine::~Machine()
+  {
+    for (const QuickSite& site : _quickened_sites)
+      *site.ptr = site.original;
+  }
+
+  static uint32_t hashName(std::string_view name)
+  {
+    uint32_t h = 2166136261u;
+    for (const char ch : name)
+      h = (h ^ static_cast<uint8_t>(ch)) * 16777619u;
+    return h;
+  }
+
+  ResolvedEntry* Machine::resolvedPool(const ClassFile* owner)
+  {
+    if (!owner)
+      return nullptr;
+
+    for (const auto& item : _classes)
+    {
+      if (item->source != owner)
+        continue;
+
+      if (!item->resolved_pool)
+      {
+        const uint16_t count = owner->poolCount();
+        if (!count)
+          return nullptr;
+
+        auto* entries = static_cast<ResolvedEntry*>(ps_calloc(count, sizeof(ResolvedEntry)));
+        if (!entries)
+          return nullptr;
+
+        item->resolved_pool.reset(entries);
+        item->pool_size = count;
+      }
+      return item->resolved_pool.get();
+    }
+    return nullptr;
+  }
+
+  void Machine::quickenOpcode(const uint8_t* site, uint8_t quick_op)
+  {
+    if (!site || *site == quick_op)
+      return;
+
+    auto* writable = const_cast<uint8_t*>(site);
+    _quickened_sites.push_back({writable, *writable});
+    *writable = quick_op;
+  }
+
+  const MethodInfo* Machine::getMethodInfo(const ClassFile& owner, std::string_view name, MethodCode code, uint16_t args, std::string_view result)
+  {
+    if (!code.bytes)
+      return nullptr;
+
+    const uintptr_t slot = (reinterpret_cast<uintptr_t>(code.bytes) >> 2) & (std::size(_method_info_cache) - 1);
+    const uint16_t cached_index = _method_info_cache[slot];
+    if (cached_index && _methods[cached_index - 1]->code == code.bytes)
+      return _methods[cached_index - 1].get();
+
+    for (size_t i = 0; i < _methods.size(); ++i)
+      if (_methods[i]->code == code.bytes)
+      {
+        _method_info_cache[slot] = static_cast<uint16_t>(i + 1);
+        return _methods[i].get();
+      }
+
+    // Гарантуємо, що карта меж уже побудована та кешована.
+    const uint8_t* boundaries = nullptr;
+    const uintptr_t boundary_slot = (reinterpret_cast<uintptr_t>(code.bytes) >> 2) & (std::size(_boundary_cache) - 1);
+    const uint16_t b_idx = _boundary_cache[boundary_slot];
+    if (b_idx && _boundary_entries[b_idx - 1].code == code.bytes)
+    {
+      boundaries = _boundary_entries[b_idx - 1].map.get();
+    }
+    else
+    {
+      for (size_t i = 0; i < _boundary_entries.size(); ++i)
+        if (_boundary_entries[i].code == code.bytes)
+        {
+          _boundary_cache[boundary_slot] = static_cast<uint16_t>(i + 1);
+          boundaries = _boundary_entries[i].map.get();
+          break;
+        }
+    }
+    if (!boundaries)
+      return nullptr;
+
+    auto info = std::make_unique<MethodInfo>();
+    info->owner = &owner;
+    info->resolved_pool = resolvedPool(&owner);
+    info->code = code.bytes;
+    info->boundaries = boundaries;
+    info->name = name;
+    info->result = result;
+    info->method_code = code;
+    info->args = args;
+    info->is_clinit = name == "<clinit>";
+    info->is_synchronized = (code.access & 0x20) != 0;
+    info->is_static = (code.access & 8) != 0;
+
+    const MethodInfo* ptr = info.get();
+    _methods.push_back(std::move(info));
+    if (_methods.size() <= UINT16_MAX)
+      _method_info_cache[slot] = static_cast<uint16_t>(_methods.size());
+    return ptr;
+  }
+
+  bool Machine::enterFast(const MethodInfo& method)
+  {
+    if (_depth == MAX_FRAMES || method.args > _top || method.args > method.method_code.max_locals) [[unlikely]]
+      return false;
+
+    const uint16_t base = _top - method.args;
+    const uint32_t limit = base + method.method_code.max_locals + method.method_code.max_stack;
+    if (limit > MAX_SLOTS) [[unlikely]]
+      return false;
+
+    Frame& frame = _frames[_depth];
+    frame.owner = method.owner;
+    frame.resolved_pool = method.resolved_pool;
+    frame.name = method.name;
+    frame.code = method.method_code;
+    frame.boundaries = method.boundaries;
+    frame.pc = 0;
+    frame.base = base;
+    frame.stack = base + method.method_code.max_locals;
+    frame.limit = limit;
+    frame.result = method.result;
+    frame.is_clinit = method.is_clinit;
+    frame.monitor = {};
+    frame.monitor_acquired = false;
+    frame.image_pending = false;
+    frame.media_pending = false;
+    frame.stream_op = StreamOp::NONE;
+    frame.object_pending = false;
+    frame.object_ready = false;
+    frame.append_pending = false;
+
+    if (frame.stack > _top)
+      std::fill(_slots.get() + _top, _slots.get() + frame.stack, Slot{});
+    _top = frame.stack;
+    ++_depth;
+    return true;
+  }
 
   static std::string_view takeType(std::string_view& descriptor)
   {
@@ -530,7 +735,12 @@ namespace pixeler::jme
     for (uint16_t i = 0; i < count; ++i)
       target.field_slots += wide(owner.fieldAt(i).descriptor);
 
+#if JME_DIAGNOSTICS_ENABLED
+    target.fields.reset(static_cast<Slot*>(trackAllocation(_jar.allocationDiagnostics(), Diagnostics::AllocationKind::CLASS_FIELDS,
+                                                           target.field_slots * sizeof(Slot), [&] { return ps_calloc(target.field_slots, sizeof(Slot)); })));
+#else
     target.fields.reset(static_cast<Slot*>(ps_calloc(target.field_slots, sizeof(Slot))));
+#endif
     if (!target.fields) [[unlikely]]
     {
       const auto name = owner.getName();
@@ -608,11 +818,18 @@ namespace pixeler::jme
 
   LoadedClass* Machine::resolve(std::string_view name)
   {
+    const uint32_t hash_slot = hashName(name) & (std::size(_class_hash) - 1);
+    if (LoadedClass* cached = _class_hash[hash_slot]; cached && cached->name == name)
+      return cached;
+
     if (name == OBJECT_CLASS)
     {
       for (const auto& existing : _classes)
         if (existing->name == OBJECT_CLASS)
+        {
+          _class_hash[hash_slot] = existing.get();
           return existing.get();
+        }
 
       if (_classes.size() >= MAX_CLASSES) [[unlikely]]
       {
@@ -625,6 +842,7 @@ namespace pixeler::jme
       item->initialized = true;
       LoadedClass* ptr = item.get();
       _classes.push_back(std::move(item));
+      _class_hash[hash_slot] = ptr;
       return ptr;
     }
 
@@ -697,23 +915,60 @@ namespace pixeler::jme
 
       parent = &type;
     }
+    if (parent)
+      _class_hash[hash_slot] = parent;
     return parent;
   }
 
-  bool Machine::initialize(LoadedClass& type)
+  Machine::InitResult Machine::initialize(LoadedClass& type)
   {
-    while (!type.initialized)
+    while (!type.initialized && !(type.initializing && type.init_owner == _active))
     {
       LoadedClass* next = &type;
-      while (next->parent && !next->parent->initialized)
+      while (next->parent && !next->parent->initialized &&
+             !(next->parent->initializing && next->parent->init_owner == _active))
         next = next->parent;
 
-      next->initialized = true;
+      if (next->initialization_failed) [[unlikely]]
+        return raiseException("java/lang/NoClassDefFoundError") ? InitResult::THROWN : InitResult::ERROR;
+
+      if (next->initializing)
+      {
+        _yielded = true;
+        return InitResult::PENDING;
+      }
+
       const MethodCode code = next->source->findMethod("<clinit>", "()V");
       if (code.declared)
-        return (code.access & 8) && enter(*next->source, "<clinit>", code, 0);
+      {
+        if (!(code.access & 8) || !enter(*next->source, "<clinit>", code, 0)) [[unlikely]]
+          return InitResult::ERROR;
+
+        next->initializing = true;
+        next->init_owner = _active;
+        return InitResult::PENDING;
+      }
+      next->initialized = true;
     }
-    return true;
+    return InitResult::READY;
+  }
+
+  void Machine::failInitializers(uint16_t remaining_depth)
+  {
+    for (uint16_t i = _depth; i > remaining_depth; --i)
+    {
+      const Frame& frame = _frames[i - 1];
+      if (frame.name != "<clinit>")
+        continue;
+      for (auto& type : _classes)
+        if (type->source == frame.owner && type->initializing && type->init_owner == _active)
+        {
+          type->initializing = false;
+          type->initialization_failed = true;
+          type->init_owner = nullptr;
+          break;
+        }
+    }
   }
 
   Slot Machine::createObject(const LoadedClass& type)
@@ -803,7 +1058,8 @@ namespace pixeler::jme
       return false;
 
     const uint16_t base = _top - consumed;
-    FieldCache& cached = _field_cache[index % std::size(_field_cache)];
+    const uintptr_t field_hash = (reinterpret_cast<uintptr_t>(frame.owner) >> 3) ^ index;
+    FieldCache& cached = _field_cache[field_hash & (std::size(_field_cache) - 1)];
     const LoadedClass* receiver = instance && _slots[base].kind == Kind::OBJECT ? _heap.classOf(_slots[base]) : nullptr;
     const bool known_receiver = receiver && cached.owner == frame.owner && cached.index == index && cached.receiver == receiver;
     if (instance && !known_receiver && !instanceOf(_slots[base], field.owner)) [[unlikely]]
@@ -881,8 +1137,8 @@ namespace pixeler::jme
 
   void Machine::collect()
   {
-#if JME_PERF_LOG_ENABLED
-    const uint32_t gc_started = millis();
+#if JME_DIAGNOSTICS_ENABLED
+    const uint32_t diag_gc_started = diagnosticMicros();
 #endif
     _heap.mark(_slots.get(), _top);
     for (uint16_t i = 0; i < _depth; ++i)
@@ -936,19 +1192,9 @@ namespace pixeler::jme
       if (type->fields)
         _heap.mark(type->fields.get(), type->field_slots);
     _heap.sweep();
-#if JME_PERF_LOG_ENABLED
-    const uint32_t now = millis();
-    ++_gc_period_count;
-    _gc_period_ms += now - gc_started;
-    if (!_gc_logged || now - _gc_log_ms >= 1000)
-    {
-      log_i("JME GC: collections=%u duration=%u ms", _gc_period_count, _gc_period_ms);
-      _heap.logStatistics();
-      _gc_log_ms = now;
-      _gc_period_count = 0;
-      _gc_period_ms = 0;
-      _gc_logged = true;
-    }
+#if JME_DIAGNOSTICS_ENABLED
+    _diagnostics.gc_us += static_cast<uint32_t>(diagnosticMicros()) - diag_gc_started;
+    ++_diagnostics.gc_count;
 #endif
   }
 
@@ -1076,6 +1322,44 @@ namespace pixeler::jme
     return true;
   }
 
+  Slot* Machine::allocateStack()
+  {
+    const size_t stack_bytes = MAX_SLOTS * sizeof(Slot);
+    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    Slot* slots = nullptr;
+    if (heap_caps_get_free_size(caps) > INTERNAL_RAM_RESERVE + stack_bytes)
+#if JME_DIAGNOSTICS_ENABLED
+      slots = static_cast<Slot*>(trackAllocation(_jar.allocationDiagnostics(), Diagnostics::AllocationKind::STACK, stack_bytes,
+                                                 [=] { return heap_caps_malloc(stack_bytes, caps); }));
+#else
+      slots = static_cast<Slot*>(heap_caps_malloc(stack_bytes, caps));
+#endif
+#if JME_DIAGNOSTICS_ENABLED
+    const bool internal = slots != nullptr;
+#endif
+    if (!slots)
+#if JME_DIAGNOSTICS_ENABLED
+      slots = static_cast<Slot*>(trackAllocation(_jar.allocationDiagnostics(), Diagnostics::AllocationKind::STACK, stack_bytes,
+                                                 [=] { return ps_malloc(stack_bytes); }));
+#else
+      slots = static_cast<Slot*>(ps_malloc(stack_bytes));
+#endif
+
+#if JME_DIAGNOSTICS_ENABLED
+    if (slots)
+    {
+#ifdef ARDUINO
+      log_i("JME diagnostics: Java stack allocated in %s (%u bytes)", internal ? "internal RAM" : "PSRAM",
+            static_cast<unsigned>(stack_bytes));
+#else
+      log_i("JME diagnostics: Java stack allocated in PC heap (%u bytes; %s allocation path)",
+            static_cast<unsigned>(stack_bytes), internal ? "internal" : "PSRAM");
+#endif
+    }
+#endif
+    return slots;
+  }
+
   bool Machine::start(uint16_t width, uint16_t height, uint8_t volume, uint16_t frame_delay_ms, bool windows_1251)
   {
     if (_frames || !width || !height || width > UI_WIDTH || height > UI_HEIGHT || volume > 100) [[unlikely]]
@@ -1086,6 +1370,9 @@ namespace pixeler::jme
       return false;
     }
 
+#if JME_DIAGNOSTICS_ENABLED
+    _diagnostics.period_ms = millis();
+#endif
     _entry = resolve(_main.getName());
     if (!_entry || !_main.isConcrete() || !derives(_entry, MIDLET)) [[unlikely]]
     {
@@ -1093,16 +1380,11 @@ namespace pixeler::jme
       return false;
     }
 
-    const size_t stack_bytes = MAX_SLOTS * sizeof(Slot);
-    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-    if (heap_caps_get_free_size(caps) > INTERNAL_RAM_RESERVE + stack_bytes)
-      _slots.reset(static_cast<Slot*>(heap_caps_malloc(stack_bytes, caps)));
-    if (!_slots)
-      _slots.reset(static_cast<Slot*>(ps_malloc(stack_bytes)));
+    _slots.reset(allocateStack());
 
     if (!_slots) [[unlikely]]
     {
-      log_e("JME: не вдалося виділити стек головного потоку: %u байт", static_cast<unsigned>(stack_bytes));
+      log_e("JME: не вдалося виділити стек головного потоку: %u байт", static_cast<unsigned>(MAX_SLOTS * sizeof(Slot)));
       return false;
     }
 
@@ -1166,23 +1448,92 @@ namespace pixeler::jme
     }
 
     Frame& frame = _frames[_depth];
-    if (frame.code.bytes != code.bytes)
+    const uint8_t* boundaries = nullptr;
+    const uintptr_t boundary_slot = (reinterpret_cast<uintptr_t>(code.bytes) >> 2) & (std::size(_boundary_cache) - 1);
+    const uint16_t cached_index = _boundary_cache[boundary_slot];
+    if (cached_index && _boundary_entries[cached_index - 1].code == code.bytes)
+    {
+      boundaries = _boundary_entries[cached_index - 1].map.get();
+#if JME_DIAGNOSTICS_ENABLED
+      ++_diagnostics.boundary_cache_hits;
+#endif
+    }
+    else
+    {
+      for (size_t i = 0; i < _boundary_entries.size(); ++i)
+        if (_boundary_entries[i].code == code.bytes)
+        {
+          _boundary_cache[boundary_slot] = static_cast<uint16_t>(i + 1);
+          boundaries = _boundary_entries[i].map.get();
+#if JME_DIAGNOSTICS_ENABLED
+          ++_diagnostics.boundary_cache_hits;
+#endif
+          break;
+        }
+    }
+
+    if (!boundaries)
     {
       const uint16_t size = (code.size + 7) / 8;
-      if (size > frame.capacity)
+      uint8_t* buffer = nullptr;
+      std::unique_ptr<uint8_t[], ReleaseBuffer> owned;
+      if (_boundary_entries.size() < 1024)
       {
-        frame.boundaries.reset(static_cast<uint8_t*>(ps_malloc(size)));
-        if (!frame.boundaries) [[unlikely]]
+#if JME_DIAGNOSTICS_ENABLED
+        const uint32_t allocation_started = diagnosticMicros();
+        owned.reset(static_cast<uint8_t*>(trackAllocation(_jar.allocationDiagnostics(), Diagnostics::AllocationKind::INSTRUCTION_MAP,
+                                                          size, [=] { return ps_malloc(size); })));
+        _diagnostics.boundary_alloc_us += diagnosticMicros() - allocation_started;
+        ++_diagnostics.boundary_allocations;
+        _diagnostics.boundary_alloc_bytes += size;
+#else
+        owned.reset(static_cast<uint8_t*>(ps_malloc(size)));
+#endif
+        if (!owned) [[unlikely]]
         {
+#if JME_DIAGNOSTICS_ENABLED
+          ++_diagnostics.boundary_alloc_failed;
+#endif
           log_e("JME: не вдалося виділити %u байт для перевірки меж інструкцій методу %.*s",
                 static_cast<unsigned>(size), static_cast<int>(name.size()), name.data());
           return false;
         }
 
-        frame.capacity = size;
+        buffer = owned.get();
+      }
+      else
+      {
+        if (size > frame.fallback_capacity)
+        {
+#if JME_DIAGNOSTICS_ENABLED
+          const uint32_t allocation_started = diagnosticMicros();
+          frame.fallback_boundaries.reset(static_cast<uint8_t*>(trackAllocation(_jar.allocationDiagnostics(), Diagnostics::AllocationKind::INSTRUCTION_MAP,
+                                                                                size, [=] { return ps_malloc(size); })));
+          _diagnostics.boundary_alloc_us += diagnosticMicros() - allocation_started;
+          ++_diagnostics.boundary_allocations;
+          _diagnostics.boundary_alloc_bytes += size;
+#else
+          frame.fallback_boundaries.reset(static_cast<uint8_t*>(ps_malloc(size)));
+#endif
+          if (!frame.fallback_boundaries) [[unlikely]]
+          {
+#if JME_DIAGNOSTICS_ENABLED
+            ++_diagnostics.boundary_alloc_failed;
+#endif
+            log_e("JME: не вдалося виділити %u байт для перевірки меж інструкцій методу %.*s",
+                  static_cast<unsigned>(size), static_cast<int>(name.size()), name.data());
+            return false;
+          }
+
+          frame.fallback_capacity = size;
+        }
+        buffer = frame.fallback_boundaries.get();
       }
 
-      memset(frame.boundaries.get(), 0, size);
+#if JME_DIAGNOSTICS_ENABLED
+      const uint32_t build_started = diagnosticMicros();
+#endif
+      memset(buffer, 0, size);
       for (uint32_t pc = 0; pc < code.size;)
       {
         const uint8_t op = code.bytes[pc];
@@ -1197,19 +1548,33 @@ namespace pixeler::jme
           return false;
         }
 
-        frame.boundaries[pc / 8] |= 1u << (pc % 8);
+        buffer[pc / 8] |= 1u << (pc % 8);
         pc += length;
       }
+#if JME_DIAGNOSTICS_ENABLED
+      ++_diagnostics.boundary_builds;
+      _diagnostics.boundary_build_us += diagnosticMicros() - build_started;
+#endif
+      if (owned)
+      {
+        _boundary_entries.push_back({code.bytes, std::move(owned)});
+        _boundary_cache[boundary_slot] = static_cast<uint16_t>(_boundary_entries.size());
+      }
+      boundaries = buffer;
     }
 
     frame.owner = &owner;
+    frame.resolved_pool = resolvedPool(&owner);
     frame.name = name;
     frame.code = code;
+    frame.boundaries = boundaries;
     frame.pc = 0;
     frame.base = base;
     frame.stack = base + code.max_locals;
     frame.limit = limit;
+    frame.args = args;
     frame.result = result;
+    frame.is_clinit = name == "<clinit>";
     frame.monitor = monitor;
     frame.monitor_acquired = false;
     frame.image_stream = {};
@@ -1241,18 +1606,10 @@ namespace pixeler::jme
 
     keys &= (1u << std::size(KEY_CODES)) - 1;
     const uint16_t pressed = keys & ~_held;
-#if JME_PERF_LOG_ENABLED
-    uint16_t queued = pressed & ~_pressed;
+#if JME_DIAGNOSTICS_ENABLED
+    const uint16_t queued = pressed & ~_pressed;
     if (queued)
-    {
-      const uint32_t now = millis();
-      while (queued)
-      {
-        const uint32_t index = __builtin_ctz(queued);
-        _key_queued_ms[index] = now;
-        queued &= queued - 1;
-      }
-    }
+      _diagnostics.queueKeys(queued, millis());
 #endif
     _latched |= pressed;
     _pressed |= pressed;
@@ -1389,14 +1746,9 @@ namespace pixeler::jme
     }
 
     const uint32_t index = __builtin_ctz(bit);
-#if JME_PERF_LOG_ENABLED
+#if JME_DIAGNOSTICS_ENABLED
     if (pressed)
-    {
-      const uint32_t delay_ms = static_cast<uint32_t>(millis()) - _key_queued_ms[index];
-      if (delay_ms >= 100) [[unlikely]]
-        log_i("JME perf: key=%d queue=%u ms painting=%u workers=%u", KEY_CODES[index], delay_ms,
-              static_cast<unsigned>(_paint_depth != 0), static_cast<unsigned>(_workers.size()));
-    }
+      _diagnostics.deliverKey(index, KEY_CODES[index], millis(), _paint_depth != 0, _workers.size());
 #endif
     if (_command_keys & bit)
     {
@@ -1520,7 +1872,7 @@ namespace pixeler::jme
 
     auto worker = std::make_unique<Worker>();
     worker->frames.reset(new Frame[MAX_FRAMES]);
-    worker->slots.reset(static_cast<Slot*>(ps_malloc(MAX_SLOTS * sizeof(Slot))));
+    worker->slots.reset(allocateStack());
     if (!worker->slots) [[unlikely]]
     {
       log_e("JME: недостатньо пам'яті для потоку Bluetooth-подій");
@@ -1548,9 +1900,10 @@ namespace pixeler::jme
 
     if (_stage == Stage::INIT_CLASS)
     {
-      if (!initialize(*_entry))
+      const InitResult init = initialize(*_entry);
+      if (init == InitResult::ERROR)
         return false;
-      if (_depth)
+      if (init != InitResult::READY || _depth)
         return true;
 
       _app = createObject(*_entry);
@@ -1665,14 +2018,8 @@ namespace pixeler::jme
 
     _paint_depth = _depth;
     _paint_owner = _active;
-#if JME_PERF_LOG_ENABLED
-    _paint_started_ms = millis();
-    _paint_active_ms = 0;
-    _paint_slice_started_ms = _paint_started_ms;
-    _paint_opcodes = _paint_invokes = _paint_graphics_calls = 0;
-    _paint_next_sample = 1021;
-    std::fill(std::begin(_paint_samples), std::end(_paint_samples), PaintSample{});
-    _paint_slice_active = true;
+#if JME_DIAGNOSTICS_ENABLED
+    _diagnostics.startPaint();
 #endif
     return true;
   }
@@ -1879,7 +2226,7 @@ namespace pixeler::jme
 
       if (!worker.slots)
       {
-        worker.slots.reset(static_cast<Slot*>(ps_malloc(MAX_SLOTS * sizeof(Slot))));
+        worker.slots.reset(allocateStack());
         if (!worker.slots) [[unlikely]]
         {
           log_e("JME: недостатньо пам'яті для стека run()");
@@ -1946,18 +2293,14 @@ namespace pixeler::jme
     _yielded = false;
     if (_status == Status::RUNNING && !selectWorker() && _status != Status::ERROR)
     {
+#if JME_DIAGNOSTICS_ENABLED
+      ++_diagnostics.idle_ticks;
+#endif
       _status = Status::IDLE;
       if (_frame_delay_ms && _stage != Stage::STOP)
         delay(1);
     }
 
-#if JME_PERF_LOG_ENABLED
-    if (_status == Status::RUNNING && _paint_depth && _paint_owner == _active)
-    {
-      _paint_slice_started_ms = millis();
-      _paint_slice_active = true;
-    }
-#endif
 
     if (_status == Status::RUNNING)
     {
@@ -1975,84 +2318,21 @@ namespace pixeler::jme
       }
     }
 
-    for (uint32_t i = 0; i < TICK_BUDGET && _status == Status::RUNNING && !_yielded; ++i)
+#if JME_DIAGNOSTICS_ENABLED
+    const uint32_t diag_loop_started = diagnosticMicros();
+#endif
+    runSlice(started);
+
+#if JME_DIAGNOSTICS_ENABLED
+    if (_yielded)
+      ++_diagnostics.yielded_ticks;
+    _diagnostics.loop_us += static_cast<uint32_t>(diagnosticMicros()) - diag_loop_started;
+    const uint32_t diag_now = millis();
+    if (diag_now - _diagnostics.period_ms >= 5000)
     {
-      if ((i & 63u) == 63u)
-      {
-        const unsigned long now = millis();
-        if (_player.kind == Kind::OBJECT && static_cast<uint32_t>(now) != static_cast<uint32_t>(_now))
-        {
-          _now += static_cast<uint32_t>(now) - static_cast<uint32_t>(_now);
-          updateMidi();
-        }
-        if (now - started >= TICK_MS)
-          break;
-      }
-
-      if (!_depth)
-      {
-        if (!advance()) [[unlikely]]
-        {
-          log_e("JME: помилка життєвого циклу MIDlet");
-          _status = Status::ERROR;
-        }
-        if (_status == Status::IDLE && !_workers.empty())
-        {
-          _status = Status::RUNNING;
-          break;
-        }
-        continue;
-      }
-
-      Frame& frame = _frames[_depth - 1];
-      const uint32_t pc = frame.image_pending || frame.object_pending || frame.append_pending || frame.stream_op != StreamOp::NONE ? frame.instruction : frame.pc;
-      if (!step(frame)) [[unlikely]]
-      {
-        const auto owner = frame.owner->getName();
-        const uint8_t op = pc < frame.code.size ? frame.code.bytes[pc] : 0;
-        log_e("JME: %.*s.%.*s pc=%u opcode=0x%02x", static_cast<int>(owner.size()), owner.data(),
-              static_cast<int>(frame.name.size()), frame.name.data(), pc, op);
-        log_e("JME: стек: глибина=%u/%u, операндів=%u, слоти=%u/%u", static_cast<unsigned>(_depth),
-              static_cast<unsigned>(MAX_FRAMES), static_cast<unsigned>(_top >= frame.stack ? _top - frame.stack : 0),
-              static_cast<unsigned>(_top), static_cast<unsigned>(MAX_SLOTS));
-        if (op >= 0xb2 && op <= 0xb9 && pc + 2 < frame.code.size)
-        {
-          const uint8_t* p = frame.code.bytes + pc;
-          const MemberRef member = frame.owner->memberRef((p[1] << 8) | p[2], op);
-          if (!member.owner.empty() && !member.name.empty() && !member.descriptor.empty())
-            log_e("JME: %.*s.%.*s %.*s", static_cast<int>(member.owner.size()), member.owner.data(),
-                  static_cast<int>(member.name.size()), member.name.data(),
-                  static_cast<int>(member.descriptor.size()), member.descriptor.data());
-        }
-        else if ((op == 0xbb || op == 0xbd || op == 0xc0 || op == 0xc1 || op == 0xc5) && pc + 2 < frame.code.size)
-        {
-          const uint8_t* p = frame.code.bytes + pc;
-          const auto type = frame.owner->className((p[1] << 8) | p[2]);
-          if (!type.empty())
-            log_e("JME: тип операції: %.*s", static_cast<int>(type.size()), type.data());
-        }
-        _status = Status::ERROR;
-      }
-      if (_active && !_depth && _status == Status::RUNNING)
-      {
-        _monitors.erase(std::remove_if(_monitors.begin(), _monitors.end(), [&](const Monitor& monitor)
-                                       { return monitor.owner == _active; }),
-                        _monitors.end());
-        if (!_active->period)
-          _active->cancelled = true;
-        else
-          _wake = _active->next_run;
-
-        swapStack(*_active);
-        break;
-      }
-    }
-
-#if JME_PERF_LOG_ENABLED
-    if (_paint_slice_active)
-    {
-      _paint_active_ms += static_cast<uint32_t>(millis()) - _paint_slice_started_ms;
-      _paint_slice_active = false;
+      _diagnostics.report(diag_now);
+      _heap.logDiagnostics();
+      _jar.allocationDiagnostics().report();
     }
 #endif
 
@@ -2077,6 +2357,726 @@ namespace pixeler::jme
     }
 
     return _status;
+  }
+
+  static bool compare(uint8_t condition, int32_t left, int32_t right);
+
+  void Machine::runSlice(unsigned long started)
+  {
+    Slot* const slots = _slots.get();
+    Frame* frame = nullptr;
+    const uint8_t* code = nullptr;
+    const uint8_t* boundaries = nullptr;
+    ResolvedEntry* pool = nullptr;
+    Slot* locals = nullptr;
+    Slot* stack_base = nullptr;
+    Slot* stack_limit = nullptr;
+    Slot* sp = nullptr;
+    uint32_t pc = 0;
+    uint32_t code_size = 0;
+    uint16_t max_locals = 0;
+    bool has_pending = false;
+    bool frame_loaded = false;
+
+    const auto reloadFrame = [&]
+    {
+      frame = &_frames[_depth - 1];
+      code = frame->code.bytes;
+      code_size = frame->code.size;
+      boundaries = frame->boundaries;
+      pool = frame->resolved_pool;
+      max_locals = frame->code.max_locals;
+      locals = slots + frame->base;
+      stack_base = slots + frame->stack;
+      stack_limit = slots + frame->limit;
+      sp = slots + _top;
+      pc = frame->pc;
+      has_pending = (!frame->monitor_acquired && frame->monitor.kind != Kind::EMPTY) ||
+                    frame->object_pending || frame->append_pending || frame->image_pending ||
+                    frame->stream_op != StreamOp::NONE;
+      frame_loaded = true;
+    };
+
+    const auto finishWorkerIfDone = [&]() -> bool
+    {
+      if (_active && !_depth && _status == Status::RUNNING)
+      {
+        _monitors.erase(std::remove_if(_monitors.begin(), _monitors.end(), [&](const Monitor& monitor)
+                                       { return monitor.owner == _active; }),
+                        _monitors.end());
+        if (!_active->period)
+          _active->cancelled = true;
+        else
+          _wake = _active->next_run;
+
+        swapStack(*_active);
+        return true;
+      }
+      return false;
+    };
+
+    for (uint32_t i = 0; i < TICK_BUDGET && _status == Status::RUNNING && !_yielded; ++i)
+    {
+      if ((i & 1023u) == 1023u)
+      {
+        const unsigned long now = millis();
+        if (_player.kind == Kind::OBJECT && static_cast<uint32_t>(now) != static_cast<uint32_t>(_now))
+        {
+          _now += static_cast<uint32_t>(now) - static_cast<uint32_t>(_now);
+          updateMidi();
+        }
+        if (now - started >= TICK_MS)
+        {
+#if JME_DIAGNOSTICS_ENABLED
+          ++_diagnostics.timed_ticks;
+#endif
+          break;
+        }
+      }
+
+      if (!_depth)
+      {
+        frame_loaded = false;
+        if (!advance()) [[unlikely]]
+        {
+          log_e("JME: помилка життєвого циклу MIDlet");
+          _status = Status::ERROR;
+        }
+        if (_status == Status::IDLE && !_workers.empty())
+        {
+          _status = Status::RUNNING;
+          break;
+        }
+        continue;
+      }
+
+      if (!frame_loaded) [[unlikely]]
+        reloadFrame();
+
+      if (has_pending || pc >= code_size) [[unlikely]]
+        goto slow_path;
+
+      {
+        const uint8_t op = code[pc];
+#if JME_DIAGNOSTICS_ENABLED
+        ++_diagnostics.steps;
+        const uint8_t diag_op = op >= OP_GETFIELD_Q && op <= OP_INVOKEVIRTUAL_Q ? UNQUICKEN[op - OP_GETFIELD_Q] : op;
+        _diagnostics.sampleVmOpcode(frame->owner, code, frame->name, code_size, pc, diag_op);
+        if (_paint_depth && _paint_owner == _active)
+          _diagnostics.sampleOpcode(frame->owner, code, frame->name, code_size, pc, diag_op);
+#endif
+        switch (op)
+        {
+          case 0x00:
+            ++pc;
+            continue;
+          case 0x01:
+            if (sp >= stack_limit) [[unlikely]]
+              goto slow_path;
+            *sp++ = {0, Kind::NIL};
+            ++pc;
+            continue;
+          case 0x02:
+          case 0x03:
+          case 0x04:
+          case 0x05:
+          case 0x06:
+          case 0x07:
+          case 0x08:
+            if (sp >= stack_limit) [[unlikely]]
+              goto slow_path;
+            *sp++ = {static_cast<uint32_t>(op - 3), Kind::INT};
+            ++pc;
+            continue;
+          case 0x0b:
+          case 0x0c:
+          case 0x0d:
+            if (sp >= stack_limit) [[unlikely]]
+              goto slow_path;
+            *sp++ = {op == 0x0b ? 0u : (op == 0x0c ? 0x3f800000u : 0x40000000u), Kind::INT};
+            ++pc;
+            continue;
+          case 0x10:
+            if (sp >= stack_limit) [[unlikely]]
+              goto slow_path;
+            *sp++ = {static_cast<uint32_t>(static_cast<int8_t>(code[pc + 1])), Kind::INT};
+            pc += 2;
+            continue;
+          case 0x11:
+            if (sp >= stack_limit) [[unlikely]]
+              goto slow_path;
+            *sp++ = {static_cast<uint32_t>(static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2])), Kind::INT};
+            pc += 3;
+            continue;
+          case 0x15:
+          {
+            const uint8_t idx = code[pc + 1];
+            if (idx >= max_locals || sp >= stack_limit || locals[idx].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            *sp++ = locals[idx];
+            pc += 2;
+            continue;
+          }
+          case 0x19:
+          {
+            const uint8_t idx = code[pc + 1];
+            if (idx >= max_locals || sp >= stack_limit || locals[idx].kind < Kind::NIL) [[unlikely]]
+              goto slow_path;
+            *sp++ = locals[idx];
+            pc += 2;
+            continue;
+          }
+          case 0x1a:
+          case 0x1b:
+          case 0x1c:
+          case 0x1d:
+          {
+            const uint8_t idx = op - 0x1a;
+            if (idx >= max_locals || sp >= stack_limit || locals[idx].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            *sp++ = locals[idx];
+            ++pc;
+            continue;
+          }
+          case 0x2a:
+          case 0x2b:
+          case 0x2c:
+          case 0x2d:
+          {
+            const uint8_t idx = op - 0x2a;
+            if (idx >= max_locals || sp >= stack_limit || locals[idx].kind < Kind::NIL) [[unlikely]]
+              goto slow_path;
+            *sp++ = locals[idx];
+            ++pc;
+            continue;
+          }
+          case 0x36:
+          {
+            const uint8_t idx = code[pc + 1];
+            if (idx >= max_locals || sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            locals[idx] = *--sp;
+            pc += 2;
+            continue;
+          }
+          case 0x3a:
+          {
+            const uint8_t idx = code[pc + 1];
+            if (idx >= max_locals || sp <= stack_base || sp[-1].kind < Kind::NIL) [[unlikely]]
+              goto slow_path;
+            locals[idx] = *--sp;
+            pc += 2;
+            continue;
+          }
+          case 0x3b:
+          case 0x3c:
+          case 0x3d:
+          case 0x3e:
+          {
+            const uint8_t idx = op - 0x3b;
+            if (idx >= max_locals || sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            locals[idx] = *--sp;
+            ++pc;
+            continue;
+          }
+          case 0x4b:
+          case 0x4c:
+          case 0x4d:
+          case 0x4e:
+          {
+            const uint8_t idx = op - 0x4b;
+            if (idx >= max_locals || sp <= stack_base || sp[-1].kind < Kind::NIL) [[unlikely]]
+              goto slow_path;
+            locals[idx] = *--sp;
+            ++pc;
+            continue;
+          }
+          case 0x2e:
+          case 0x32:
+          case 0x33:
+          case 0x34:
+          case 0x35:
+            if (sp - stack_base < 2 || !_heap.accessFast(op, sp - 2)) [[unlikely]]
+              goto slow_path;
+            --sp;
+            ++pc;
+            continue;
+          case 0x4f:
+          case 0x53:
+          case 0x54:
+          case 0x55:
+          case 0x56:
+            if (sp - stack_base < 3 || !_heap.accessFast(op, sp - 3)) [[unlikely]]
+              goto slow_path;
+            sp -= 3;
+            ++pc;
+            continue;
+          case 0x57:
+            if (sp <= stack_base || sp[-1].kind == Kind::WIDE_LOW) [[unlikely]]
+              goto slow_path;
+            --sp;
+            ++pc;
+            continue;
+          case 0x58:
+            if (sp - stack_base < 2 || sp[-2].kind == Kind::WIDE_LOW) [[unlikely]]
+              goto slow_path;
+            sp -= 2;
+            ++pc;
+            continue;
+          case 0x59:
+            if (sp <= stack_base || sp >= stack_limit || sp[-1].kind == Kind::WIDE_LOW) [[unlikely]]
+              goto slow_path;
+            *sp = sp[-1];
+            ++sp;
+            ++pc;
+            continue;
+          case 0x5a:
+            if (sp - stack_base < 2 || sp >= stack_limit || sp[-1].kind == Kind::WIDE_LOW || sp[-2].kind == Kind::WIDE_LOW) [[unlikely]]
+              goto slow_path;
+            sp[0] = sp[-1];
+            sp[-1] = sp[-2];
+            sp[-2] = sp[0];
+            ++sp;
+            ++pc;
+            continue;
+          case 0x5c:
+            if (sp - stack_base < 2 || sp + 2 > stack_limit || sp[-2].kind == Kind::WIDE_LOW) [[unlikely]]
+              goto slow_path;
+            sp[0] = sp[-2];
+            sp[1] = sp[-1];
+            sp += 2;
+            ++pc;
+            continue;
+          case 0x5f:
+            if (sp - stack_base < 2 || sp[-1].kind == Kind::WIDE_LOW || sp[-2].kind == Kind::WIDE_LOW) [[unlikely]]
+              goto slow_path;
+            std::swap(sp[-1], sp[-2]);
+            ++pc;
+            continue;
+          case 0x60:
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-2].bits += sp[-1].bits;
+            --sp;
+            ++pc;
+            continue;
+          case 0x64:
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-2].bits -= sp[-1].bits;
+            --sp;
+            ++pc;
+            continue;
+          case 0x68:
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-2].bits *= sp[-1].bits;
+            --sp;
+            ++pc;
+            continue;
+          case 0x6c:
+          case 0x70:
+          {
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT || !sp[-1].bits) [[unlikely]]
+              goto slow_path;
+            const int32_t left = static_cast<int32_t>(sp[-2].bits);
+            const int32_t right = static_cast<int32_t>(sp[-1].bits);
+            const int32_t res = (left == INT32_MIN && right == -1) ? (op == 0x6c ? INT32_MIN : 0) :
+                                (op == 0x6c ? left / right : left % right);
+            sp[-2].bits = static_cast<uint32_t>(res);
+            --sp;
+            ++pc;
+            continue;
+          }
+          case 0x74:
+            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-1].bits = 0u - sp[-1].bits;
+            ++pc;
+            continue;
+          case 0x78:
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-2].bits <<= sp[-1].bits & 31u;
+            --sp;
+            ++pc;
+            continue;
+          case 0x7a:
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-2].bits = static_cast<uint32_t>(static_cast<int32_t>(sp[-2].bits) >> (sp[-1].bits & 31u));
+            --sp;
+            ++pc;
+            continue;
+          case 0x7c:
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-2].bits >>= sp[-1].bits & 31u;
+            --sp;
+            ++pc;
+            continue;
+          case 0x7e:
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-2].bits &= sp[-1].bits;
+            --sp;
+            ++pc;
+            continue;
+          case 0x80:
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-2].bits |= sp[-1].bits;
+            --sp;
+            ++pc;
+            continue;
+          case 0x82:
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-2].bits ^= sp[-1].bits;
+            --sp;
+            ++pc;
+            continue;
+          case 0x84:
+          {
+            const uint8_t idx = code[pc + 1];
+            if (idx >= max_locals || locals[idx].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            locals[idx].bits += static_cast<uint32_t>(static_cast<int8_t>(code[pc + 2]));
+            pc += 3;
+            continue;
+          }
+          case 0x91:
+            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-1].bits = static_cast<uint32_t>(static_cast<int8_t>(sp[-1].bits));
+            ++pc;
+            continue;
+          case 0x92:
+            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-1].bits &= 0xffffu;
+            ++pc;
+            continue;
+          case 0x93:
+            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            sp[-1].bits = static_cast<uint32_t>(static_cast<int16_t>(sp[-1].bits));
+            ++pc;
+            continue;
+          case 0x99:
+          case 0x9a:
+          case 0x9b:
+          case 0x9c:
+          case 0x9d:
+          case 0x9e:
+          {
+            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
+            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
+                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
+              goto slow_path;
+            const int32_t val = static_cast<int32_t>((--sp)->bits);
+            pc = compare(op - 0x99, val, 0) ? static_cast<uint32_t>(target) : pc + 3;
+            continue;
+          }
+          case 0x9f:
+          case 0xa0:
+          case 0xa1:
+          case 0xa2:
+          case 0xa3:
+          case 0xa4:
+          {
+            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
+              goto slow_path;
+            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
+            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
+                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
+              goto slow_path;
+            const int32_t right = static_cast<int32_t>(sp[-1].bits);
+            const int32_t left = static_cast<int32_t>(sp[-2].bits);
+            sp -= 2;
+            pc = compare(op - 0x9f, left, right) ? static_cast<uint32_t>(target) : pc + 3;
+            continue;
+          }
+          case 0xa5:
+          case 0xa6:
+          {
+            if (sp - stack_base < 2 || sp[-1].kind < Kind::NIL || sp[-2].kind < Kind::NIL) [[unlikely]]
+              goto slow_path;
+            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
+            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
+                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
+              goto slow_path;
+            const bool equal = sp[-2].kind == sp[-1].kind && sp[-2].bits == sp[-1].bits;
+            sp -= 2;
+            pc = (equal == (op == 0xa5)) ? static_cast<uint32_t>(target) : pc + 3;
+            continue;
+          }
+          case 0xa7:
+          {
+            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
+            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
+                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
+              goto slow_path;
+            pc = static_cast<uint32_t>(target);
+            continue;
+          }
+          case 0xc6:
+          case 0xc7:
+          {
+            if (sp <= stack_base || sp[-1].kind < Kind::NIL) [[unlikely]]
+              goto slow_path;
+            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
+            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
+                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
+              goto slow_path;
+            const bool is_null = (--sp)->kind == Kind::NIL;
+            pc = (is_null == (op == 0xc6)) ? static_cast<uint32_t>(target) : pc + 3;
+            continue;
+          }
+          case 0xac:
+          {
+            if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active) ||
+                _depth < 2 || sp <= stack_base || sp[-1].kind != Kind::INT || frame->base >= _frames[_depth - 2].limit ||
+                frame->result.size() != 1) [[unlikely]]
+              goto slow_path;
+            const char rch = frame->result.front();
+            if (rch == 'V' || rch == 'F' || rch == 'J' || rch == 'D') [[unlikely]]
+              goto slow_path;
+            Slot res = sp[-1];
+            res.bits = narrowInteger(res.bits, rch);
+            _top = frame->base;
+            --_depth;
+            slots[_top++] = res;
+            reloadFrame();
+            continue;
+          }
+          case 0xb0:
+          {
+            if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active) ||
+                _depth < 2 || sp <= stack_base || sp[-1].kind < Kind::NIL || frame->base >= _frames[_depth - 2].limit ||
+                frame->result.size() <= 1) [[unlikely]]
+              goto slow_path;
+            const Slot res = sp[-1];
+            _top = frame->base;
+            --_depth;
+            slots[_top++] = res;
+            reloadFrame();
+            continue;
+          }
+          case 0xb1:
+            if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active) ||
+                frame->result != "V") [[unlikely]]
+              goto slow_path;
+            _top = frame->base;
+            --_depth;
+            if (!_depth)
+            {
+              frame_loaded = false;
+              if (finishWorkerIfDone())
+                return;
+              continue;
+            }
+            reloadFrame();
+            continue;
+          case 0xbe:
+          {
+            uint32_t len = 0;
+            if (sp <= stack_base || !_heap.arrayLength(sp[-1], len)) [[unlikely]]
+              goto slow_path;
+            sp[-1] = {len, Kind::INT};
+            ++pc;
+            continue;
+          }
+          case OP_GETFIELD_Q:
+          {
+            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+            if (sp <= stack_base || sp[-1].kind != Kind::OBJECT || (entry.width == 2 && sp >= stack_limit)) [[unlikely]]
+              goto slow_path;
+            const Slot* val = _heap.field(sp[-1], entry.aux);
+            if (!val || val->kind == Kind::EMPTY) [[unlikely]]
+              goto slow_path;
+            sp[-1] = val[0];
+            if (entry.width == 2)
+              *sp++ = val[1];
+            pc += 3;
+            continue;
+          }
+          case OP_PUTFIELD_Q:
+          {
+            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+            const uint16_t consumed = entry.width + 1u;
+            if (sp - stack_base < consumed || sp[-consumed].kind != Kind::OBJECT) [[unlikely]]
+              goto slow_path;
+            Slot* dst = _heap.field(sp[-consumed], entry.aux);
+            if (!dst || dst->kind == Kind::EMPTY) [[unlikely]]
+              goto slow_path;
+            sp -= consumed;
+            dst[0] = sp[1];
+            if (entry.extra)
+              dst[0].bits = narrowInteger(dst[0].bits, static_cast<char>(entry.extra));
+            if (entry.width == 2)
+              dst[1] = sp[2];
+            pc += 3;
+            continue;
+          }
+          case OP_GETSTATIC_Q:
+          {
+            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+            if (sp + entry.width > stack_limit) [[unlikely]]
+              goto slow_path;
+            const Slot* val = static_cast<const Slot*>(entry.target);
+            sp[0] = val[0];
+            if (entry.width == 2)
+              sp[1] = val[1];
+            sp += entry.width;
+            pc += 3;
+            continue;
+          }
+          case OP_PUTSTATIC_Q:
+          {
+            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+            if (sp - stack_base < entry.width) [[unlikely]]
+              goto slow_path;
+            sp -= entry.width;
+            Slot* dst = static_cast<Slot*>(entry.target);
+            dst[0] = sp[0];
+            if (entry.extra)
+              dst[0].bits = narrowInteger(dst[0].bits, static_cast<char>(entry.extra));
+            if (entry.width == 2)
+              dst[1] = sp[1];
+            pc += 3;
+            continue;
+          }
+          case OP_LDC_INT_Q:
+            if (sp >= stack_limit) [[unlikely]]
+              goto slow_path;
+            *sp++ = {pool[code[pc + 1]].aux, Kind::INT};
+            pc += 2;
+            continue;
+          case OP_LDC_INT_W_Q:
+            if (sp >= stack_limit) [[unlikely]]
+              goto slow_path;
+            *sp++ = {pool[(code[pc + 1] << 8) | code[pc + 2]].aux, Kind::INT};
+            pc += 3;
+            continue;
+          case OP_NEW_Q:
+          {
+            if (sp >= stack_limit) [[unlikely]]
+              goto slow_path;
+            frame->pc = pc;
+            _top = static_cast<uint16_t>(sp - slots);
+            const Slot obj = createObject(*static_cast<const LoadedClass*>(pool[(code[pc + 1] << 8) | code[pc + 2]].target));
+            if (obj.kind != Kind::OBJECT) [[unlikely]]
+              goto slow_path;
+            *sp++ = obj;
+            pc += 3;
+            continue;
+          }
+          case OP_INVOKESTATIC_Q:
+          {
+            const MethodInfo* m = static_cast<const MethodInfo*>(pool[(code[pc + 1] << 8) | code[pc + 2]].target);
+            if (sp - stack_base < m->args) [[unlikely]]
+              goto slow_path;
+            frame->instruction = pc;
+            frame->pc = pc + 3;
+            _top = static_cast<uint16_t>(sp - slots);
+            if (!enterFast(*m)) [[unlikely]]
+            {
+              frame->pc = pc;
+              goto slow_path;
+            }
+            reloadFrame();
+            continue;
+          }
+          case OP_INVOKESPECIAL_Q:
+          {
+            const MethodInfo* m = static_cast<const MethodInfo*>(pool[(code[pc + 1] << 8) | code[pc + 2]].target);
+            if (sp - stack_base < m->args || sp[-m->args].kind == Kind::NIL) [[unlikely]]
+              goto slow_path;
+            frame->instruction = pc;
+            frame->pc = pc + 3;
+            _top = static_cast<uint16_t>(sp - slots);
+            if (!enterFast(*m)) [[unlikely]]
+            {
+              frame->pc = pc;
+              goto slow_path;
+            }
+            reloadFrame();
+            continue;
+          }
+          case OP_INVOKEVIRTUAL_Q:
+          {
+            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+            const MethodInfo* m = static_cast<const MethodInfo*>(entry.target);
+            if (sp - stack_base < m->args || sp[-m->args].kind != Kind::OBJECT || _heap.classOf(sp[-m->args]) != entry.cached_class) [[unlikely]]
+              goto slow_path;
+            frame->instruction = pc;
+            frame->pc = pc + 3;
+            _top = static_cast<uint16_t>(sp - slots);
+            if (!enterFast(*m)) [[unlikely]]
+            {
+              frame->pc = pc;
+              goto slow_path;
+            }
+            reloadFrame();
+            continue;
+          }
+          default:
+            break;
+        }
+      }
+
+    slow_path:
+      frame->pc = pc;
+      _top = static_cast<uint16_t>(sp - slots);
+      {
+        const uint32_t err_pc = frame->image_pending || frame->object_pending || frame->append_pending || frame->stream_op != StreamOp::NONE ? frame->instruction : frame->pc;
+        if (!step(*frame)) [[unlikely]]
+        {
+          const auto owner = frame->owner->getName();
+          const uint8_t raw_op = err_pc < frame->code.size ? frame->code.bytes[err_pc] : 0;
+          const uint8_t op = raw_op >= OP_GETFIELD_Q && raw_op <= OP_INVOKEVIRTUAL_Q ? UNQUICKEN[raw_op - OP_GETFIELD_Q] : raw_op;
+          log_e("JME: %.*s.%.*s pc=%u opcode=0x%02x", static_cast<int>(owner.size()), owner.data(),
+                static_cast<int>(frame->name.size()), frame->name.data(), err_pc, op);
+          log_e("JME: стек: глибина=%u/%u, операндів=%u, слоти=%u/%u", static_cast<unsigned>(_depth),
+                static_cast<unsigned>(MAX_FRAMES), static_cast<unsigned>(_top >= frame->stack ? _top - frame->stack : 0),
+                static_cast<unsigned>(_top), static_cast<unsigned>(MAX_SLOTS));
+          if (op >= 0xb2 && op <= 0xb9 && err_pc + 2 < frame->code.size)
+          {
+            const uint8_t* p = frame->code.bytes + err_pc;
+            const MemberRef member = frame->owner->memberRef((p[1] << 8) | p[2], op);
+            if (!member.owner.empty() && !member.name.empty() && !member.descriptor.empty())
+              log_e("JME: %.*s.%.*s %.*s", static_cast<int>(member.owner.size()), member.owner.data(),
+                    static_cast<int>(member.name.size()), member.name.data(),
+                    static_cast<int>(member.descriptor.size()), member.descriptor.data());
+          }
+          else if ((op == 0xbb || op == 0xbd || op == 0xc0 || op == 0xc1 || op == 0xc5) && err_pc + 2 < frame->code.size)
+          {
+            const uint8_t* p = frame->code.bytes + err_pc;
+            const auto type = frame->owner->className((p[1] << 8) | p[2]);
+            if (!type.empty())
+              log_e("JME: тип операції: %.*s", static_cast<int>(type.size()), type.data());
+          }
+          _status = Status::ERROR;
+          return;
+        }
+      }
+      if (finishWorkerIfDone())
+        return;
+      if (_depth)
+        reloadFrame();
+      else
+        frame_loaded = false;
+    }
+
+    if (frame_loaded && _depth)
+    {
+      frame->pc = pc;
+      _top = static_cast<uint16_t>(sp - slots);
+    }
   }
 
   static bool compare(uint8_t condition, int32_t left, int32_t right)
@@ -2302,6 +3302,7 @@ namespace pixeler::jme
           if (_frames[i - 1].monitor_acquired && !releaseMonitor(_frames[i - 1].monitor))
             return false;
 
+        failInitializers(depth);
         if (_paint_depth > depth && _paint_owner == _active)
           _paint_depth = 0;
 
@@ -2344,6 +3345,7 @@ namespace pixeler::jme
           if (_frames[i - 1].monitor_acquired && !releaseMonitor(_frames[i - 1].monitor))
             return false;
 
+        failInitializers(depth);
         _depth = depth;
         frame.image_stream = {};
         frame.image_buffer = {};
@@ -2365,6 +3367,7 @@ namespace pixeler::jme
         return true;
       }
     }
+    failInitializers(0);
     const LoadedClass* type = _heap.classOf(exception);
     if (type) [[unlikely]]
     {
@@ -2553,34 +3556,8 @@ namespace pixeler::jme
                                          instructionSize(p[0]);
     if (!length || length > frame.code.size - pc) [[unlikely]]
       return false;
-    const uint8_t op = widened ? p[1] : p[0];
-#if JME_PERF_LOG_ENABLED
-    if (_paint_depth && _paint_owner == _active)
-    {
-      ++_paint_opcodes;
-      if (op >= 0xb6 && op <= 0xb9)
-        ++_paint_invokes;
-      if (_paint_opcodes == _paint_next_sample)
-      {
-        _paint_next_sample += 1021;
-        const uint32_t bucket = pc / 64;
-        PaintSample* selected = &_paint_samples[0];
-        for (PaintSample& sample : _paint_samples)
-        {
-          if (sample.code == frame.code.bytes && sample.owner == frame.owner && sample.bucket == bucket)
-          {
-            selected = &sample;
-            break;
-          }
-          if (sample.count < selected->count)
-            selected = &sample;
-        }
-        if (selected->code != frame.code.bytes || selected->owner != frame.owner || selected->bucket != bucket)
-          *selected = {frame.owner, frame.code.bytes, frame.name, frame.code.size, bucket, 0};
-        ++selected->count;
-      }
-    }
-#endif
+    const uint8_t op = widened ? p[1] :
+        (p[0] >= OP_GETFIELD_Q && p[0] <= OP_INVOKEVIRTUAL_Q ? UNQUICKEN[p[0] - OP_GETFIELD_Q] : p[0]);
     const uint16_t operand = widened ? (p[2] << 8) | p[3] :
         length >= 3                  ? (p[1] << 8) | p[2] :
                                        (length == 2 ? p[1] : 0);
@@ -2595,6 +3572,19 @@ namespace pixeler::jme
       _slots[_top++] = value;
       return true;
     };
+
+    if (op == 0x15)
+    {
+      if (operand >= frame.code.max_locals || _top >= frame.limit) [[unlikely]]
+        return false;
+
+      const Slot value = _slots[frame.base + operand];
+      if (value.kind != Kind::INT) [[unlikely]]
+        return false;
+
+      _slots[_top++] = value;
+      return true;
+    }
 
     const uint8_t fast_local = FAST_LOCAL_OPS[op];
     if (fast_local)
@@ -2622,7 +3612,7 @@ namespace pixeler::jme
     {
       const bool store = op >= 0x4f;
       const uint16_t count = store ? 3 : 2;
-      if (available < count || !_heap.access(op, _slots.get() + _top - count, count)) [[unlikely]]
+      if (available < count || !_heap.accessFast(op, _slots.get() + _top - count)) [[unlikely]]
         return arrayOp(available, op, operand);
 
       _top -= store ? 3 : 1;
@@ -2678,7 +3668,8 @@ namespace pixeler::jme
 
     if (op == 0xb2)
     {
-      const FieldCache& cached = _field_cache[operand % std::size(_field_cache)];
+      const uintptr_t field_hash = (reinterpret_cast<uintptr_t>(frame.owner) >> 3) ^ operand;
+      const FieldCache& cached = _field_cache[field_hash & (std::size(_field_cache) - 1)];
       if (cached.owner == frame.owner && cached.index == operand && cached.static_ready &&
           (cached.access & 8) && cached.width && _top + cached.width <= frame.limit)
       {
@@ -2694,7 +3685,26 @@ namespace pixeler::jme
       }
     }
 
-    if (op == 0x60 || op == 0x78 || op == 0x7a || op == 0x7c || op == 0x7e || op == 0x80)
+    if (op == 0xb4 && available)
+    {
+      const uintptr_t field_hash = (reinterpret_cast<uintptr_t>(frame.owner) >> 3) ^ operand;
+      const FieldCache& cached = _field_cache[field_hash & (std::size(_field_cache) - 1)];
+      if (cached.owner == frame.owner && cached.index == operand && cached.receiver &&
+          !(cached.access & 8) && cached.width && _top - 1 + cached.width <= frame.limit)
+      {
+        const Slot* value = _heap.cachedField(_slots[_top - 1], cached.offset, cached.receiver);
+        if (value && value->kind != Kind::EMPTY)
+        {
+          _slots[_top - 1] = value[0];
+          if (cached.width == 2)
+            _slots[_top++] = value[1];
+          return true;
+        }
+      }
+    }
+
+    if (op == 0x60 || op == 0x64 || op == 0x68 || op == 0x78 || op == 0x7a || op == 0x7c ||
+        op == 0x7e || op == 0x80 || op == 0x82)
     {
       if (available < 2 || _slots[_top - 1].kind != Kind::INT || _slots[_top - 2].kind != Kind::INT) [[unlikely]]
         return false;
@@ -2703,6 +3713,10 @@ namespace pixeler::jme
       uint32_t& left = _slots[_top - 1].bits;
       if (op == 0x60)
         left += right;
+      else if (op == 0x64)
+        left -= right;
+      else if (op == 0x68)
+        left *= right;
       else if (op == 0x78)
         left <<= right & 31;
       else if (op == 0x7a)
@@ -2711,8 +3725,19 @@ namespace pixeler::jme
         left >>= right & 31;
       else if (op == 0x7e)
         left &= right;
-      else
+      else if (op == 0x80)
         left |= right;
+      else
+        left ^= right;
+      return true;
+    }
+
+    if (op == 0x74)
+    {
+      if (!available || _slots[_top - 1].kind != Kind::INT) [[unlikely]]
+        return false;
+
+      _slots[_top - 1].bits = 0u - _slots[_top - 1].bits;
       return true;
     }
 
@@ -2743,7 +3768,7 @@ namespace pixeler::jme
     if (op == 0x12 || op == 0x13)
     {
       const uintptr_t hash = (reinterpret_cast<uintptr_t>(frame.owner) >> 3) ^ operand;
-      ConstantCache& cached = _constant_cache[hash % std::size(_constant_cache)];
+      ConstantCache& cached = _constant_cache[hash & (std::size(_constant_cache) - 1)];
       if (cached.owner == frame.owner && cached.index == operand)
         return push({cached.value, Kind::INT});
 
@@ -2751,6 +3776,16 @@ namespace pixeler::jme
       if (frame.owner->readInteger(operand, value) || frame.owner->readFloat(operand, value))
       {
         cached = {frame.owner, value, operand};
+        if (frame.resolved_pool && operand < frame.owner->poolCount())
+        {
+          ResolvedEntry& entry = frame.resolved_pool[operand];
+          if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::INT_CONST)
+          {
+            entry.tag = ResolvedTag::INT_CONST;
+            entry.aux = value;
+            quickenOpcode(frame.code.bytes + pc, op == 0x12 ? OP_LDC_INT_Q : OP_LDC_INT_W_Q);
+          }
+        }
         return push({value, Kind::INT});
       }
 
@@ -3240,33 +4275,21 @@ namespace pixeler::jme
       if (frame.monitor_acquired && !releaseMonitor(frame.monitor)) [[unlikely]]
         return false;
 
+      if (frame.is_clinit) [[unlikely]]
+        for (auto& type : _classes)
+          if (type->source == frame.owner && type->initializing && type->init_owner == _active)
+          {
+            type->initialized = true;
+            type->initializing = false;
+            type->init_owner = nullptr;
+            break;
+          }
+
       _top = frame.base;
       if (_depth == _paint_depth && _paint_owner == _active)
       {
-#if JME_PERF_LOG_ENABLED
-        const uint32_t now = millis();
-        if (_paint_slice_active)
-        {
-          _paint_active_ms += now - _paint_slice_started_ms;
-          _paint_slice_active = false;
-        }
-        const uint32_t elapsed = now - _paint_started_ms;
-        if (elapsed >= 100) [[unlikely]]
-        {
-          log_i("JME perf: paint=%u ms active=%u ms opcodes=%u invokes=%u graphics=%u", elapsed,
-                _paint_active_ms, _paint_opcodes, _paint_invokes, _paint_graphics_calls);
-          const PaintSample* hottest = &_paint_samples[0];
-          for (const PaintSample& sample : _paint_samples)
-            if (sample.count > hottest->count)
-              hottest = &sample;
-          if (hottest->count)
-          {
-            const auto owner = hottest->owner->getName();
-            log_i("JME perf: sample=%.*s.%.*s code=%u pc=%u..%u hits=%u (1/1021)",
-                  static_cast<int>(owner.size()), owner.data(), static_cast<int>(hottest->name.size()), hottest->name.data(),
-                  hottest->size, hottest->bucket * 64, hottest->bucket * 64 + 63, hottest->count);
-          }
-        }
+#if JME_DIAGNOSTICS_ENABLED
+        _diagnostics.finishPaint();
 #endif
         if (!drawCommands()) [[unlikely]]
           return false;
@@ -3362,27 +4385,24 @@ namespace pixeler::jme
     if ((op >= 0xb2 && op <= 0xb9) || op == 0xbb)
     {
       const bool field = op <= 0xb5;
+      const uintptr_t hash = (reinterpret_cast<uintptr_t>(frame.owner) >> 3) ^ operand ^ (static_cast<uintptr_t>(op) << 4);
+      MemberCache& cached = _member_cache[hash & (std::size(_member_cache) - 1)];
       MemberRef member;
-      if (op == 0xbb)
+      LoadedClass* resolved = nullptr;
+      if (cached.owner == frame.owner && cached.index == operand && cached.opcode == op)
       {
-        member = {frame.owner->className(operand), {}, {}};
+        member = cached.member;
+        resolved = cached.resolved;
       }
       else
       {
-        const uintptr_t hash = (reinterpret_cast<uintptr_t>(frame.owner) >> 3) ^ operand;
-        MemberCache& cached = _member_cache[hash % std::size(_member_cache)];
-        if (cached.owner == frame.owner && cached.index == operand && cached.opcode == op)
-          member = cached.member;
-        else
-        {
-          member = frame.owner->memberRef(operand, op);
-          cached = {frame.owner, member, operand, op};
-        }
+        member = op == 0xbb ? MemberRef{frame.owner->className(operand), {}, {}} : frame.owner->memberRef(operand, op);
+        cached = {frame.owner, nullptr, member, operand, op};
       }
-#if JME_PERF_LOG_ENABLED
+#if JME_DIAGNOSTICS_ENABLED
       if (_paint_depth && _paint_owner == _active && op >= 0xb6 && op <= 0xb9 &&
           (member.owner == GRAPHICS || member.owner == DIRECT_GRAPHICS || member.owner == FONT || member.owner == DIRECT_UTILS))
-        ++_paint_graphics_calls;
+        ++_diagnostics.paint_graphics_calls;
 #endif
       const auto name = member.owner;
       if (name.empty()) [[unlikely]]
@@ -3399,38 +4419,122 @@ namespace pixeler::jme
       }
 
       const bool active_use = op == 0xbb || op == 0xb2 || op == 0xb3 || op == 0xb8;
-      LoadedClass* target = nullptr;
-      if (active_use && name != DISPLAY_CLASS && name != SYSTEM_CLASS && name != MEDIA_MANAGER && name != IMAGE_CLASS &&
+      LoadedClass* target = resolved;
+      if (active_use && (!target || !target->initialized) &&
+          name != DISPLAY_CLASS && name != SYSTEM_CLASS && name != MEDIA_MANAGER && name != IMAGE_CLASS &&
           name != MATH && name != FONT && name != "java/lang/Class" && name != DIRECT_UTILS && name != DEVICE_CONTROL &&
           name != "javax/microedition/io/Connector")
       {
-        target = resolve(name);
-        const uint16_t depth = _depth;
-        if (!target) [[unlikely]]
+        if (!target)
         {
-          log_e("JME: не вдалося підготувати клас %.*s", static_cast<int>(name.size()), name.data());
-          return false;
+          target = resolve(name);
+          if (!target) [[unlikely]]
+          {
+            log_e("JME: не вдалося підготувати клас %.*s", static_cast<int>(name.size()), name.data());
+            return false;
+          }
         }
-        if (!initialize(*target)) [[unlikely]]
+        const InitResult init = initialize(*target);
+        if (init == InitResult::ERROR) [[unlikely]]
           return false;
-
-        if (_depth != depth)
+        if (init == InitResult::THROWN)
+          return true;
+        if (init == InitResult::PENDING)
         {
           frame.pc = pc;
           return true;
         }
+        if (target->initialized && cached.owner == frame.owner && cached.index == operand && cached.opcode == op)
+          cached.resolved = target;
       }
 
       if (field)
       {
         const bool success = accessField(frame, op, member, operand);
-        FieldCache& cached = _field_cache[operand % std::size(_field_cache)];
-        if (success && target && target->initialized && cached.owner == frame.owner && cached.index == operand)
-          cached.static_ready = true;
+        const uintptr_t field_hash = (reinterpret_cast<uintptr_t>(frame.owner) >> 3) ^ operand;
+        FieldCache& field_cached = _field_cache[field_hash & (std::size(_field_cache) - 1)];
+        if (success && target && target->initialized && field_cached.type && field_cached.type->initialized &&
+            field_cached.owner == frame.owner && field_cached.index == operand)
+          field_cached.static_ready = true;
+        if (success && frame.resolved_pool && operand < frame.owner->poolCount() &&
+            field_cached.owner == frame.owner && field_cached.index == operand)
+        {
+          ResolvedEntry& entry = frame.resolved_pool[operand];
+          const char fch = member.descriptor.front();
+          const uint16_t narrow_char = (fch == 'B' || fch == 'S' || fch == 'C' || fch == 'Z') ? static_cast<uint16_t>(fch) : 0u;
+          if ((op == 0xb4 || (op == 0xb5 && !(field_cached.access & 0x10))) &&
+              (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::FIELD_INSTANCE))
+          {
+            entry.tag = ResolvedTag::FIELD_INSTANCE;
+            entry.aux = field_cached.offset;
+            entry.width = field_cached.width;
+            entry.extra = narrow_char;
+            quickenOpcode(frame.code.bytes + pc, op == 0xb4 ? OP_GETFIELD_Q : OP_PUTFIELD_Q);
+          }
+          else if ((op == 0xb2 || (op == 0xb3 && !(field_cached.access & 0x10))) && field_cached.static_ready &&
+                   (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::FIELD_STATIC))
+          {
+            entry.tag = ResolvedTag::FIELD_STATIC;
+            entry.target = &field_cached.type->fields[field_cached.offset];
+            entry.width = field_cached.width;
+            entry.extra = narrow_char;
+            quickenOpcode(frame.code.bytes + pc, op == 0xb2 ? OP_GETSTATIC_Q : OP_PUTSTATIC_Q);
+          }
+        }
         return success;
       }
       if (op != 0xbb)
-        return invoke(frame, op, member);
+      {
+        const uint16_t prev_depth = _depth;
+        bool result = false;
+#if JME_DIAGNOSTICS_ENABLED
+        const bool graphics_call = name == GRAPHICS || name == DIRECT_GRAPHICS || name == FONT ||
+                                   name == DIRECT_UTILS || name == IMAGE_CLASS ||
+                                   (name == GAME_CANVAS && member.name == "flushGraphics");
+        if (graphics_call)
+        {
+          const uint32_t graphics_started = diagnosticMicros();
+          result = invoke(frame, op, member, target);
+          _diagnostics.graphics_us += static_cast<uint32_t>(diagnosticMicros()) - graphics_started;
+          ++_diagnostics.graphics_calls;
+        }
+        else
+#endif
+        {
+          result = invoke(frame, op, member, target);
+        }
+        if (result && _depth == prev_depth + 1 && frame.resolved_pool && operand < frame.owner->poolCount() &&
+            (op == 0xb6 || op == 0xb7 || (op == 0xb8 && target && target->initialized)))
+        {
+          const Frame& callee = _frames[prev_depth];
+          if (!(callee.code.access & 0x20) && callee.code.bytes)
+          {
+            const MethodInfo* info = getMethodInfo(*callee.owner, callee.name, callee.code, callee.args, callee.result);
+            if (info)
+            {
+              ResolvedEntry& entry = frame.resolved_pool[operand];
+              if ((op == 0xb8 || op == 0xb7) && (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::DIRECT_METHOD))
+              {
+                entry.tag = ResolvedTag::DIRECT_METHOD;
+                entry.target = const_cast<MethodInfo*>(info);
+                quickenOpcode(frame.code.bytes + pc, op == 0xb8 ? OP_INVOKESTATIC_Q : OP_INVOKESPECIAL_Q);
+              }
+              else if (op == 0xb6 && (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::VIRTUAL_METHOD))
+              {
+                const LoadedClass* rcls = _heap.classOf(_slots[callee.base]);
+                if (rcls)
+                {
+                  entry.tag = ResolvedTag::VIRTUAL_METHOD;
+                  entry.target = const_cast<MethodInfo*>(info);
+                  entry.cached_class = rcls;
+                  quickenOpcode(frame.code.bytes + pc, OP_INVOKEVIRTUAL_Q);
+                }
+              }
+            }
+          }
+        }
+        return result;
+      }
       if (!target) [[unlikely]]
         return false;
 
@@ -3443,6 +4547,16 @@ namespace pixeler::jme
       {
         log_e("JME: недостатньо місця на стеку для нового об'єкта %.*s", static_cast<int>(name.size()), name.data());
         return false;
+      }
+      if (target->initialized && frame.resolved_pool && operand < frame.owner->poolCount())
+      {
+        ResolvedEntry& entry = frame.resolved_pool[operand];
+        if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::NEW_CLASS)
+        {
+          entry.tag = ResolvedTag::NEW_CLASS;
+          entry.target = target;
+          quickenOpcode(frame.code.bytes + pc, OP_NEW_Q);
+        }
       }
       return true;
     }
@@ -4353,7 +5467,7 @@ namespace pixeler::jme
     return false;
   }
 
-  bool Machine::invoke(Frame& frame, uint8_t opcode, MemberRef method)
+  bool Machine::invoke(Frame& frame, uint8_t opcode, MemberRef method, const LoadedClass* resolved_owner)
   {
     const auto [owner, name, signature] = method;
     if (owner.empty() || name.empty() || signature.empty()) [[unlikely]]
@@ -4362,6 +5476,125 @@ namespace pixeler::jme
     const bool is_static = opcode == 0xb8;
     const uint16_t available = _top - frame.stack;
     Slot* end = _slots.get() + _top;
+
+    // Ранній вихід для гарячих методів Graphics (окрім текстових/шрифтових).
+    if (owner == GRAPHICS && opcode == 0xb6 && name != "getFont" && name != "setFont" &&
+        name != "drawString" && name != "drawSubstring" && name != "drawChar" && name != "drawChars")
+      return draw(method, available);
+
+    // Швидкий шлях для методів із байткодом JAR без проходу нативних перевірок.
+    if (name != "<clinit>" && signature.front() == '(' &&
+        (name != "<init>" || (opcode == 0xb7 && signature.back() == 'V')))
+    {
+      const uintptr_t signature_hash = reinterpret_cast<uintptr_t>(signature.data()) >> 2;
+      SignatureCache& cached_signature = _signature_cache[signature_hash & (std::size(_signature_cache) - 1)];
+      uint16_t args = !is_static;
+      std::string_view result;
+      bool valid_signature = true;
+      if (cached_signature.signature.data() == signature.data() && cached_signature.signature.size() == signature.size())
+      {
+        args += cached_signature.arguments;
+        result = cached_signature.result;
+      }
+      else
+      {
+        auto remaining = signature.substr(1);
+        uint16_t arguments = 0;
+        while (!remaining.empty() && remaining.front() != ')')
+        {
+          const auto type = takeType(remaining);
+          if (type.empty()) [[unlikely]]
+          {
+            valid_signature = false;
+            break;
+          }
+
+          arguments += wide(type) ? 2 : 1;
+          if (arguments > 255) [[unlikely]]
+          {
+            valid_signature = false;
+            break;
+          }
+        }
+        if (valid_signature && !remaining.empty())
+        {
+          result = remaining.substr(1);
+          remaining = result;
+          if (result != "V" && (takeType(remaining).empty() || !remaining.empty())) [[unlikely]]
+            valid_signature = false;
+        }
+        else
+        {
+          valid_signature = false;
+        }
+
+        if (valid_signature)
+        {
+          cached_signature = {signature, result, arguments};
+          args += arguments;
+        }
+      }
+
+      if (valid_signature && args <= 255 && args <= available)
+      {
+        const Slot* values = end - args;
+        const LoadedClass* fast_target = nullptr;
+        const LoadedClass* receiver_class = nullptr;
+        bool receiver_verified = is_static;
+        if (is_static)
+        {
+          fast_target = resolved_owner;
+        }
+        else if (values[0].kind == Kind::OBJECT)
+        {
+          receiver_class = _heap.classOf(values[0]);
+          if (opcode == 0xb7)
+          {
+            for (const LoadedClass* current = receiver_class; current && current->source; current = current->parent)
+              if (current->name == owner)
+              {
+                fast_target = current;
+                receiver_verified = true;
+                break;
+              }
+          }
+          else
+          {
+            fast_target = receiver_class;
+            receiver_verified = receiver_class && receiver_class->name == owner;
+          }
+        }
+
+        if (fast_target && fast_target->source)
+        {
+          MethodCode code;
+          const ClassFile* declaring = lookup(fast_target, name, signature, code);
+          if (declaring)
+          {
+            if (static_cast<bool>(code.access & 8) != is_static) [[unlikely]]
+            {
+              log_e("JME: тип виклику методу %.*s не відповідає його оголошенню", static_cast<int>(name.size()), name.data());
+              return false;
+            }
+            if (!receiver_verified && !instanceOf(values[0], owner)) [[unlikely]]
+              return false;
+            if (opcode == 0xb9 && (frame.code.bytes[frame.pc - 2] != args || frame.code.bytes[frame.pc - 1])) [[unlikely]]
+              return false;
+
+            auto remaining = signature.substr(1);
+            for (uint16_t i = !is_static; i < args;)
+            {
+              const auto type = takeType(remaining);
+              if (wide(type) ? !widePair(values + i, type.front()) : !accepts(values[i], type)) [[unlikely]]
+                return false;
+
+              i += wide(type) ? 2 : 1;
+            }
+            return enter(*declaring, name, code, args, result);
+          }
+        }
+      }
+    }
     if (owner == DIRECT_UTILS && is_static && name == "getDirectGraphics" &&
         signature == "(Ljavax/microedition/lcdui/Graphics;)Lcom/nokia/mid/ui/DirectGraphics;")
     {
@@ -4465,8 +5698,8 @@ namespace pixeler::jme
     }
 
     if ((opcode == 0xb6 || (opcode == 0xb7 && owner == THREAD)) &&
-        (owner == THREAD || (available && instanceOf(end[-1], THREAD))) &&
-        name == "isAlive" && signature == "()Z")
+        name == "isAlive" && signature == "()Z" &&
+        (owner == THREAD || (available && instanceOf(end[-1], THREAD))))
     {
       if (!available) [[unlikely]]
         return false;
@@ -4500,9 +5733,9 @@ namespace pixeler::jme
     }
 
     if ((opcode == 0xb6 || (opcode == 0xb7 && owner == THREAD)) &&
-        (owner == THREAD || (available && instanceOf(end[-1], THREAD))) &&
         (name == "interrupt" || name == "isInterrupted") &&
-        (signature == "()V" || signature == "()Z"))
+        (signature == "()V" || signature == "()Z") &&
+        (owner == THREAD || (available && instanceOf(end[-1], THREAD))))
     {
       if (!available || end[-1].kind == Kind::NIL)
         return available && raiseException(NULL_POINTER);
@@ -4682,10 +5915,12 @@ namespace pixeler::jme
       if (!type)
         return raiseException("java/lang/ClassNotFoundException");
 
-      const uint16_t depth = _depth;
-      if (!initialize(*type)) [[unlikely]]
+      const InitResult init = initialize(*type);
+      if (init == InitResult::ERROR) [[unlikely]]
         return false;
-      if (_depth != depth)
+      if (init == InitResult::THROWN)
+        return true;
+      if (init == InitResult::PENDING)
       {
         frame.pc -= 3;
         return true;
@@ -5539,7 +6774,14 @@ namespace pixeler::jme
       return true;
     }
 
-    if (available >= 2 && end[-1].kind == Kind::INT && instanceOf(end[-2], CANVAS) && instanceOf(end[-2], owner))
+    if (available >= 2 && end[-1].kind == Kind::INT &&
+        ((opcode == 0xb6 && name == "setFullScreenMode" && signature == "(Z)V") ||
+         (opcode == 0xb7 && (owner == CANVAS || owner == GAME_CANVAS) && signature == "(I)V" &&
+          (name == "keyPressed" || name == "keyReleased" || name == "keyRepeated")) ||
+         ((opcode == 0xb6 || (opcode == 0xb7 && (owner == CANVAS || owner == GAME_CANVAS))) &&
+          ((name == "getKeyName" && signature == "(I)Ljava/lang/String;") ||
+           (signature == "(I)I" && (name == "getGameAction" || name == "getKeyCode"))))) &&
+        instanceOf(end[-2], CANVAS) && instanceOf(end[-2], owner))
     {
       const bool canvas_method = opcode == 0xb6 ||
           (opcode == 0xb7 && (owner == CANVAS || owner == GAME_CANVAS));
@@ -5608,8 +6850,9 @@ namespace pixeler::jme
       }
     }
 
-    if (opcode == 0xb6 && available && instanceOf(end[-1], CANVAS) && instanceOf(end[-1], owner) &&
-        signature == "()Z" && (name == "hasRepeatEvents" || name == "hasPointerEvents" || name == "hasPointerMotionEvents"))
+    if (opcode == 0xb6 && available && signature == "()Z" &&
+        (name == "hasRepeatEvents" || name == "hasPointerEvents" || name == "hasPointerMotionEvents") &&
+        instanceOf(end[-1], CANVAS) && instanceOf(end[-1], owner))
     {
 #ifdef TOUCHSCREEN_SUPPORT
       end[-1] = {1, Kind::INT};
@@ -5619,8 +6862,8 @@ namespace pixeler::jme
       return true;
     }
 
-    if (opcode == 0xb6 && available && instanceOf(end[-1], CANVAS) && instanceOf(end[-1], owner) &&
-        name == "serviceRepaints" && signature == "()V")
+    if (opcode == 0xb6 && available && name == "serviceRepaints" && signature == "()V" &&
+        instanceOf(end[-1], CANVAS) && instanceOf(end[-1], owner))
     {
       if (_current.kind == Kind::OBJECT && _current.bits == end[-1].bits &&
           _paint_depth && _paint_owner != _active)
@@ -5634,8 +6877,8 @@ namespace pixeler::jme
       return _current.kind != Kind::OBJECT || _current.bits != end[-1].bits || paint();
     }
 
-    if (opcode == 0xb6 && available && instanceOf(end[-1], CANVAS) && instanceOf(end[-1], owner) &&
-        signature == "()I" && (name == "getWidth" || name == "getHeight"))
+    if (opcode == 0xb6 && available && signature == "()I" && (name == "getWidth" || name == "getHeight") &&
+        instanceOf(end[-1], CANVAS) && instanceOf(end[-1], owner))
     {
       end[-1] = {name == "getWidth" ? _width : canvasHeight(end[-1]), Kind::INT};
       return true;
@@ -5650,7 +6893,7 @@ namespace pixeler::jme
       return false;
 
     const uintptr_t signature_hash = reinterpret_cast<uintptr_t>(signature.data()) >> 2;
-    SignatureCache& cached_signature = _signature_cache[signature_hash % std::size(_signature_cache)];
+    SignatureCache& cached_signature = _signature_cache[signature_hash & (std::size(_signature_cache) - 1)];
     uint16_t args = !is_static;
     std::string_view result;
     if (cached_signature.signature.data() == signature.data() && cached_signature.signature.size() == signature.size())
@@ -6621,9 +7864,10 @@ namespace pixeler::jme
       return true;
     }
 
-    if (opcode == 0xb6 && args == 2 && instanceOf(values[0], CANVAS) &&
+    if (opcode == 0xb6 && args == 2 &&
         ((name == "setCommandListener" && signature == "(Ljavax/microedition/lcdui/CommandListener;)V") ||
-         ((name == "addCommand" || name == "removeCommand") && signature == "(Ljavax/microedition/lcdui/Command;)V")))
+         ((name == "addCommand" || name == "removeCommand") && signature == "(Ljavax/microedition/lcdui/Command;)V")) &&
+        instanceOf(values[0], CANVAS))
     {
       if (instanceOf(values[0], FULL_CANVAS) && (name == "addCommand" || name == "setCommandListener"))
       {
@@ -7422,7 +8666,9 @@ namespace pixeler::jme
       return true;
     }
 
-    const LoadedClass* target = is_static || opcode == 0xb7 ? resolve(owner) : _heap.classOf(*values);
+    const LoadedClass* target = is_static ? (resolved_owner ? resolved_owner : resolve(owner)) :
+                                opcode == 0xb7 ? resolve(owner) :
+                                                 _heap.classOf(*values);
     MethodCode code;
     const ClassFile* declaring = lookup(target, name, signature, code);
     if (!declaring)

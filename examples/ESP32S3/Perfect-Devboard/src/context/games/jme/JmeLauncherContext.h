@@ -18,6 +18,7 @@ public:
    * @param jar Назва JAR для відкриття параметрів запуску.
    */
   explicit JmeLauncherContext(const String& directory = String(), const String& jar = String());
+  ~JmeLauncherContext() override;
 
 protected:
   /**

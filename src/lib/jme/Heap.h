@@ -1,8 +1,12 @@
 #pragma once
 
+#include <cstring>
 #include <string_view>
+#include <vector>
 
 #include "JarArchive.h"
+#include "Diagnostics.h"
+#include "config/config.hpp"
 
 namespace pixeler::jme
 {
@@ -103,8 +107,10 @@ namespace pixeler::jme
      */
     void logAllocationFailure(uint32_t count, uint8_t stride) const;
 
-    /** @brief Виводить склад живих записів купи для аналізу використання пам'яті. */
-    void logStatistics() const;
+#if JME_DIAGNOSTICS_ENABLED
+    /** @brief Виводить і скидає статистику виділення та звільнення Java-купи. */
+    void logDiagnostics();
+#endif
 
     /**
      * @brief Створює нульовий масив примітивів у PSRAM.
@@ -276,6 +282,16 @@ namespace pixeler::jme
     Slot* field(Slot ref, uint32_t index);
 
     /**
+     * @brief Повертає поле, якщо клас об'єкта збігається з перевіреним класом кешу.
+     *
+     * @param ref Посилання на об'єкт.
+     * @param index Індекс поля.
+     * @param owner Очікуваний клас об'єкта.
+     * @return Адреса поля або nullptr, якщо посилання, клас чи індекс не збігаються.
+     */
+    Slot* cachedField(Slot ref, uint32_t index, const LoadedClass* owner);
+
+    /**
      * @brief Повертає компонентний тип масиву посилань.
      *
      * @param ref Посилання Java.
@@ -300,6 +316,24 @@ namespace pixeler::jme
      * @return true за успіху, false за помилки типу, індексу чи посилання.
      */
     bool access(uint8_t opcode, Slot* args, uint16_t count);
+
+    /**
+     * @brief Швидко виконує доступ до елемента масиву примітивів або посилань.
+     *
+     * @param opcode Інструкція iaload/iastore/baload/bastore/caload/castore/saload/sastore/aaload/aastore.
+     * @param[in,out] args Перевірена за кількістю послідовність операндів.
+     * @return true після доступу, false якщо потрібна звичайна обробка помилки.
+     */
+    bool accessFast(uint8_t opcode, Slot* args);
+
+    /**
+     * @brief Повертає довжину масиву за посиланням.
+     *
+     * @param ref Посилання на масив.
+     * @param[out] out Довжина масиву.
+     * @return true для дійсного масиву, false інакше.
+     */
+    bool arrayLength(Slot ref, uint32_t& out) const;
 
     /**
      * @brief Копіює діапазон між сумісними масивами, включно з перекриттям.
@@ -327,7 +361,37 @@ namespace pixeler::jme
     void sweep();
 
   private:
-    struct Entry;
+    struct Entry
+    {
+      uint8_t* data{nullptr};
+      const LoadedClass* owner{nullptr};
+      std::string_view component;
+      uint32_t length{0};
+      uint16_t next{0};
+      uint16_t width{0};
+      char type{0};
+      uint8_t stride{0};
+      uint8_t slab_class{0};
+      bool marked{false};
+      bool writable{false};
+      bool opaque{false};
+    };
+    /**
+     * @brief Виділяє малий блок із пулу PSRAM відповідного класу розміру.
+     *
+     * @param cls Клас розміру (1..5).
+     * @return Адреса блоку або nullptr за нестачі пам'яті.
+     */
+    uint8_t* allocateSlab(uint8_t cls);
+
+    /**
+     * @brief Повертає малий блок до списку вільних блоків пулу.
+     *
+     * @param ptr Адреса блоку.
+     * @param cls Клас розміру (1..5).
+     */
+    void freeSlab(uint8_t* ptr, uint8_t cls);
+
     /**
      * @brief Резервує запис у таблиці посилань і нульовий буфер у PSRAM.
      *
@@ -340,11 +404,138 @@ namespace pixeler::jme
     Slot reserve(char type, uint8_t stride, uint32_t length, Resource* resource = nullptr);
 
     std::unique_ptr<Entry[], ReleaseBuffer> _entries;
+    std::vector<std::unique_ptr<uint8_t[], ReleaseBuffer>> _slab_chunks;
+    void* _slab_free[5]{};
     const uint32_t _LIMIT_BYTES;
     uint32_t _used{0};
     uint32_t _high_water{0};
-    uint16_t _literal_cache[32]{};
+    uint16_t _literal_cache[256]{};
     uint16_t _pending{0};
-    uint16_t _next_free{0};
+    uint16_t _free_head{0};
+#if JME_DIAGNOSTICS_ENABLED
+    Diagnostics::Heap _diagnostics;
+#endif
   };
+
+  inline const LoadedClass* Heap::classOf(Slot ref) const
+  {
+    return _entries && ref.kind == Kind::OBJECT && ref.bits < MAX_HEAP_ENTRIES ? _entries[ref.bits].owner : nullptr;
+  }
+
+  inline Slot* Heap::field(Slot ref, uint32_t index)
+  {
+    if (!_entries || ref.kind != Kind::OBJECT || ref.bits >= MAX_HEAP_ENTRIES) [[unlikely]]
+      return nullptr;
+
+    const Entry& entry = _entries[ref.bits];
+    if (!entry.owner || index >= entry.length) [[unlikely]]
+      return nullptr;
+
+    return reinterpret_cast<Slot*>(entry.data) + index;
+  }
+
+  inline Slot* Heap::cachedField(Slot ref, uint32_t index, const LoadedClass* owner)
+  {
+    if (!_entries || ref.kind != Kind::OBJECT || ref.bits >= MAX_HEAP_ENTRIES) [[unlikely]]
+      return nullptr;
+
+    const Entry& entry = _entries[ref.bits];
+    if (entry.owner != owner || index >= entry.length) [[unlikely]]
+      return nullptr;
+
+    return reinterpret_cast<Slot*>(entry.data) + index;
+  }
+
+  inline bool Heap::arrayLength(Slot ref, uint32_t& out) const
+  {
+    if (!_entries || ref.kind != Kind::ARRAY || ref.bits >= MAX_HEAP_ENTRIES) [[unlikely]]
+      return false;
+
+    const Entry& array = _entries[ref.bits];
+    if (array.owner || !array.type) [[unlikely]]
+      return false;
+
+    out = array.length;
+    return true;
+  }
+
+  inline bool Heap::accessFast(uint8_t opcode, Slot* args)
+  {
+    if (!_entries || args[0].kind != Kind::ARRAY || args[0].bits >= MAX_HEAP_ENTRIES) [[unlikely]]
+      return false;
+
+    const Entry& array = _entries[args[0].bits];
+    if (array.owner || args[1].kind != Kind::INT || args[1].bits >= array.length) [[unlikely]]
+      return false;
+
+    const bool store = opcode >= 0x4f;
+    if (opcode == 0x32 || opcode == 0x53)
+    {
+      if (array.type != 'L' || (store && args[2].kind < Kind::NIL)) [[unlikely]]
+        return false;
+
+      Slot& value = reinterpret_cast<Slot*>(array.data)[args[1].bits];
+      if (store)
+        value = args[2];
+      else
+        args[0] = value;
+      return true;
+    }
+
+    if (store && args[2].kind != Kind::INT) [[unlikely]]
+      return false;
+
+    if (opcode == 0x2e || opcode == 0x4f)
+    {
+      if (array.type != 'I') [[unlikely]]
+        return false;
+
+      uint8_t* element = array.data + args[1].bits * 4;
+      if (store)
+        std::memcpy(element, &args[2].bits, sizeof(uint32_t));
+      else
+      {
+        uint32_t value;
+        std::memcpy(&value, element, sizeof(value));
+        args[0] = {value, Kind::INT};
+      }
+      return true;
+    }
+
+    if (opcode == 0x33 || opcode == 0x54)
+    {
+      if (array.type != 'B' && array.type != 'Z') [[unlikely]]
+        return false;
+
+      uint8_t* element = array.data + args[1].bits;
+      if (store)
+        *element = array.type == 'Z' ? args[2].bits & 1u : args[2].bits;
+      else
+        args[0] = {array.type == 'B' ? static_cast<uint32_t>(static_cast<int8_t>(*element)) : *element, Kind::INT};
+      return true;
+    }
+
+    if (opcode == 0x34 || opcode == 0x55 || opcode == 0x35 || opcode == 0x56)
+    {
+      const bool is_char = opcode == 0x34 || opcode == 0x55;
+      if (array.type != (is_char ? 'C' : 'S')) [[unlikely]]
+        return false;
+
+      uint8_t* element = array.data + args[1].bits * 2;
+      if (store)
+      {
+        const uint16_t val = static_cast<uint16_t>(args[2].bits);
+        std::memcpy(element, &val, sizeof(uint16_t));
+      }
+      else
+      {
+        uint16_t val;
+        std::memcpy(&val, element, sizeof(uint16_t));
+        args[0] = {is_char ? static_cast<uint32_t>(val) : static_cast<uint32_t>(static_cast<int16_t>(val)), Kind::INT};
+      }
+      return true;
+    }
+
+    return false;
+  }
 }  // namespace pixeler::jme

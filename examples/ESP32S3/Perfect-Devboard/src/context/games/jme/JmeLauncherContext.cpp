@@ -61,6 +61,13 @@ JmeLauncherContext::JmeLauncherContext(const String& directory, const String& ja
 {
   setCpuFrequency(FREQ_MAX);
 
+  uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_ON, CH_PIN_SPK_PWR};
+  if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+  {
+    log_e("%s", MP3_SPEAKER_ON_ERROR);
+    return;
+  }
+
   auto* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
@@ -141,6 +148,13 @@ JmeLauncherContext::JmeLauncherContext(const String& directory, const String& ja
     else
       showToast("JAR не знайдено");
   }
+}
+
+JmeLauncherContext::~JmeLauncherContext()
+{
+  uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_SPK_PWR};
+  if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+    log_e("%s", MP3_SPEAKER_OFF_ERROR);
 }
 
 void JmeLauncherContext::makeItems(std::vector<MenuItem*>& items, uint16_t first, uint16_t count) const

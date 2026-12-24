@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/input_config.h"
+#include "input_config.h"
 
 namespace pixeler::jme
 {

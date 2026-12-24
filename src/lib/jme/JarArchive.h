@@ -5,6 +5,8 @@
 #include <memory>
 #include <string_view>
 
+#include "Diagnostics.h"
+
 namespace pixeler::jme
 {
   struct ReleaseBuffer
@@ -29,6 +31,14 @@ namespace pixeler::jme
   class JarArchive
   {
   public:
+#if JME_DIAGNOSTICS_ENABLED
+    /**
+     * @brief Повертає лічильники явних виділень поточного сеансу.
+     *
+     * @return Лічильники, що існують протягом життя архіву.
+     */
+    Diagnostics::Allocations& allocationDiagnostics() const { return _allocations; }
+#endif
     /**
      * @brief Завантажує JAR і перевіряє центральний каталог ZIP32.
      *
@@ -56,6 +66,9 @@ namespace pixeler::jme
     bool property(std::string_view key, Resource& value) const;
 
   private:
+#if JME_DIAGNOSTICS_ENABLED
+    mutable Diagnostics::Allocations _allocations{};
+#endif
     Resource _archive;
     uint32_t _directory{0};
     uint32_t _end{0};

@@ -31,15 +31,29 @@ namespace pixeler::jme
     return ENTRY_SIZE + read16(entry + 28) + read16(entry + 30) + read16(entry + 32);
   }
 
-  static bool unpack(const uint8_t* input, uint32_t length, Resource& output)
+  static bool unpack(const uint8_t* input, uint32_t length, Resource& output
+#if JME_DIAGNOSTICS_ENABLED
+                     , Diagnostics::Allocations& allocations
+#endif
+  )
   {
     z_stream stream{};
-    stream.zalloc = [](void*, unsigned count, unsigned size) -> void*
+#if JME_DIAGNOSTICS_ENABLED
+    stream.opaque = &allocations;
+#endif
+    stream.zalloc = [](void* context, unsigned count, unsigned size) -> void*
     {
       if (size && count > SIZE_MAX / size)
         return nullptr;
 
+#if JME_DIAGNOSTICS_ENABLED
+      auto& stats = *static_cast<Diagnostics::Allocations*>(context);
+      return trackAllocation(stats, Diagnostics::AllocationKind::DECOMPRESSION, count * size,
+                             [=] { return ps_calloc(count, size); });
+#else
+      (void)context;
       return ps_calloc(count, size);
+#endif
     };
     stream.zfree = [](void*, void* ptr)
     { free(ptr); };
@@ -93,7 +107,12 @@ namespace pixeler::jme
 
     Resource archive;
     archive.size = static_cast<uint32_t>(size);
+#if JME_DIAGNOSTICS_ENABLED
+    archive.data.reset(static_cast<uint8_t*>(trackAllocation(_allocations, Diagnostics::AllocationKind::ARCHIVE, size,
+                                                             [=] { return ps_malloc(size); })));
+#else
     archive.data.reset(static_cast<uint8_t*>(ps_malloc(size)));
+#endif
     uint8_t* data = archive.data.get();
     if (!data) [[unlikely]]
     {
@@ -245,7 +264,12 @@ namespace pixeler::jme
 
     Resource result;
     result.size = size;
+#if JME_DIAGNOSTICS_ENABLED
+    result.data.reset(static_cast<uint8_t*>(trackAllocation(_allocations, Diagnostics::AllocationKind::RESOURCE, size + 1,
+                                                            [=] { return ps_malloc(size + 1); })));
+#else
     result.data.reset(static_cast<uint8_t*>(ps_malloc(size + 1)));
+#endif
     if (!result.data)
       return {};
 
@@ -253,7 +277,11 @@ namespace pixeler::jme
     {
       memcpy(result.data.get(), local + header, size);
     }
-    else if (!unpack(local + header, packed, result))
+    else if (!unpack(local + header, packed, result
+#if JME_DIAGNOSTICS_ENABLED
+                     , _allocations
+#endif
+                     ))
     {
       return {};
     }

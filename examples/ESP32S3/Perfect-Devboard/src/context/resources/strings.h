@@ -135,6 +135,9 @@ const char STR_ERR_ACCESS_DENIED[] = "В приєднанні відмовлен
 const char STR_ERR_SERVER_BUSY[] = "Сервер зайнятий";
 const char STR_ERR_UNKNOWN[] = "Невідома помилка";
 //
+static constexpr char MP3_SPEAKER_ON_ERROR[] = "Не вдалося увімкнути живлення динаміка";
+static constexpr char MP3_SPEAKER_OFF_ERROR[] = "Не вдалося вимкнути живлення динаміка";
+//
 const char STR_EMPTY_BAT[] = "0.00";
 //
 const char STR_WALLPP_FILENAME[] = "wallpp";

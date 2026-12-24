@@ -18,7 +18,14 @@ namespace pixeler::jme
 
     Resource file = jar.read(filename.c_str(), MAX_CLASS_SIZE);
     filename.remove(name.size());
-    return load(std::move(file), filename.c_str());
+#if JME_DIAGNOSTICS_ENABLED
+    _allocation_stats = &jar.allocationDiagnostics();
+#endif
+    const bool result = load(std::move(file), filename.c_str());
+#if JME_DIAGNOSTICS_ENABLED
+    _allocation_stats = nullptr;
+#endif
+    return result;
   }
 
   static uint16_t big16(const uint8_t* p)
@@ -199,7 +206,13 @@ namespace pixeler::jme
 
   bool ClassFile::load(Resource resource, const char* name)
   {
+#if JME_DIAGNOSTICS_ENABLED
+    Diagnostics::Allocations* stats = _allocation_stats;
+#endif
     *this = ClassFile{};
+#if JME_DIAGNOSTICS_ENABLED
+    _allocation_stats = stats;
+#endif
     if (!resource.data || resource.size < 10 || !name || !*name)
       return false;
 
@@ -230,7 +243,13 @@ namespace pixeler::jme
         3u * (_count - 1u) > _file.size - 10)
       return false;
 
-    _pool.reset(static_cast<uint32_t*>(ps_malloc(_count * sizeof(uint32_t))));
+#if JME_DIAGNOSTICS_ENABLED
+    if (_allocation_stats)
+      _pool.reset(static_cast<uint32_t*>(trackAllocation(*_allocation_stats, Diagnostics::AllocationKind::CLASS_METADATA,
+                                                         _count * sizeof(uint32_t), [&] { return ps_malloc(_count * sizeof(uint32_t)); })));
+    else
+#endif
+      _pool.reset(static_cast<uint32_t*>(ps_malloc(_count * sizeof(uint32_t))));
     if (!_pool)
       return false;
 
@@ -312,7 +331,13 @@ namespace pixeler::jme
           return false;
 
         _field_count = count;
-        _fields.reset(static_cast<uint32_t*>(ps_malloc(count * sizeof(uint32_t))));
+#if JME_DIAGNOSTICS_ENABLED
+        if (_allocation_stats)
+          _fields.reset(static_cast<uint32_t*>(trackAllocation(*_allocation_stats, Diagnostics::AllocationKind::CLASS_METADATA,
+                                                               count * sizeof(uint32_t), [=] { return ps_malloc(count * sizeof(uint32_t)); })));
+        else
+#endif
+          _fields.reset(static_cast<uint32_t*>(ps_malloc(count * sizeof(uint32_t))));
         if (!_fields)
           return false;
       }

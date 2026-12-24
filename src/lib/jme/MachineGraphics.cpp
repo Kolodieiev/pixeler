@@ -4,6 +4,7 @@
 #include <iterator>
 
 #include "Machine.h"
+#include "Diagnostics.h"
 #include "config/config.hpp"
 #include "defines.h"
 #include "driver/graphics/DisplayWrapper.h"
@@ -187,6 +188,9 @@ namespace pixeler::jme
     const auto [left, top, right, bottom] = region;
     const int32_t dx = (UI_WIDTH - _width) / 2 + left;
     const int32_t dy = (UI_HEIGHT - _height) / 2;
+#if JME_DIAGNOSTICS_ENABLED
+    const uint32_t copy_started = diagnosticMicros();
+#endif
     if (right - left == _width)
     {
       _display.drawBitmap(dx, dy + top, pixels + top * _width, _width, bottom - top);
@@ -197,6 +201,11 @@ namespace pixeler::jme
         _display.drawBitmap(dx, dy + y, pixels + y * _width + left, right - left, 1);
     }
 
+#if JME_DIAGNOSTICS_ENABLED
+    _diagnostics.copy_us += static_cast<uint32_t>(diagnosticMicros()) - copy_started;
+    _diagnostics.copy_pixels += (right - left) * (bottom - top);
+    ++_diagnostics.copy_calls;
+#endif
     if (!drawCommands())
       return false;
 

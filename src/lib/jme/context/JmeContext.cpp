@@ -1,5 +1,6 @@
 #include "JmeContext.h"
 
+#include "../Diagnostics.h"
 #include "../config/config.hpp"
 
 namespace pixeler
@@ -16,9 +17,9 @@ namespace pixeler
     _gui_enabled = false;
     _yield_time = millis();
     _last_present = _yield_time;
-#if JME_PERF_LOG_ENABLED
-    _profile_start = _yield_time;
-    _profile_ticks = _profile_vm_ms = _profile_vm_max_ms = _profile_frames = _profile_frame_wait_ms = _profile_flush_ms = 0;
+#if JME_DIAGNOSTICS_ENABLED
+    _diagnostics.start_ms = _yield_time;
+    _diagnostics.tick_us = _diagnostics.tick_count = _diagnostics.flush_us = _diagnostics.flush_count = _diagnostics.frame_count = _diagnostics.frame_wait_ms = 0;
 #endif
     if (!_vm.init(path))
     {
@@ -32,8 +33,8 @@ namespace pixeler
       return false;
     }
 
-#if JME_PERF_LOG_ENABLED
-    _profile_start = millis();
+#if JME_DIAGNOSTICS_ENABLED
+    _diagnostics.start_ms = millis();
 #endif
     _status = jme::Machine::Status::RUNNING;
     return true;
@@ -54,26 +55,30 @@ namespace pixeler
       return false;
     }
 
-    if (_status != Status::RUNNING)
+    if (_status == Status::IDLE)
+    {
+      delay(1);
+      _yield_time = millis();
+      _status = Status::RUNNING;
+    }
+    else if (_status != Status::RUNNING)
+    {
       return true;
+    }
 
-#if JME_PERF_LOG_ENABLED
-    const unsigned long started = millis();
+#if JME_DIAGNOSTICS_ENABLED
+    const uint32_t diag_started = jme::diagnosticMicros();
 #endif
     _status = _vm.tick();
-#if JME_PERF_LOG_ENABLED
-    const unsigned long finished = millis();
-    const uint32_t elapsed = finished - started;
-    ++_profile_ticks;
-    _profile_vm_ms += elapsed;
-    if (elapsed > _profile_vm_max_ms)
-      _profile_vm_max_ms = elapsed;
+#if JME_DIAGNOSTICS_ENABLED
+    _diagnostics.tick_us += static_cast<uint32_t>(jme::diagnosticMicros()) - diag_started;
+    ++_diagnostics.tick_count;
 #endif
     if (_status == Status::FRAME_READY)
     {
-#if JME_PERF_LOG_ENABLED
+#if JME_DIAGNOSTICS_ENABLED
       if (!_frame_pending)
-        _frame_ready_time = finished;
+        _diagnostics.frame_ready_ms = millis();
 #endif
 
       _frame_pending = true;
@@ -82,15 +87,10 @@ namespace pixeler
         presentFrame();
     }
 
-#if JME_PERF_LOG_ENABLED
-    if (finished - _profile_start >= 5000)
-    {
-      log_i("JME perf: period=%lu ms ticks=%u vm=%u ms max=%u ms frames=%u frame_wait=%u ms flush=%u ms",
-            finished - _profile_start, _profile_ticks, _profile_vm_ms, _profile_vm_max_ms,
-            _profile_frames, _profile_frame_wait_ms, _profile_flush_ms);
-      _profile_start = finished;
-      _profile_ticks = _profile_vm_ms = _profile_vm_max_ms = _profile_frames = _profile_frame_wait_ms = _profile_flush_ms = 0;
-    }
+#if JME_DIAGNOSTICS_ENABLED
+    const uint32_t diag_now = millis();
+    if (diag_now - _diagnostics.start_ms >= 5000)
+      _diagnostics.report(diag_now);
 #endif
     if (_status == Status::ERROR || _status == Status::FINISHED)
     {
@@ -114,17 +114,18 @@ namespace pixeler
   {
     _frame_pending = false;
     _last_present = millis();
-#if JME_PERF_LOG_ENABLED
-    ++_profile_frames;
-    _profile_frame_wait_ms += millis() - _frame_ready_time;
+#if JME_DIAGNOSTICS_ENABLED
+    ++_diagnostics.frame_count;
+    _diagnostics.frame_wait_ms += static_cast<uint32_t>(millis()) - _diagnostics.frame_ready_ms;
 #endif
 #ifndef DIRECT_DRAWING
-#if JME_PERF_LOG_ENABLED
-    const unsigned long flush_started = millis();
+#if JME_DIAGNOSTICS_ENABLED
+    const uint32_t diag_flush_started = jme::diagnosticMicros();
 #endif
     _display.__flush();
-#if JME_PERF_LOG_ENABLED
-    _profile_flush_ms += millis() - flush_started;
+#if JME_DIAGNOSTICS_ENABLED
+    _diagnostics.flush_us += static_cast<uint32_t>(jme::diagnosticMicros()) - diag_flush_started;
+    ++_diagnostics.flush_count;
 #endif
 #endif
   }

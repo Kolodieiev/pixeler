@@ -4,6 +4,7 @@
 
 #include "ClassFile.h"
 #include "Heap.h"
+#include "Diagnostics.h"
 #include "config/config.hpp"
 
 namespace pixeler
@@ -14,6 +15,9 @@ namespace pixeler
 
 namespace pixeler::jme
 {
+
+  struct ResolvedEntry;
+  struct MethodInfo;
 
   class Machine
   {
@@ -404,9 +408,10 @@ namespace pixeler::jme
      * @param[in,out] frame Кадр виклику.
      * @param opcode Тип виклику JVM.
      * @param method Символьне посилання на метод.
+     * @param resolved_owner Вже завантажений клас-власник або nullptr.
      * @return true після обробки виклику, false для хибної сигнатури чи аргументів.
      */
-    bool invoke(Frame& frame, uint8_t opcode, MemberRef method);
+    bool invoke(Frame& frame, uint8_t opcode, MemberRef method, const LoadedClass* resolved_owner = nullptr);
 
     /**
      * @brief Виконує операцію Vector над перевіреними аргументами.
@@ -686,13 +691,35 @@ namespace pixeler::jme
      */
     LoadedClass* resolve(std::string_view name);
 
+    enum class InitResult : uint8_t
+    {
+      READY,
+      PENDING,
+      THROWN,
+      ERROR
+    };
+
     /**
      * @brief Планує найближчий потрібний статичний ініціалізатор, починаючи з предків.
      *
      * @param type Клас, який буде використано.
-     * @return true за успіху, false для некоректного ініціалізатора.
+     * @return Стан ініціалізації або обробки винятку.
      */
-    bool initialize(LoadedClass& type);
+    InitResult initialize(LoadedClass& type);
+
+    /**
+     * @brief Виділяє стек VM у внутрішній RAM або PSRAM.
+     *
+     * @return Адреса стека або nullptr, якщо виділення не вдалося.
+     */
+    Slot* allocateStack();
+
+    /**
+     * @brief Позначає ініціалізатори у видалених кадрах як невдалі.
+     *
+     * @param remaining_depth Кількість кадрів, які залишаться після розкручування стека.
+     */
+    void failInitializers(uint16_t remaining_depth);
 
     /**
      * @brief Виділяє поля окремого екземпляра, включно з успадкованими.
@@ -761,9 +788,16 @@ namespace pixeler::jme
     struct MemberCache
     {
       const ClassFile* owner{nullptr};
+      LoadedClass* resolved{nullptr};
       MemberRef member{};
       uint16_t index{0};
       uint8_t opcode{0};
+    };
+
+    struct BoundaryEntry
+    {
+      const uint8_t* code{nullptr};
+      std::unique_ptr<uint8_t[], ReleaseBuffer> map;
     };
 
     struct SignatureCache
@@ -780,11 +814,66 @@ namespace pixeler::jme
       uint16_t index{0};
     };
 
-    FieldCache _field_cache[64]{};
-    MethodCache _method_cache[32]{};
-    MemberCache _member_cache[16]{};
-    SignatureCache _signature_cache[16]{};
-    ConstantCache _constant_cache[16]{};
+    /**
+     * @brief Повертає або створює таблицю розв'язаних констант класу.
+     *
+     * @param owner Клас-власник таблиці констант.
+     * @return Масив записів або nullptr за нестачі пам'яті.
+     */
+    ResolvedEntry* resolvedPool(const ClassFile* owner);
+
+    /**
+     * @brief Повертає кешований опис Java-методу для швидкого входу.
+     *
+     * @param owner Клас, що оголошує метод.
+     * @param name Ім'я методу.
+     * @param code Метадані байткоду.
+     * @param args Кількість слотів аргументів.
+     * @param result Дескриптор типу результату.
+     * @return Опис методу або nullptr за помилки перевірки меж чи пам'яті.
+     */
+    const MethodInfo* getMethodInfo(const ClassFile& owner, std::string_view name, MethodCode code, uint16_t args, std::string_view result);
+
+    /**
+     * @brief Швидко створює кадр для несинхронізованого Java-методу.
+     *
+     * @param method Підготовлений опис методу.
+     * @return true після входу, false при переповненні стека.
+     */
+    bool enterFast(const MethodInfo& method);
+
+    /**
+     * @brief Замінює опкод у байткоді на швидкий варіант зі збереженням оригіналу для відновлення.
+     *
+     * @param site Адреса опкоду в байткоді методу.
+     * @param quick_op Новий швидкий опкод.
+     */
+    void quickenOpcode(const uint8_t* site, uint8_t quick_op);
+
+    /**
+     * @brief Виконує порцію байткоду у швидкому циклі з регістровим станом.
+     *
+     * @param started Час початку порції в мс.
+     */
+    void runSlice(unsigned long started);
+
+    struct QuickSite
+    {
+      uint8_t* ptr;
+      uint8_t original;
+    };
+
+    FieldCache _field_cache[128]{};
+    MethodCache _method_cache[128]{};
+    MemberCache _member_cache[128]{};
+    SignatureCache _signature_cache[64]{};
+    ConstantCache _constant_cache[64]{};
+    uint16_t _boundary_cache[256]{};
+    uint16_t _method_info_cache[256]{};
+    LoadedClass* _class_hash[256]{};
+    std::vector<BoundaryEntry> _boundary_entries;
+    std::vector<std::unique_ptr<MethodInfo>> _methods;
+    std::vector<QuickSite> _quickened_sites;
     const JarArchive& _jar;
     const ClassFile& _main;
     std::vector<std::unique_ptr<LoadedClass>> _classes;
@@ -910,30 +999,8 @@ namespace pixeler::jme
     bool _outside_screen_drawn{false};
     bool _windows_1251{false};
     bool _encoding_warning{false};
-#if JME_PERF_LOG_ENABLED
-    struct PaintSample
-    {
-      const ClassFile* owner{nullptr};
-      const uint8_t* code{nullptr};
-      std::string_view name;
-      uint32_t size{0};
-      uint32_t bucket{0};
-      uint32_t count{0};
-    };
-    PaintSample _paint_samples[16]{};
-    uint32_t _key_queued_ms[14]{};
-    uint32_t _paint_started_ms{0};
-    uint32_t _paint_active_ms{0};
-    uint32_t _paint_slice_started_ms{0};
-    uint32_t _paint_opcodes{0};
-    uint32_t _paint_invokes{0};
-    uint32_t _paint_graphics_calls{0};
-    uint32_t _paint_next_sample{1021};
-    uint32_t _gc_log_ms{0};
-    uint32_t _gc_period_count{0};
-    uint32_t _gc_period_ms{0};
-    bool _gc_logged{false};
-    bool _paint_slice_active{false};
+#if JME_DIAGNOSTICS_ENABLED
+    Diagnostics::Vm _diagnostics;
 #endif
   };
 }  // namespace pixeler::jme

@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#define JME_PERF_LOG_ENABLED 0  // 1 — виводити статистику продуктивності VM, 0 — вимкнути.
-#define JME_MIDI_LOG_ENABLED 0  // 1 — інформаційний журнал MIDI та AMR-NB, 0 — вимкнути.
+#define JME_DIAGNOSTICS_ENABLED 0  // 1 — вимірювати виконання, графіку та виділення пам'яті, 0 — виключити діагностику.
+#define JME_MIDI_LOG_ENABLED 0     // 1 — інформаційний журнал MIDI та AMR-NB, 0 — вимкнути.
 
 namespace pixeler::jme
 {

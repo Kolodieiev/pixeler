@@ -115,6 +115,16 @@ namespace pixeler::jme
     uint16_t fieldCount() const;
 
     /**
+     * @brief Повертає розмір таблиці констант класу.
+     *
+     * @return Кількість записів constant pool.
+     */
+    uint16_t poolCount() const
+    {
+      return _count;
+    }
+
+    /**
      * @brief Читає метадані оголошеного поля.
      *
      * @param index Позиція у таблиці полів від нуля.
@@ -185,6 +195,9 @@ namespace pixeler::jme
     bool parse(const char* name);
 
     Resource _file;
+#if JME_DIAGNOSTICS_ENABLED
+    Diagnostics::Allocations* _allocation_stats{nullptr};
+#endif
     std::unique_ptr<uint32_t[], ReleaseBuffer> _pool;
     std::unique_ptr<uint32_t[], ReleaseBuffer> _fields;
     uint32_t _methods{0};
