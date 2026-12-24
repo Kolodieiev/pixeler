@@ -161,6 +161,13 @@ namespace pixeler
     uint32_t drawCircularText(const char* str, uint16_t radius, int16_t angle, float anchor, uint32_t scroll_px = 0);
 
     /**
+     * @brief Малює текст, повернутий на 270° (знизу вгору), від поточної позиції курсора.
+     *
+     * @param str Рядок UTF-8.
+     */
+    void drawVerticalText(const char* str);
+
+    /**
      * @brief Встановлює колір пікселя на канвасі.
      *
      * @param x X-координата пікселя для якого необхідно встановити колір.

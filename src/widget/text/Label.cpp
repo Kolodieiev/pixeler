@@ -24,6 +24,7 @@ namespace pixeler
     clone->_h_padding = _h_padding;
     clone->_text_gravity = _text_gravity;
     clone->_text_alignment = _text_alignment;
+    clone->_orientation = _orientation;
     clone->_text_radius = _text_radius;
     clone->_text_angle = _text_angle;
     clone->_has_autoscroll = _has_autoscroll;
@@ -56,18 +57,18 @@ namespace pixeler
 
   void Label::initWidthToFit(uint16_t add_width_value)
   {
-    _width = calcTextPixels();
-    _width += RESERVE_PIX_WIDTH + add_width_value + _h_padding * 2;
+    uint16_t& main_size = (_orientation == VERTICAL) ? _height : _width;
+    main_size = calcTextPixels() + RESERVE_PIX_WIDTH + add_width_value + _h_padding * 2;
 
     _is_changed = true;
   }
 
   void Label::updateWidthToFit(uint16_t add_width_value)
   {
-    _temp_width = calcTextPixels();
-    _temp_width += RESERVE_PIX_WIDTH + add_width_value + _h_padding * 2;
+    const uint16_t main_size = (_orientation == VERTICAL) ? _height : _width;
+    _temp_width = calcTextPixels() + RESERVE_PIX_WIDTH + add_width_value + _h_padding * 2;
 
-    if (_temp_width == _width)
+    if (_temp_width == main_size)
       _temp_width = 0;
 
     _is_changed = true;
@@ -221,6 +222,26 @@ namespace pixeler
     _is_changed = true;
   }
 
+  void Label::setOrientation(Orientation orientation)
+  {
+    _orientation = orientation;
+    _first_draw_char_pos = 0;
+    _temp_width = 0;
+    _is_reverse_autoscroll = false;
+    _has_autoscroll = _temp_has_autoscroll;
+    _has_autoscroll_in_focus = _temp_has_autoscroll_in_focus;
+    _is_changed = true;
+
+    uint16_t& cross_size = (_orientation == VERTICAL) ? _width : _height;
+    if (_char_hgt + RESERVE_PIX_HEIGHT >= cross_size)
+      cross_size = _char_hgt + RESERVE_PIX_HEIGHT + 2;
+  }
+
+  IWidget::Orientation Label::getOrientation() const
+  {
+    return _orientation;
+  }
+
   void Label::setCircularText(uint16_t radius, int16_t angle)
   {
     _text_radius = radius;
@@ -254,10 +275,12 @@ namespace pixeler
 
   uint16_t Label::calcXStrOffset(uint16_t str_pix_num) const
   {
-    if (_text_alignment == ALIGN_CENTER && !_has_autoscroll && str_pix_num <= _width)
-      return (_width - str_pix_num) / 2;
+    const uint16_t main_size = (_orientation == VERTICAL) ? _height : _width;
 
-    if (_width <= str_pix_num + _h_padding * 2 + RESERVE_PIX_WIDTH)
+    if (_text_alignment == ALIGN_CENTER && !_has_autoscroll && str_pix_num <= main_size)
+      return (main_size - str_pix_num) / 2;
+
+    if (main_size <= str_pix_num + _h_padding * 2 + RESERVE_PIX_WIDTH)
       return 1;
 
     if (_has_autoscroll)
@@ -268,7 +291,7 @@ namespace pixeler
       case ALIGN_START:
         return _h_padding + 1;
       case ALIGN_END:
-        return _width - str_pix_num - _h_padding - RESERVE_PIX_WIDTH / 2;
+        return main_size - str_pix_num - _h_padding - RESERVE_PIX_WIDTH / 2;
       default:
         return 1;
     }
@@ -276,16 +299,18 @@ namespace pixeler
 
   uint16_t Label::calcYStrOffset() const
   {
-    if (_height > _char_hgt)
+    const uint16_t cross_size = (_orientation == VERTICAL) ? _width : _height;
+
+    if (cross_size > _char_hgt)
     {
       switch (_text_gravity)
       {
         case GRAVITY_TOP:
           return 1;
         case GRAVITY_CENTER:
-          return (_height - _char_hgt) / 2;
+          return (cross_size - _char_hgt) / 2;
         case GRAVITY_BOTTOM:
-          return _height - _char_hgt - 1;
+          return cross_size - _char_hgt - 1;
       }
     }
 
@@ -366,8 +391,9 @@ namespace pixeler
     _display.setFont(_font);
     _display.calcTextBounds("Йg", 0, 0, x1, _y_char_offset, w, _char_hgt);
 
-    if (_char_hgt + RESERVE_PIX_HEIGHT >= _height)
-      _height = _char_hgt + RESERVE_PIX_HEIGHT + 2;
+    uint16_t& cross_size = (_orientation == VERTICAL) ? _width : _height;
+    if (_char_hgt + RESERVE_PIX_HEIGHT >= cross_size)
+      cross_size = _char_hgt + RESERVE_PIX_HEIGHT + 2;
   }
 
   uint32_t Label::utf8ToUnicode(const uint8_t* buf, uint16_t& byte_pos, uint16_t remaining) const
@@ -420,11 +446,12 @@ namespace pixeler
   {
     ret_str = "";
 
+    const uint16_t main_size = (_orientation == VERTICAL) ? _height : _width;
     const uint16_t avail_width = _h_padding * 2 + 2;
-    if (start_pos >= _text_len || _width <= avail_width)
+    if (start_pos >= _text_len || main_size <= avail_width)
       return 0;
 
-    const uint16_t max_text_width = _width - avail_width;
+    const uint16_t max_text_width = main_size - avail_width;
     const uint16_t byte_len = _text.length();
 
     char* ch_str = const_cast<char*>(_text.c_str());
@@ -468,6 +495,22 @@ namespace pixeler
     return pix_sum;
   }
 
+  void Label::drawLineText(const char* str, uint16_t abs_x, uint16_t abs_y, uint16_t main_offset, uint16_t cross_offset) const
+  {
+    if (_orientation == VERTICAL)
+    {
+      _display.setTextBound(abs_x, abs_y, _width, _height);
+      _display.setCursor(abs_x + cross_offset - _y_char_offset, abs_y + _height - main_offset);
+      _display.drawVerticalText(str);
+      _display.resetTextBound();
+    }
+    else
+    {
+      _display.setCursor(abs_x + main_offset, abs_y + cross_offset - _y_char_offset);
+      _display.print(str);
+    }
+  }
+
   void Label::onDraw()
   {
     if (!_is_changed)
@@ -491,10 +534,11 @@ namespace pixeler
 
     if (_temp_width > 0)
     {
-      if (_temp_width < _width)
+      uint16_t& main_size = (_orientation == VERTICAL) ? _height : _width;
+      if (_temp_width < main_size)
         hide();
 
-      _width = _temp_width;
+      main_size = _temp_width;
       _temp_width = 0;
     }
 
@@ -536,7 +580,7 @@ namespace pixeler
         const uint32_t circumference = 360.0f * DEGTORAD * _text_radius;
         if (_has_full_autoscroll)
         {
-          _circular_scroll_px = (_circular_scroll_px + 1) % max(length, circumference);
+          _circular_scroll_px = (_circular_scroll_px + 1) % std::max(length, circumference);
         }
         else
         {
@@ -563,32 +607,44 @@ namespace pixeler
       _has_autoscroll_in_focus = false;
 
       _display.setTextWrap(true);
-      _display.setTextBound(abs_x + 1, abs_y + 1, _width - 1, _height - 1);
-      _display.setCursor(abs_x + 1, abs_y + _char_hgt + 2);
-      _display.print(_text.c_str());
+      if (_orientation == VERTICAL)
+      {
+        if (_width > 2 && _height > 2)
+        {
+          _display.setTextBound(abs_x + 1, abs_y + 1, _width - 2, _height - 2);
+          _display.setCursor(abs_x + _char_hgt + 2, abs_y + _height - 1);
+          _display.drawVerticalText(_text.c_str());
+        }
+      }
+      else
+      {
+        _display.setTextBound(abs_x + 1, abs_y + 1, _width - 1, _height - 1);
+        _display.setCursor(abs_x + 1, abs_y + _char_hgt + 2);
+        _display.print(_text.c_str());
+      }
       _display.resetTextBound();
       _display.setTextWrap(false);
 
       return;
     }
 
-    const uint16_t txt_y_pos = calcYStrOffset();
+    const uint16_t cross_offset = calcYStrOffset();
     const uint16_t str_pix_num = calcTextPixels();
+    const uint16_t main_size = (_orientation == VERTICAL) ? _height : _width;
 
-    if (str_pix_num + _h_padding * 2 < _width + 2)
+    if (str_pix_num + _h_padding * 2 < main_size + 2)
     {
       _has_autoscroll = false;
       _has_autoscroll_in_focus = false;
-      const uint16_t txt_x_pos = calcXStrOffset(str_pix_num);
-      _display.setCursor(abs_x + txt_x_pos, abs_y + txt_y_pos - _y_char_offset);
-      _display.print(_text.c_str());
+      const uint16_t main_offset = calcXStrOffset(str_pix_num);
+      drawLineText(_text.c_str(), abs_x, abs_y, main_offset, cross_offset);
 
       return;
     }
 
     String sub_str;
     const uint16_t sub_str_pix_num = getFitStr(sub_str, _first_draw_char_pos);
-    const uint16_t txt_x_pos = calcXStrOffset(sub_str_pix_num);
+    const uint16_t main_offset = calcXStrOffset(sub_str_pix_num);
 
     if (_has_autoscroll || (_has_autoscroll_in_focus && _has_focus))
     {
@@ -620,7 +676,6 @@ namespace pixeler
       }
     }
 
-    _display.setCursor(abs_x + txt_x_pos, abs_y + txt_y_pos - _y_char_offset);
-    _display.print(sub_str.c_str());
+    drawLineText(sub_str.c_str(), abs_x, abs_y, main_offset, cross_offset);
   }
 }  // namespace pixeler

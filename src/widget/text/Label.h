@@ -47,20 +47,22 @@ namespace pixeler
     }
 
     /**
-     * @brief Автоматично розраховує початкову ширину віджета.
+     * @brief Автоматично розраховує початковий розмір віджета вздовж напрямку тексту
+     * (ширину для HORIZONTAL, висоту для VERTICAL).
      * Викликайте цей метод тільки після того, як налаштували інші параметри для віджета.
-     * Задає початкову ширину віджета таким чином, щоб вмістити текст + відступ.
+     * Задає початковий розмір віджета таким чином, щоб вмістити текст + відступ.
      *
-     * @param add_width_value Значення, що буде додане до ширини віджета.
+     * @param add_width_value Значення, що буде додане до розміру віджета.
      */
     void initWidthToFit(uint16_t add_width_value = 0);
 
     /**
-     * @brief Автоматично розраховує та оновлює ширину віджета таким чином, щоб вмістити текст + відступи.
+     * @brief Автоматично розраховує та оновлює розмір віджета вздовж напрямку тексту
+     * (ширину для HORIZONTAL, висоту для VERTICAL), щоб вмістити текст + відступи.
      * Викликайте цей метод тільки після того, як налаштували інші відповідні параметри віджета.
      * Допомогає коректно замальовувати попереднє місце свого розрташування.
      *
-     * @param add_width_value Значення, що буде додане до ширини віджета.
+     * @param add_width_value Значення, що буде додане до розміру віджета.
      */
     void updateWidthToFit(uint16_t add_width_value = 0);
 
@@ -126,6 +128,22 @@ namespace pixeler
      * @param alignment Може мати значення: ALIGN_START / ALIGN_CENTER / ALIGN_END.
      */
     void setAlign(Alignment alignment);
+
+    /**
+     * @brief Встановлює орієнтацію тексту у віджеті.
+     * За замовчуванням встановлено HORIZONTAL.
+     * У режимі VERTICAL текст повертається на 270° (читається знизу вгору).
+     *
+     * @param orientation Може мати значення: HORIZONTAL / VERTICAL.
+     */
+    void setOrientation(Orientation orientation);
+
+    /**
+     * @brief Повертає значення орієнтації тексту у віджеті.
+     *
+     * @return Orientation
+     */
+    Orientation getOrientation() const;
 
     /**
      * @brief Розміщує один рядок по колу з центром у центрі віджета.
@@ -267,6 +285,17 @@ namespace pixeler
     uint16_t getFitStr(String& ret_str, uint16_t start_pos = 0) const;
     uint32_t utf8ToUnicode(const uint8_t* buf, uint16_t& byte_pos, uint16_t remaining) const;
     uint16_t charPosToByte(const uint8_t* buf, uint16_t char_pos) const;
+
+    /**
+     * @brief Малює один рядок тексту з урахуванням поточної орієнтації віджета.
+     *
+     * @param str Нуль-термінований рядок UTF-8.
+     * @param abs_x Абсолютна X-координата віджета.
+     * @param abs_y Абсолютна Y-координата віджета.
+     * @param main_offset Зміщення вздовж напрямку тексту.
+     * @param cross_offset Зміщення перпендикулярно напрямку тексту.
+     */
+    void drawLineText(const char* str, uint16_t abs_x, uint16_t abs_y, uint16_t main_offset, uint16_t cross_offset) const;
     void updateHeight();
 
   protected:
@@ -292,6 +321,7 @@ namespace pixeler
     //
     Gravity _text_gravity{GRAVITY_TOP};
     Alignment _text_alignment{ALIGN_START};
+    Orientation _orientation{HORIZONTAL};
 
     bool _is_multiline{false};
     bool _has_autoscroll{false};

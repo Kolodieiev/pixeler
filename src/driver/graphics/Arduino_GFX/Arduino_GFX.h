@@ -149,6 +149,13 @@ public:
    * @return Full line advance in pixels.
    */
   uint32_t drawCircularText(const char* str, uint16_t radius, int16_t angle, float anchor, uint32_t scroll_px = 0);
+
+  /**
+   * @brief Draw U8g2 text rotated 270 degrees (90 degrees CCW, reading bottom-to-top) from the cursor.
+   *
+   * @param str Text in the current encoding.
+   */
+  void drawVerticalText(const char* str);
   void setTextSize(uint8_t s);
   void setTextSize(uint8_t sx, uint8_t sy);
   void setTextSize(uint8_t sx, uint8_t sy, uint8_t pixel_margin);

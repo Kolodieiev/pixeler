@@ -1973,6 +1973,136 @@ uint32_t Arduino_GFX::drawCircularText(const char* str, uint16_t radius, int16_t
   return length > 0 ? length : 0;
 }
 
+void Arduino_GFX::drawVerticalText(const char* str)
+{
+  if (!u8g2Font || !str || !*str)
+    return;
+
+  const int32_t clip_min_x = max(int32_t(0), int32_t(_min_text_x));
+  const int32_t clip_max_x = min(int32_t(_max_x), int32_t(_max_text_x));
+  const int32_t clip_min_y = max(int32_t(0), int32_t(_min_text_y));
+  const int32_t clip_max_y = min(int32_t(_max_y), int32_t(_max_text_y));
+  if (clip_min_x > clip_max_x || clip_min_y > clip_max_y)
+    return;
+
+  const int32_t gw_base = textsize_y - text_pixel_margin;
+  const int32_t line_step_x = static_cast<int32_t>(textsize_y) * _u8g2_max_char_height;
+  _utf8_state = 0;
+  startWrite();
+
+  for (const char* p = str; *p;)
+  {
+    if (!loadGlyph(nextTextByte(p)))
+    {
+      if (!_utf8_state && _encoding == '\n')
+      {
+        cursor_y = _max_text_y + 1;
+        cursor_x += line_step_x;
+      }
+      continue;
+    }
+
+    if (wrap && _u8g2_char_width && cursor_y - static_cast<int32_t>(textsize_x) * _u8g2_char_width < _min_text_y)
+    {
+      cursor_y = _max_text_y + 1;
+      cursor_x += line_step_x;
+    }
+
+    const int32_t glyph_cur_y = cursor_y;
+    cursor_y -= static_cast<int32_t>(textsize_x) * _u8g2_delta_x;
+
+    if (!_u8g2_decode_ptr || !_u8g2_char_width || !_u8g2_char_height)
+      continue;
+
+    const int32_t target_x = cursor_x - (static_cast<int32_t>(_u8g2_char_height) + _u8g2_char_y) * textsize_y;
+    const int32_t glyph_w = static_cast<int32_t>(_u8g2_char_height) * textsize_y;
+    if (target_x > clip_max_x || target_x + glyph_w - 1 < clip_min_x)
+      continue;
+
+    const int32_t target_y = glyph_cur_y - static_cast<int32_t>(_u8g2_char_x) * textsize_x;
+    const int32_t glyph_h = static_cast<int32_t>(_u8g2_char_width) * textsize_x;
+    if (target_y - 1 < clip_min_y || target_y - glyph_h > clip_max_y)
+      continue;
+
+    int32_t lx = 0;
+    int32_t ly = 0;
+    while (ly < _u8g2_char_height)
+    {
+      const uint8_t a = u8g2_font_decode_get_unsigned_bits(_u8g2_bits_per_0);
+      const uint8_t b = u8g2_font_decode_get_unsigned_bits(_u8g2_bits_per_1);
+      do
+      {
+        if (a)
+        {
+          lx += a;
+          while (lx >= _u8g2_char_width)
+          {
+            lx -= _u8g2_char_width;
+            ++ly;
+          }
+        }
+
+        int32_t cnt = b;
+        while (cnt > 0 && ly < _u8g2_char_height)
+        {
+          const int32_t rem = _u8g2_char_width - lx;
+          const int32_t current = cnt < rem ? cnt : rem;
+
+          int32_t gx = target_x + ly * textsize_y;
+          if (gx > clip_max_x)
+          {
+            ly = _u8g2_char_height;
+            break;
+          }
+
+          int32_t gw = gw_base;
+          if (gx < clip_min_x)
+          {
+            gw -= (clip_min_x - gx);
+            gx = clip_min_x;
+          }
+          if (gx + gw - 1 > clip_max_x)
+            gw = clip_max_x - gx + 1;
+
+          if (gw > 0)
+          {
+            int32_t gy = target_y - (lx + current) * textsize_x;
+            int32_t gh = current * textsize_x - text_pixel_margin;
+            if (gy < clip_min_y)
+            {
+              gh -= (clip_min_y - gy);
+              gy = clip_min_y;
+            }
+            if (gy + gh - 1 > clip_max_y)
+              gh = clip_max_y - gy + 1;
+
+            if (gh > 0)
+            {
+              if (gw == 1 && gh == 1)
+                writePixelPreclipped(gx, gy, textcolor);
+              else
+                writeFillRectPreclipped(gx, gy, gw, gh, textcolor);
+            }
+          }
+
+          if (cnt < rem)
+          {
+            lx += cnt;
+            break;
+          }
+
+          cnt -= rem;
+          lx = 0;
+          ++ly;
+        }
+      } while (ly < _u8g2_char_height && u8g2_font_decode_get_unsigned_bits(1));
+    }
+  }
+
+  endWrite();
+  _utf8_state = 0;
+}
+
 /**************************************************************************/
 /*!
   @brief  Set text 'magnification' size. Each increase in s makes 1 pixel that much bigger.

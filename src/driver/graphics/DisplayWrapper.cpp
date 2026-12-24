@@ -163,6 +163,18 @@ namespace pixeler
 #endif  // #ifdef GRAPHICS_ENABLED
   }
 
+  void DisplayWrapper::drawVerticalText(const char* str)
+  {
+#ifdef GRAPHICS_ENABLED
+#ifdef DIRECT_DRAWING
+    _output.drawVerticalText(str);
+#else
+    _canvas.drawVerticalText(str);
+    _is_buff_changed = true;
+#endif  // #ifdef DIRECT_DRAWING
+#endif  // #ifdef GRAPHICS_ENABLED
+  }
+
   void DisplayWrapper::drawPixel(int16_t x, int16_t y, uint16_t color)
   {
 #ifdef GRAPHICS_ENABLED
