@@ -22,7 +22,8 @@ static constexpr JmeScreen SCREENS[] = {
     {176, 220},
     {240, 320},
     {320, 240},
-    {240, 272}};
+    {240, 272},
+    {280, 240}};
 static constexpr char PREF_VM[] = "jme_vm";
 static constexpr char PREF_LAST[] = "jme_last";
 static constexpr uint16_t ID_LIST = 1;

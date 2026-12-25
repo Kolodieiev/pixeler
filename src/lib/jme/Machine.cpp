@@ -92,6 +92,22 @@ namespace pixeler::jme
   static constexpr std::string_view CAMERA_3D = "javax/microedition/m3g/Camera";
   static constexpr std::string_view LIGHT_3D = "javax/microedition/m3g/Light";
   static constexpr std::string_view TRANSFORM_3D = "javax/microedition/m3g/Transform";
+  static constexpr std::string_view OBJECT_3D = "javax/microedition/m3g/Object3D";
+  static constexpr std::string_view TRANSFORMABLE_3D = "javax/microedition/m3g/Transformable";
+  static constexpr std::string_view NODE_3D = "javax/microedition/m3g/Node";
+  static constexpr std::string_view VERTEX_ARRAY_3D = "javax/microedition/m3g/VertexArray";
+  static constexpr std::string_view VERTEX_BUFFER_3D = "javax/microedition/m3g/VertexBuffer";
+  static constexpr std::string_view INDEX_BUFFER_3D = "javax/microedition/m3g/IndexBuffer";
+  static constexpr std::string_view TRIANGLE_STRIP_3D = "javax/microedition/m3g/TriangleStripArray";
+  static constexpr std::string_view POLYGON_MODE_3D = "javax/microedition/m3g/PolygonMode";
+  static constexpr std::string_view COMPOSITING_MODE_3D = "javax/microedition/m3g/CompositingMode";
+  static constexpr std::string_view TEXTURE_2D_3D = "javax/microedition/m3g/Texture2D";
+  static constexpr std::string_view MATERIAL_3D = "javax/microedition/m3g/Material";
+  static constexpr std::string_view APPEARANCE_3D = "javax/microedition/m3g/Appearance";
+  static constexpr std::string_view MESH_3D = "javax/microedition/m3g/Mesh";
+  static constexpr std::string_view GROUP_3D = "javax/microedition/m3g/Group";
+  static constexpr std::string_view WORLD_3D = "javax/microedition/m3g/World";
+  static constexpr std::string_view FOG_3D = "javax/microedition/m3g/Fog";
   static constexpr float RADIANS_PER_DEGREE_3D = 0.017453292519943295f;
   static constexpr uint8_t OP_GETFIELD_Q = 0xd0;
   static constexpr uint8_t OP_PUTFIELD_Q = 0xd1;
@@ -103,7 +119,14 @@ namespace pixeler::jme
   static constexpr uint8_t OP_INVOKESTATIC_Q = 0xd7;
   static constexpr uint8_t OP_INVOKESPECIAL_Q = 0xd8;
   static constexpr uint8_t OP_INVOKEVIRTUAL_Q = 0xd9;
-  static constexpr uint8_t UNQUICKEN[10] = {0xb4, 0xb5, 0xb2, 0xb3, 0x12, 0x13, 0xbb, 0xb8, 0xb7, 0xb6};
+  static constexpr uint8_t OP_GRAPHICS_Q = 0xda;
+  static constexpr uint8_t OP_NATIVE_VIRTUAL_Q = 0xdb;
+  static constexpr uint8_t OP_NATIVE_STATIC_Q = 0xdc;
+  static constexpr uint8_t OP_CHECKCAST_Q = 0xdd;
+  static constexpr uint8_t OP_INSTANCEOF_Q = 0xde;
+  static constexpr uint8_t OP_LDC2_W_Q = 0xdf;
+  static constexpr uint8_t UNQUICKEN[16] = {
+      0xb4, 0xb5, 0xb2, 0xb3, 0x12, 0x13, 0xbb, 0xb8, 0xb7, 0xb6, 0xb6, 0xb6, 0xb8, 0xc0, 0xc1, 0x14};
 
   enum class ResolvedTag : uint8_t
   {
@@ -111,9 +134,42 @@ namespace pixeler::jme
     FIELD_INSTANCE,
     FIELD_STATIC,
     INT_CONST,
+    WIDE_CONST,
     NEW_CLASS,
     DIRECT_METHOD,
-    VIRTUAL_METHOD
+    VIRTUAL_METHOD,
+    GRAPHICS_OP,
+    NATIVE_OP,
+    TYPE_CHECK
+  };
+
+  enum class NativeQuickOp : uint8_t
+  {
+    NONE,
+    VECTOR_SIZE,
+    VECTOR_IS_EMPTY,
+    VECTOR_ELEMENT_AT,
+    STRING_LENGTH,
+    STRING_CHAR_AT,
+    DATA_READ_1,
+    DATA_READ_BYTE,
+    DATA_READ_UBYTE,
+    DATA_READ_BOOL,
+    DATA_READ_SHORT,
+    DATA_READ_USHORT,
+    DATA_READ_CHAR,
+    DATA_READ_INT,
+    STREAM_READ_1,
+    RANDOM_NEXT_INT_0,
+    RANDOM_NEXT_INT_1,
+    CANVAS_GET_WIDTH,
+    CANVAS_GET_HEIGHT,
+    IMAGE_GET_WIDTH,
+    IMAGE_GET_HEIGHT,
+    MATH_ABS_I,
+    MATH_MIN_I,
+    MATH_MAX_I,
+    THREAD_YIELD
   };
 
   struct ResolvedEntry
@@ -160,7 +216,7 @@ namespace pixeler::jme
         sizes[op] = 2;
       else if (op == 0x11 || op == 0x13 || op == 0x14 || op == 0x84 || (op >= 0x99 && op <= 0xa7) ||
                (op >= 0xb2 && op <= 0xb8) || op == 0xbb || op == 0xbd || op == 0xc0 || op == 0xc1 || op == 0xc6 || op == 0xc7 ||
-               (op >= OP_GETFIELD_Q && op <= OP_PUTSTATIC_Q) || (op >= OP_LDC_INT_W_Q && op <= OP_INVOKEVIRTUAL_Q))
+               (op >= OP_GETFIELD_Q && op <= OP_PUTSTATIC_Q) || (op >= OP_LDC_INT_W_Q && op <= OP_LDC2_W_Q))
         sizes[op] = 3;
       else if (op == 0xc5)
         sizes[op] = 4;
@@ -227,16 +283,28 @@ namespace pixeler::jme
   {
     if (name == TRANSFORM_3D)
       return 16;
-    if (name == CAMERA_3D || name == RMS_ENUMERATION)
+    if (name == VERTEX_BUFFER_3D)
+      return 14;
+    if (name == GRAPHICS_3D)
+      return 11;
+    if (name == BACKGROUND_3D)
+      return 10;
+    if (name == COMPOSITING_MODE_3D || name == WORLD_3D)
+      return 8;
+    if (name == MESH_3D)
+      return 7;
+    if (name == POLYGON_MODE_3D || name == TEXTURE_2D_3D || name == MATERIAL_3D || name == APPEARANCE_3D || name == GROUP_3D)
+      return 6;
+    if (name == CAMERA_3D || name == RMS_ENUMERATION || name == FOG_3D)
       return 5;
-    if (name == LIGHT_3D)
+    if (name == VERTEX_ARRAY_3D)
+      return 4;
+    if (name == LIGHT_3D || name == TRIANGLE_STRIP_3D)
       return 3;
     if (name == PLAYER)
       return 12;
     if (name == BYTE_INPUT)
       return 4;
-    if (name == BACKGROUND_3D)
-      return 10;
     if (name == VECTOR || name == COMMAND || name == THREAD || name == FULL_CANVAS || name == HASHTABLE_ENUMERATION || name == RECORD_STORE)
       return 3;
     if (name == IMAGE_2D || name == HASHTABLE || name == RANDOM || name == STRING_BUFFER || name == INPUT_STREAM || name == BLUETOOTH_SERVICE || name == BLUETOOTH_CHANNEL ||
@@ -245,7 +313,7 @@ namespace pixeler::jme
     if (name == TIMER || name == TIMER_TASK || name == INTEGER || name == BYTE || name == SHORT || name == DATA_INPUT || name == OUTPUT_STREAM ||
         name == DATA_OUTPUT || name == STRING_CLASS || name == "java/lang/Class" || name == THROWABLE ||
         name == VOLUME_CONTROL || name == BLUETOOTH_UUID || name == BLUETOOTH_LOCAL || name == BLUETOOTH_AGENT ||
-        name == BLUETOOTH_REMOTE || name == BLUETOOTH_DEVICE_CLASS || name == BLUETOOTH_NOTIFIER || name == GRAPHICS_3D || name == RUNTIME ||
+        name == BLUETOOTH_REMOTE || name == BLUETOOTH_DEVICE_CLASS || name == BLUETOOTH_NOTIFIER || name == RUNTIME ||
         !exceptionParent(name).empty())
       return 1;
 
@@ -291,7 +359,13 @@ namespace pixeler::jme
             (name == DATA_OUTPUT_INTERFACE && type->name == DATA_OUTPUT) ||
             (name == "javax/microedition/io/Connection" && (type->name == BLUETOOTH_NOTIFIER || type->name == BLUETOOTH_CHANNEL)) ||
             (name == MEDIA_CONTROLLABLE && type->name == PLAYER) ||
-            (name == "javax/microedition/media/Control" && type->name == VOLUME_CONTROL);
+            (name == "javax/microedition/media/Control" && type->name == VOLUME_CONTROL) ||
+            (name == INDEX_BUFFER_3D && type->name == TRIANGLE_STRIP_3D) ||
+            (name == GROUP_3D && type->name == WORLD_3D) ||
+            (name == NODE_3D && (type->name == CAMERA_3D || type->name == LIGHT_3D || type->name == MESH_3D || type->name == GROUP_3D || type->name == WORLD_3D)) ||
+            (name == TRANSFORMABLE_3D && (type->name == CAMERA_3D || type->name == LIGHT_3D || type->name == TEXTURE_2D_3D || type->name == MESH_3D || type->name == GROUP_3D || type->name == WORLD_3D)) ||
+            (name == OBJECT_3D && type->name.size() > 23 && type->name.substr(0, 23) == "javax/microedition/m3g/" &&
+             type->name != GRAPHICS_3D && type->name != TRANSFORM_3D);
       }
 
       const ClassFile& file = *type->source;
@@ -528,7 +602,17 @@ namespace pixeler::jme
         if (!count)
           return nullptr;
 
-        auto* entries = static_cast<ResolvedEntry*>(ps_calloc(count, sizeof(ResolvedEntry)));
+        const size_t pool_bytes = static_cast<size_t>(count) * sizeof(ResolvedEntry);
+        const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+        ResolvedEntry* entries = nullptr;
+        if (heap_caps_get_free_size(caps) > INTERNAL_RAM_RESERVE + pool_bytes)
+        {
+          entries = static_cast<ResolvedEntry*>(heap_caps_malloc(pool_bytes, caps));
+          if (entries)
+            std::memset(entries, 0, pool_bytes);
+        }
+        if (!entries)
+          entries = static_cast<ResolvedEntry*>(ps_calloc(count, sizeof(ResolvedEntry)));
         if (!entries)
           return nullptr;
 
@@ -608,7 +692,7 @@ namespace pixeler::jme
     return ptr;
   }
 
-  bool Machine::enterFast(const MethodInfo& method)
+  JME_IRAM_ATTR bool Machine::enterFast(const MethodInfo& method)
   {
     if (_depth == MAX_FRAMES || method.args > _top || method.args > method.method_code.max_locals) [[unlikely]]
       return false;
@@ -628,6 +712,7 @@ namespace pixeler::jme
     frame.base = base;
     frame.stack = base + method.method_code.max_locals;
     frame.limit = limit;
+    frame.args = method.args;
     frame.result = method.result;
     frame.is_clinit = method.is_clinit;
     frame.monitor = {};
@@ -1170,6 +1255,11 @@ namespace pixeler::jme
     _heap.mark(&_app, 1);
     _heap.mark(&_current, 1);
     _heap.mark(&_graphics3d, 1);
+    for (const auto& light : _m3g_lights)
+    {
+      _heap.mark(&light.light, 1);
+      _heap.mark(&light.transform, 1);
+    }
     _heap.mark(&_runtime, 1);
     _heap.mark(&_main_thread, 1);
     _heap.mark(&_main_wait.object, 1);
@@ -1549,6 +1639,27 @@ namespace pixeler::jme
         }
 
         buffer[pc / 8] |= 1u << (pc % 8);
+        pc += length;
+      }
+      // Перевіряємо цілі статичних переходів один раз, щоб не читати карту меж із PSRAM на кожному циклі.
+      for (uint32_t pc = 0; pc < code.size;)
+      {
+        const uint8_t op = code.bytes[pc];
+        const uint32_t length = op == 0xaa || op == 0xab ? switchSize(code, pc) :
+            op == 0xc4                                   ? wideSize(code, pc) :
+                                                           instructionSize(op);
+        if ((op >= 0x99 && op <= 0xa7) || op == 0xc6 || op == 0xc7)
+        {
+          const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code.bytes[pc + 1] << 8) | code.bytes[pc + 2]);
+          if (target < 0 || static_cast<uint32_t>(target) >= code.size ||
+              !(buffer[target / 8] & (1u << (target % 8)))) [[unlikely]]
+          {
+            const auto type = owner.getName();
+            log_e("JME: %.*s.%.*s pc=%u хибна ціль переходу=%d", static_cast<int>(type.size()), type.data(),
+                  static_cast<int>(name.size()), name.data(), pc, target);
+            return false;
+          }
+        }
         pc += length;
       }
 #if JME_DIAGNOSTICS_ENABLED
@@ -2018,6 +2129,11 @@ namespace pixeler::jme
 
     _paint_depth = _depth;
     _paint_owner = _active;
+    if (!_active && !_workers.empty())
+    {
+      _paint_ticks = 1;
+      _next_worker = 1;
+    }
 #if JME_DIAGNOSTICS_ENABLED
     _diagnostics.startPaint();
 #endif
@@ -2049,6 +2165,7 @@ namespace pixeler::jme
     _bluetooth_inquiry_ready = false;
     _player = {};
     _graphics3d = {};
+    _m3g_lights.clear();
     _runtime = {};
     _effect_player = {};
     _amr_decoder.reset();
@@ -2058,6 +2175,8 @@ namespace pixeler::jme
     _synth.reset();
     _tone_duration = 0;
     _paint_depth = 0;
+    _paint_ticks = 0;
+    _worker_credit = 0;
     _depth = 0;
     _top = 0;
     _status = Status::FINISHED;
@@ -2192,6 +2311,43 @@ namespace pixeler::jme
       return resumeWait(_main_wait);
     }
 
+    if (_paint_depth)
+    {
+      if (!_paint_owner)
+      {
+        if (_wake <= _now && monitorAvailable(_blocked, nullptr) && waitReady(_main_wait, nullptr))
+        {
+          if (_paint_ticks < 6)
+            ++_paint_ticks;
+          _next_worker = 1;
+          return resumeWait(_main_wait);
+        }
+      }
+      else if (_paint_owner->wake <= _now && monitorAvailable(_paint_owner->blocked, _paint_owner) &&
+               waitReady(_paint_owner->wait, _paint_owner))
+      {
+        swapStack(*_paint_owner);
+        return resumeWait(_paint_owner->wait);
+      }
+    }
+    else if (_paint_ticks)
+    {
+      _worker_credit = _paint_ticks;
+      _paint_ticks = 0;
+    }
+
+    const auto mainReady = [&]() -> bool
+    {
+      return _wake <= _now && !paced(nullptr, _pace_until) && monitorAvailable(_blocked, nullptr) &&
+          waitReady(_main_wait, nullptr) &&
+          (_depth || _stage != Stage::PAINT || (!_paint_depth && (!_dirty.empty() || !_serial_calls.empty())) ||
+           _event_count || !_media_events.empty() || _bluetooth_inquiry_ready || _pressed || _repeat || _held != _delivered);
+    };
+
+    const bool defer_paint = !_paint_depth && _worker_credit && !_depth && _stage == Stage::PAINT &&
+        _serial_calls.empty() && !_event_count && _media_events.empty() && !_bluetooth_inquiry_ready &&
+        !_pressed && !_repeat && _held == _delivered;
+
     for (size_t i = 0; i <= _workers.size(); ++i)
     {
       if (_next_worker > _workers.size())
@@ -2200,11 +2356,8 @@ namespace pixeler::jme
       const uint8_t index = _next_worker++;
       if (!index)
       {
-        if (_wake <= _now && !paced(nullptr, _pace_until) && monitorAvailable(_blocked, nullptr) &&
-            waitReady(_main_wait, nullptr) && (_depth || _stage != Stage::PAINT || (!_paint_depth && (!_dirty.empty() || !_serial_calls.empty())) || _event_count || !_media_events.empty() || _bluetooth_inquiry_ready || _pressed || _repeat || _held != _delivered))
-        {
+        if (!defer_paint && mainReady())
           return resumeWait(_main_wait);
-        }
 
         continue;
       }
@@ -2236,6 +2389,8 @@ namespace pixeler::jme
         worker.frames.reset(new Frame[MAX_FRAMES]);
       }
 
+      if (_worker_credit)
+        --_worker_credit;
       swapStack(worker);
       if (!resumeWait(worker.wait))
         return false;
@@ -2256,6 +2411,13 @@ namespace pixeler::jme
         }
       }
       return true;
+    }
+
+    if (defer_paint)
+    {
+      _worker_credit = 0;
+      if (mainReady())
+        return resumeWait(_main_wait);
     }
     return false;
   }
@@ -2322,6 +2484,8 @@ namespace pixeler::jme
     const uint32_t diag_loop_started = diagnosticMicros();
 #endif
     runSlice(started);
+    if (_yielded && _active)
+      _worker_credit = 0;
 
 #if JME_DIAGNOSTICS_ENABLED
     if (_yielded)
@@ -2360,21 +2524,20 @@ namespace pixeler::jme
   }
 
   static bool compare(uint8_t condition, int32_t left, int32_t right);
+  static uint64_t longBits(const Slot* value);
+  static void setLong(Slot* value, uint64_t bits);
 
-  void Machine::runSlice(unsigned long started)
+  JME_IRAM_ATTR void Machine::runSlice(unsigned long started)
   {
     Slot* const slots = _slots.get();
     Frame* frame = nullptr;
     const uint8_t* code = nullptr;
-    const uint8_t* boundaries = nullptr;
     ResolvedEntry* pool = nullptr;
     Slot* locals = nullptr;
     Slot* stack_base = nullptr;
-    Slot* stack_limit = nullptr;
     Slot* sp = nullptr;
     uint32_t pc = 0;
     uint32_t code_size = 0;
-    uint16_t max_locals = 0;
     bool has_pending = false;
     bool frame_loaded = false;
 
@@ -2383,12 +2546,9 @@ namespace pixeler::jme
       frame = &_frames[_depth - 1];
       code = frame->code.bytes;
       code_size = frame->code.size;
-      boundaries = frame->boundaries;
       pool = frame->resolved_pool;
-      max_locals = frame->code.max_locals;
       locals = slots + frame->base;
       stack_base = slots + frame->stack;
-      stack_limit = slots + frame->limit;
       sp = slots + _top;
       pc = frame->pc;
       has_pending = (!frame->monitor_acquired && frame->monitor.kind != Kind::EMPTY) ||
@@ -2415,10 +2575,66 @@ namespace pixeler::jme
       return false;
     };
 
-    for (uint32_t i = 0; i < TICK_BUDGET && _status == Status::RUNNING && !_yielded; ++i)
+    static const void* DISPATCH[256] = {
+        // 0x00..0x0f
+        &&op_nop, &&op_aconst_null, &&op_iconst, &&op_iconst, &&op_iconst, &&op_iconst, &&op_iconst, &&op_iconst,
+        &&op_iconst, &&op_lconst, &&op_lconst, &&op_fconst, &&op_fconst, &&op_fconst, &&op_slow, &&op_slow,
+        // 0x10..0x1f
+        &&op_bipush, &&op_sipush, &&op_slow, &&op_slow, &&op_slow, &&op_iload, &&op_lload, &&op_slow,
+        &&op_slow, &&op_aload, &&op_iload_n, &&op_iload_n, &&op_iload_n, &&op_iload_n, &&op_lload_n, &&op_lload_n,
+        // 0x20..0x2f
+        &&op_lload_n, &&op_lload_n, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow,
+        &&op_slow, &&op_slow, &&op_aload_n, &&op_aload_n, &&op_aload_n, &&op_aload_n, &&op_aload_arr, &&op_slow,
+        // 0x30..0x3f
+        &&op_slow, &&op_slow, &&op_aload_arr, &&op_aload_arr, &&op_aload_arr, &&op_aload_arr, &&op_istore, &&op_lstore,
+        &&op_slow, &&op_slow, &&op_astore, &&op_istore_n, &&op_istore_n, &&op_istore_n, &&op_istore_n, &&op_lstore_n,
+        // 0x40..0x4f
+        &&op_lstore_n, &&op_lstore_n, &&op_lstore_n, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow,
+        &&op_slow, &&op_slow, &&op_slow, &&op_astore_n, &&op_astore_n, &&op_astore_n, &&op_astore_n, &&op_astore_arr,
+        // 0x50..0x5f
+        &&op_slow, &&op_slow, &&op_slow, &&op_astore_arr, &&op_astore_arr, &&op_astore_arr, &&op_astore_arr, &&op_pop,
+        &&op_pop2, &&op_dup, &&op_dup_x1, &&op_slow, &&op_dup2, &&op_slow, &&op_slow, &&op_swap,
+        // 0x60..0x6f
+        &&op_iadd, &&op_lalu, &&op_slow, &&op_slow, &&op_isub, &&op_lalu, &&op_slow, &&op_slow,
+        &&op_imul, &&op_lalu, &&op_slow, &&op_slow, &&op_idiv_rem, &&op_lalu, &&op_slow, &&op_slow,
+        // 0x70..0x7f
+        &&op_idiv_rem, &&op_lalu, &&op_slow, &&op_slow, &&op_ineg, &&op_lneg, &&op_slow, &&op_slow,
+        &&op_ishl, &&op_lshift, &&op_ishr, &&op_lshift, &&op_iushr, &&op_lshift, &&op_iand, &&op_lalu,
+        // 0x80..0x8f
+        &&op_ior, &&op_lalu, &&op_ixor, &&op_lalu, &&op_iinc, &&op_i2l, &&op_slow, &&op_slow,
+        &&op_l2i, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow,
+        // 0x90..0x9f
+        &&op_slow, &&op_i2b, &&op_i2c, &&op_i2s, &&op_lcmp, &&op_slow, &&op_slow, &&op_slow,
+        &&op_slow, &&op_ifz, &&op_ifz, &&op_ifz, &&op_ifz, &&op_ifz, &&op_ifz, &&op_if_icmp,
+        // 0xa0..0xaf
+        &&op_if_icmp, &&op_if_icmp, &&op_if_icmp, &&op_if_icmp, &&op_if_icmp, &&op_if_acmp, &&op_if_acmp, &&op_goto,
+        &&op_slow, &&op_slow, &&op_tableswitch, &&op_slow, &&op_ireturn, &&op_lreturn, &&op_slow, &&op_slow,
+        // 0xb0..0xbf
+        &&op_areturn, &&op_return, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow,
+        &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_arraylength, &&op_slow,
+        // 0xc0..0xcf
+        &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_ifnull, &&op_ifnull,
+        &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow,
+        // 0xd0..0xdf
+        &&op_getfield_q, &&op_putfield_q, &&op_getstatic_q, &&op_putstatic_q, &&op_ldc_int_q, &&op_ldc_int_w_q, &&op_new_q, &&op_invokestatic_q,
+        &&op_invokespecial_q, &&op_invokevirtual_q, &&op_graphics_q, &&op_native_virtual_q, &&op_native_static_q, &&op_checkcast_q, &&op_instanceof_q, &&op_ldc2_w_q,
+        // 0xe0..0xef
+        &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow,
+        &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow,
+        // 0xf0..0xff
+        &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow,
+        &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow, &&op_slow};
+
+    uint32_t i = 0;
+    uint32_t next_time_check = 1024u;
+    uint32_t burst_limit = 0;
+    uint32_t burst = 0;
+    uint8_t op = 0;
+    while (i < TICK_BUDGET && _status == Status::RUNNING && !_yielded)
     {
-      if ((i & 1023u) == 1023u)
+      if (i >= next_time_check)
       {
+        next_time_check = i + 1024u;
         const unsigned long now = millis();
         if (_player.kind == Kind::OBJECT && static_cast<uint32_t>(now) != static_cast<uint32_t>(_now))
         {
@@ -2447,6 +2663,7 @@ namespace pixeler::jme
           _status = Status::RUNNING;
           break;
         }
+        ++i;
         continue;
       }
 
@@ -2454,591 +2671,969 @@ namespace pixeler::jme
         reloadFrame();
 
       if (has_pending || pc >= code_size) [[unlikely]]
-        goto slow_path;
-
       {
-        const uint8_t op = code[pc];
+        ++i;
+        goto slow_path_direct;
+      }
+
+      burst_limit = std::min<uint32_t>(256u, TICK_BUDGET - i);
+      burst = burst_limit;
+
+    next_op:
+      if (!burst--) [[unlikely]]
+      {
+        i += burst_limit;
+        continue;
+      }
+      op = code[pc];
 #if JME_DIAGNOSTICS_ENABLED
-        ++_diagnostics.steps;
-        const uint8_t diag_op = op >= OP_GETFIELD_Q && op <= OP_INVOKEVIRTUAL_Q ? UNQUICKEN[op - OP_GETFIELD_Q] : op;
+      ++_diagnostics.steps;
+      {
+        const uint8_t diag_op = op >= OP_GETFIELD_Q && op <= OP_LDC2_W_Q ? UNQUICKEN[op - OP_GETFIELD_Q] : op;
         _diagnostics.sampleVmOpcode(frame->owner, code, frame->name, code_size, pc, diag_op);
         if (_paint_depth && _paint_owner == _active)
           _diagnostics.sampleOpcode(frame->owner, code, frame->name, code_size, pc, diag_op);
-#endif
-        switch (op)
-        {
-          case 0x00:
-            ++pc;
-            continue;
-          case 0x01:
-            if (sp >= stack_limit) [[unlikely]]
-              goto slow_path;
-            *sp++ = {0, Kind::NIL};
-            ++pc;
-            continue;
-          case 0x02:
-          case 0x03:
-          case 0x04:
-          case 0x05:
-          case 0x06:
-          case 0x07:
-          case 0x08:
-            if (sp >= stack_limit) [[unlikely]]
-              goto slow_path;
-            *sp++ = {static_cast<uint32_t>(op - 3), Kind::INT};
-            ++pc;
-            continue;
-          case 0x0b:
-          case 0x0c:
-          case 0x0d:
-            if (sp >= stack_limit) [[unlikely]]
-              goto slow_path;
-            *sp++ = {op == 0x0b ? 0u : (op == 0x0c ? 0x3f800000u : 0x40000000u), Kind::INT};
-            ++pc;
-            continue;
-          case 0x10:
-            if (sp >= stack_limit) [[unlikely]]
-              goto slow_path;
-            *sp++ = {static_cast<uint32_t>(static_cast<int8_t>(code[pc + 1])), Kind::INT};
-            pc += 2;
-            continue;
-          case 0x11:
-            if (sp >= stack_limit) [[unlikely]]
-              goto slow_path;
-            *sp++ = {static_cast<uint32_t>(static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2])), Kind::INT};
-            pc += 3;
-            continue;
-          case 0x15:
-          {
-            const uint8_t idx = code[pc + 1];
-            if (idx >= max_locals || sp >= stack_limit || locals[idx].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            *sp++ = locals[idx];
-            pc += 2;
-            continue;
-          }
-          case 0x19:
-          {
-            const uint8_t idx = code[pc + 1];
-            if (idx >= max_locals || sp >= stack_limit || locals[idx].kind < Kind::NIL) [[unlikely]]
-              goto slow_path;
-            *sp++ = locals[idx];
-            pc += 2;
-            continue;
-          }
-          case 0x1a:
-          case 0x1b:
-          case 0x1c:
-          case 0x1d:
-          {
-            const uint8_t idx = op - 0x1a;
-            if (idx >= max_locals || sp >= stack_limit || locals[idx].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            *sp++ = locals[idx];
-            ++pc;
-            continue;
-          }
-          case 0x2a:
-          case 0x2b:
-          case 0x2c:
-          case 0x2d:
-          {
-            const uint8_t idx = op - 0x2a;
-            if (idx >= max_locals || sp >= stack_limit || locals[idx].kind < Kind::NIL) [[unlikely]]
-              goto slow_path;
-            *sp++ = locals[idx];
-            ++pc;
-            continue;
-          }
-          case 0x36:
-          {
-            const uint8_t idx = code[pc + 1];
-            if (idx >= max_locals || sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            locals[idx] = *--sp;
-            pc += 2;
-            continue;
-          }
-          case 0x3a:
-          {
-            const uint8_t idx = code[pc + 1];
-            if (idx >= max_locals || sp <= stack_base || sp[-1].kind < Kind::NIL) [[unlikely]]
-              goto slow_path;
-            locals[idx] = *--sp;
-            pc += 2;
-            continue;
-          }
-          case 0x3b:
-          case 0x3c:
-          case 0x3d:
-          case 0x3e:
-          {
-            const uint8_t idx = op - 0x3b;
-            if (idx >= max_locals || sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            locals[idx] = *--sp;
-            ++pc;
-            continue;
-          }
-          case 0x4b:
-          case 0x4c:
-          case 0x4d:
-          case 0x4e:
-          {
-            const uint8_t idx = op - 0x4b;
-            if (idx >= max_locals || sp <= stack_base || sp[-1].kind < Kind::NIL) [[unlikely]]
-              goto slow_path;
-            locals[idx] = *--sp;
-            ++pc;
-            continue;
-          }
-          case 0x2e:
-          case 0x32:
-          case 0x33:
-          case 0x34:
-          case 0x35:
-            if (sp - stack_base < 2 || !_heap.accessFast(op, sp - 2)) [[unlikely]]
-              goto slow_path;
-            --sp;
-            ++pc;
-            continue;
-          case 0x4f:
-          case 0x53:
-          case 0x54:
-          case 0x55:
-          case 0x56:
-            if (sp - stack_base < 3 || !_heap.accessFast(op, sp - 3)) [[unlikely]]
-              goto slow_path;
-            sp -= 3;
-            ++pc;
-            continue;
-          case 0x57:
-            if (sp <= stack_base || sp[-1].kind == Kind::WIDE_LOW) [[unlikely]]
-              goto slow_path;
-            --sp;
-            ++pc;
-            continue;
-          case 0x58:
-            if (sp - stack_base < 2 || sp[-2].kind == Kind::WIDE_LOW) [[unlikely]]
-              goto slow_path;
-            sp -= 2;
-            ++pc;
-            continue;
-          case 0x59:
-            if (sp <= stack_base || sp >= stack_limit || sp[-1].kind == Kind::WIDE_LOW) [[unlikely]]
-              goto slow_path;
-            *sp = sp[-1];
-            ++sp;
-            ++pc;
-            continue;
-          case 0x5a:
-            if (sp - stack_base < 2 || sp >= stack_limit || sp[-1].kind == Kind::WIDE_LOW || sp[-2].kind == Kind::WIDE_LOW) [[unlikely]]
-              goto slow_path;
-            sp[0] = sp[-1];
-            sp[-1] = sp[-2];
-            sp[-2] = sp[0];
-            ++sp;
-            ++pc;
-            continue;
-          case 0x5c:
-            if (sp - stack_base < 2 || sp + 2 > stack_limit || sp[-2].kind == Kind::WIDE_LOW) [[unlikely]]
-              goto slow_path;
-            sp[0] = sp[-2];
-            sp[1] = sp[-1];
-            sp += 2;
-            ++pc;
-            continue;
-          case 0x5f:
-            if (sp - stack_base < 2 || sp[-1].kind == Kind::WIDE_LOW || sp[-2].kind == Kind::WIDE_LOW) [[unlikely]]
-              goto slow_path;
-            std::swap(sp[-1], sp[-2]);
-            ++pc;
-            continue;
-          case 0x60:
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-2].bits += sp[-1].bits;
-            --sp;
-            ++pc;
-            continue;
-          case 0x64:
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-2].bits -= sp[-1].bits;
-            --sp;
-            ++pc;
-            continue;
-          case 0x68:
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-2].bits *= sp[-1].bits;
-            --sp;
-            ++pc;
-            continue;
-          case 0x6c:
-          case 0x70:
-          {
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT || !sp[-1].bits) [[unlikely]]
-              goto slow_path;
-            const int32_t left = static_cast<int32_t>(sp[-2].bits);
-            const int32_t right = static_cast<int32_t>(sp[-1].bits);
-            const int32_t res = (left == INT32_MIN && right == -1) ? (op == 0x6c ? INT32_MIN : 0) :
-                                (op == 0x6c ? left / right : left % right);
-            sp[-2].bits = static_cast<uint32_t>(res);
-            --sp;
-            ++pc;
-            continue;
-          }
-          case 0x74:
-            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-1].bits = 0u - sp[-1].bits;
-            ++pc;
-            continue;
-          case 0x78:
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-2].bits <<= sp[-1].bits & 31u;
-            --sp;
-            ++pc;
-            continue;
-          case 0x7a:
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-2].bits = static_cast<uint32_t>(static_cast<int32_t>(sp[-2].bits) >> (sp[-1].bits & 31u));
-            --sp;
-            ++pc;
-            continue;
-          case 0x7c:
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-2].bits >>= sp[-1].bits & 31u;
-            --sp;
-            ++pc;
-            continue;
-          case 0x7e:
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-2].bits &= sp[-1].bits;
-            --sp;
-            ++pc;
-            continue;
-          case 0x80:
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-2].bits |= sp[-1].bits;
-            --sp;
-            ++pc;
-            continue;
-          case 0x82:
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-2].bits ^= sp[-1].bits;
-            --sp;
-            ++pc;
-            continue;
-          case 0x84:
-          {
-            const uint8_t idx = code[pc + 1];
-            if (idx >= max_locals || locals[idx].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            locals[idx].bits += static_cast<uint32_t>(static_cast<int8_t>(code[pc + 2]));
-            pc += 3;
-            continue;
-          }
-          case 0x91:
-            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-1].bits = static_cast<uint32_t>(static_cast<int8_t>(sp[-1].bits));
-            ++pc;
-            continue;
-          case 0x92:
-            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-1].bits &= 0xffffu;
-            ++pc;
-            continue;
-          case 0x93:
-            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            sp[-1].bits = static_cast<uint32_t>(static_cast<int16_t>(sp[-1].bits));
-            ++pc;
-            continue;
-          case 0x99:
-          case 0x9a:
-          case 0x9b:
-          case 0x9c:
-          case 0x9d:
-          case 0x9e:
-          {
-            if (sp <= stack_base || sp[-1].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
-            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
-                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
-              goto slow_path;
-            const int32_t val = static_cast<int32_t>((--sp)->bits);
-            pc = compare(op - 0x99, val, 0) ? static_cast<uint32_t>(target) : pc + 3;
-            continue;
-          }
-          case 0x9f:
-          case 0xa0:
-          case 0xa1:
-          case 0xa2:
-          case 0xa3:
-          case 0xa4:
-          {
-            if (sp - stack_base < 2 || sp[-1].kind != Kind::INT || sp[-2].kind != Kind::INT) [[unlikely]]
-              goto slow_path;
-            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
-            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
-                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
-              goto slow_path;
-            const int32_t right = static_cast<int32_t>(sp[-1].bits);
-            const int32_t left = static_cast<int32_t>(sp[-2].bits);
-            sp -= 2;
-            pc = compare(op - 0x9f, left, right) ? static_cast<uint32_t>(target) : pc + 3;
-            continue;
-          }
-          case 0xa5:
-          case 0xa6:
-          {
-            if (sp - stack_base < 2 || sp[-1].kind < Kind::NIL || sp[-2].kind < Kind::NIL) [[unlikely]]
-              goto slow_path;
-            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
-            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
-                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
-              goto slow_path;
-            const bool equal = sp[-2].kind == sp[-1].kind && sp[-2].bits == sp[-1].bits;
-            sp -= 2;
-            pc = (equal == (op == 0xa5)) ? static_cast<uint32_t>(target) : pc + 3;
-            continue;
-          }
-          case 0xa7:
-          {
-            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
-            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
-                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
-              goto slow_path;
-            pc = static_cast<uint32_t>(target);
-            continue;
-          }
-          case 0xc6:
-          case 0xc7:
-          {
-            if (sp <= stack_base || sp[-1].kind < Kind::NIL) [[unlikely]]
-              goto slow_path;
-            const int32_t target = static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]);
-            if (target < 0 || static_cast<uint32_t>(target) >= code_size ||
-                !(boundaries[target / 8] & (1u << (target % 8)))) [[unlikely]]
-              goto slow_path;
-            const bool is_null = (--sp)->kind == Kind::NIL;
-            pc = (is_null == (op == 0xc6)) ? static_cast<uint32_t>(target) : pc + 3;
-            continue;
-          }
-          case 0xac:
-          {
-            if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active) ||
-                _depth < 2 || sp <= stack_base || sp[-1].kind != Kind::INT || frame->base >= _frames[_depth - 2].limit ||
-                frame->result.size() != 1) [[unlikely]]
-              goto slow_path;
-            const char rch = frame->result.front();
-            if (rch == 'V' || rch == 'F' || rch == 'J' || rch == 'D') [[unlikely]]
-              goto slow_path;
-            Slot res = sp[-1];
-            res.bits = narrowInteger(res.bits, rch);
-            _top = frame->base;
-            --_depth;
-            slots[_top++] = res;
-            reloadFrame();
-            continue;
-          }
-          case 0xb0:
-          {
-            if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active) ||
-                _depth < 2 || sp <= stack_base || sp[-1].kind < Kind::NIL || frame->base >= _frames[_depth - 2].limit ||
-                frame->result.size() <= 1) [[unlikely]]
-              goto slow_path;
-            const Slot res = sp[-1];
-            _top = frame->base;
-            --_depth;
-            slots[_top++] = res;
-            reloadFrame();
-            continue;
-          }
-          case 0xb1:
-            if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active) ||
-                frame->result != "V") [[unlikely]]
-              goto slow_path;
-            _top = frame->base;
-            --_depth;
-            if (!_depth)
-            {
-              frame_loaded = false;
-              if (finishWorkerIfDone())
-                return;
-              continue;
-            }
-            reloadFrame();
-            continue;
-          case 0xbe:
-          {
-            uint32_t len = 0;
-            if (sp <= stack_base || !_heap.arrayLength(sp[-1], len)) [[unlikely]]
-              goto slow_path;
-            sp[-1] = {len, Kind::INT};
-            ++pc;
-            continue;
-          }
-          case OP_GETFIELD_Q:
-          {
-            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
-            if (sp <= stack_base || sp[-1].kind != Kind::OBJECT || (entry.width == 2 && sp >= stack_limit)) [[unlikely]]
-              goto slow_path;
-            const Slot* val = _heap.field(sp[-1], entry.aux);
-            if (!val || val->kind == Kind::EMPTY) [[unlikely]]
-              goto slow_path;
-            sp[-1] = val[0];
-            if (entry.width == 2)
-              *sp++ = val[1];
-            pc += 3;
-            continue;
-          }
-          case OP_PUTFIELD_Q:
-          {
-            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
-            const uint16_t consumed = entry.width + 1u;
-            if (sp - stack_base < consumed || sp[-consumed].kind != Kind::OBJECT) [[unlikely]]
-              goto slow_path;
-            Slot* dst = _heap.field(sp[-consumed], entry.aux);
-            if (!dst || dst->kind == Kind::EMPTY) [[unlikely]]
-              goto slow_path;
-            sp -= consumed;
-            dst[0] = sp[1];
-            if (entry.extra)
-              dst[0].bits = narrowInteger(dst[0].bits, static_cast<char>(entry.extra));
-            if (entry.width == 2)
-              dst[1] = sp[2];
-            pc += 3;
-            continue;
-          }
-          case OP_GETSTATIC_Q:
-          {
-            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
-            if (sp + entry.width > stack_limit) [[unlikely]]
-              goto slow_path;
-            const Slot* val = static_cast<const Slot*>(entry.target);
-            sp[0] = val[0];
-            if (entry.width == 2)
-              sp[1] = val[1];
-            sp += entry.width;
-            pc += 3;
-            continue;
-          }
-          case OP_PUTSTATIC_Q:
-          {
-            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
-            if (sp - stack_base < entry.width) [[unlikely]]
-              goto slow_path;
-            sp -= entry.width;
-            Slot* dst = static_cast<Slot*>(entry.target);
-            dst[0] = sp[0];
-            if (entry.extra)
-              dst[0].bits = narrowInteger(dst[0].bits, static_cast<char>(entry.extra));
-            if (entry.width == 2)
-              dst[1] = sp[1];
-            pc += 3;
-            continue;
-          }
-          case OP_LDC_INT_Q:
-            if (sp >= stack_limit) [[unlikely]]
-              goto slow_path;
-            *sp++ = {pool[code[pc + 1]].aux, Kind::INT};
-            pc += 2;
-            continue;
-          case OP_LDC_INT_W_Q:
-            if (sp >= stack_limit) [[unlikely]]
-              goto slow_path;
-            *sp++ = {pool[(code[pc + 1] << 8) | code[pc + 2]].aux, Kind::INT};
-            pc += 3;
-            continue;
-          case OP_NEW_Q:
-          {
-            if (sp >= stack_limit) [[unlikely]]
-              goto slow_path;
-            frame->pc = pc;
-            _top = static_cast<uint16_t>(sp - slots);
-            const Slot obj = createObject(*static_cast<const LoadedClass*>(pool[(code[pc + 1] << 8) | code[pc + 2]].target));
-            if (obj.kind != Kind::OBJECT) [[unlikely]]
-              goto slow_path;
-            *sp++ = obj;
-            pc += 3;
-            continue;
-          }
-          case OP_INVOKESTATIC_Q:
-          {
-            const MethodInfo* m = static_cast<const MethodInfo*>(pool[(code[pc + 1] << 8) | code[pc + 2]].target);
-            if (sp - stack_base < m->args) [[unlikely]]
-              goto slow_path;
-            frame->instruction = pc;
-            frame->pc = pc + 3;
-            _top = static_cast<uint16_t>(sp - slots);
-            if (!enterFast(*m)) [[unlikely]]
-            {
-              frame->pc = pc;
-              goto slow_path;
-            }
-            reloadFrame();
-            continue;
-          }
-          case OP_INVOKESPECIAL_Q:
-          {
-            const MethodInfo* m = static_cast<const MethodInfo*>(pool[(code[pc + 1] << 8) | code[pc + 2]].target);
-            if (sp - stack_base < m->args || sp[-m->args].kind == Kind::NIL) [[unlikely]]
-              goto slow_path;
-            frame->instruction = pc;
-            frame->pc = pc + 3;
-            _top = static_cast<uint16_t>(sp - slots);
-            if (!enterFast(*m)) [[unlikely]]
-            {
-              frame->pc = pc;
-              goto slow_path;
-            }
-            reloadFrame();
-            continue;
-          }
-          case OP_INVOKEVIRTUAL_Q:
-          {
-            const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
-            const MethodInfo* m = static_cast<const MethodInfo*>(entry.target);
-            if (sp - stack_base < m->args || sp[-m->args].kind != Kind::OBJECT || _heap.classOf(sp[-m->args]) != entry.cached_class) [[unlikely]]
-              goto slow_path;
-            frame->instruction = pc;
-            frame->pc = pc + 3;
-            _top = static_cast<uint16_t>(sp - slots);
-            if (!enterFast(*m)) [[unlikely]]
-            {
-              frame->pc = pc;
-              goto slow_path;
-            }
-            reloadFrame();
-            continue;
-          }
-          default:
-            break;
-        }
       }
+#endif
+      goto* DISPATCH[op];
 
+    op_nop:
+      ++pc;
+      goto next_op;
+    op_aconst_null:
+      *sp++ = {0, Kind::NIL};
+      ++pc;
+      goto next_op;
+    op_iconst:
+      *sp++ = {static_cast<uint32_t>(op - 3), Kind::INT};
+      ++pc;
+      goto next_op;
+    op_lconst:
+      sp[0] = {0, Kind::LONG_HIGH};
+      sp[1] = {op == 0x0a ? 1u : 0u, Kind::WIDE_LOW};
+      sp += 2;
+      ++pc;
+      goto next_op;
+    op_fconst:
+      *sp++ = {op == 0x0b ? 0u : (op == 0x0c ? 0x3f800000u : 0x40000000u), Kind::INT};
+      ++pc;
+      goto next_op;
+    op_bipush:
+      *sp++ = {static_cast<uint32_t>(static_cast<int8_t>(code[pc + 1])), Kind::INT};
+      pc += 2;
+      goto next_op;
+    op_sipush:
+      *sp++ = {static_cast<uint32_t>(static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2])), Kind::INT};
+      pc += 3;
+      goto next_op;
+    op_iload:
+      *sp++ = locals[code[pc + 1]];
+      pc += 2;
+      goto next_op;
+    op_lload:
+    {
+      const uint8_t idx = code[pc + 1];
+      sp[0] = locals[idx];
+      sp[1] = locals[idx + 1u];
+      sp += 2;
+      pc += 2;
+      goto next_op;
+    }
+    op_aload:
+      *sp++ = locals[code[pc + 1]];
+      pc += 2;
+      goto next_op;
+    op_iload_n:
+      *sp++ = locals[op - 0x1a];
+      ++pc;
+      goto next_op;
+    op_lload_n:
+    {
+      const uint8_t idx = op - 0x1e;
+      sp[0] = locals[idx];
+      sp[1] = locals[idx + 1u];
+      sp += 2;
+      ++pc;
+      goto next_op;
+    }
+    op_aload_n:
+      *sp++ = locals[op - 0x2a];
+      ++pc;
+      goto next_op;
+    op_istore:
+      locals[code[pc + 1]] = *--sp;
+      pc += 2;
+      goto next_op;
+    op_lstore:
+    {
+      const uint8_t idx = code[pc + 1];
+      sp -= 2;
+      locals[idx] = sp[0];
+      locals[idx + 1u] = sp[1];
+      pc += 2;
+      goto next_op;
+    }
+    op_astore:
+      locals[code[pc + 1]] = *--sp;
+      pc += 2;
+      goto next_op;
+    op_istore_n:
+      locals[op - 0x3b] = *--sp;
+      ++pc;
+      goto next_op;
+    op_lstore_n:
+    {
+      const uint8_t idx = op - 0x3f;
+      sp -= 2;
+      locals[idx] = sp[0];
+      locals[idx + 1u] = sp[1];
+      ++pc;
+      goto next_op;
+    }
+    op_astore_n:
+      locals[op - 0x4b] = *--sp;
+      ++pc;
+      goto next_op;
+    op_aload_arr:
+      if (!_heap.accessFast(op, sp - 2)) [[unlikely]]
+        goto slow_path;
+      --sp;
+      ++pc;
+      goto next_op;
+    op_astore_arr:
+      if (!_heap.accessFast(op, sp - 3)) [[unlikely]]
+        goto slow_path;
+      sp -= 3;
+      ++pc;
+      goto next_op;
+    op_pop:
+      --sp;
+      ++pc;
+      goto next_op;
+    op_pop2:
+      sp -= 2;
+      ++pc;
+      goto next_op;
+    op_dup:
+      *sp = sp[-1];
+      ++sp;
+      ++pc;
+      goto next_op;
+    op_dup_x1:
+      sp[0] = sp[-1];
+      sp[-1] = sp[-2];
+      sp[-2] = sp[0];
+      ++sp;
+      ++pc;
+      goto next_op;
+    op_dup2:
+      sp[0] = sp[-2];
+      sp[1] = sp[-1];
+      sp += 2;
+      ++pc;
+      goto next_op;
+    op_swap:
+      std::swap(sp[-1], sp[-2]);
+      ++pc;
+      goto next_op;
+    op_iadd:
+      sp[-2].bits += sp[-1].bits;
+      --sp;
+      ++pc;
+      goto next_op;
+    op_isub:
+      sp[-2].bits -= sp[-1].bits;
+      --sp;
+      ++pc;
+      goto next_op;
+    op_imul:
+      sp[-2].bits *= sp[-1].bits;
+      --sp;
+      ++pc;
+      goto next_op;
+    op_idiv_rem:
+    {
+      if (!sp[-1].bits) [[unlikely]]
+        goto slow_path;
+      const int32_t left = static_cast<int32_t>(sp[-2].bits);
+      const int32_t right = static_cast<int32_t>(sp[-1].bits);
+      const int32_t res = (left == INT32_MIN && right == -1) ? (op == 0x6c ? INT32_MIN : 0) :
+                          (op == 0x6c ? left / right : left % right);
+      sp[-2].bits = static_cast<uint32_t>(res);
+      --sp;
+      ++pc;
+      goto next_op;
+    }
+    op_ineg:
+      sp[-1].bits = 0u - sp[-1].bits;
+      ++pc;
+      goto next_op;
+    op_ishl:
+      sp[-2].bits <<= sp[-1].bits & 31u;
+      --sp;
+      ++pc;
+      goto next_op;
+    op_ishr:
+      sp[-2].bits = static_cast<uint32_t>(static_cast<int32_t>(sp[-2].bits) >> (sp[-1].bits & 31u));
+      --sp;
+      ++pc;
+      goto next_op;
+    op_iushr:
+      sp[-2].bits >>= sp[-1].bits & 31u;
+      --sp;
+      ++pc;
+      goto next_op;
+    op_iand:
+      sp[-2].bits &= sp[-1].bits;
+      --sp;
+      ++pc;
+      goto next_op;
+    op_ior:
+      sp[-2].bits |= sp[-1].bits;
+      --sp;
+      ++pc;
+      goto next_op;
+    op_ixor:
+      sp[-2].bits ^= sp[-1].bits;
+      --sp;
+      ++pc;
+      goto next_op;
+    op_iinc:
+      locals[code[pc + 1]].bits += static_cast<uint32_t>(static_cast<int8_t>(code[pc + 2]));
+      pc += 3;
+      goto next_op;
+    op_lalu:
+    {
+      uint64_t left = longBits(sp - 4);
+      const uint64_t right = longBits(sp - 2);
+      if (op == 0x61)
+        left += right;
+      else if (op == 0x65)
+        left -= right;
+      else if (op == 0x69)
+        left *= right;
+      else if (op == 0x6d || op == 0x71)
+      {
+        if (!right) [[unlikely]]
+          goto slow_path;
+        const int64_t a = static_cast<int64_t>(left);
+        const int64_t b = static_cast<int64_t>(right);
+        left = (a == INT64_MIN && b == -1) ? (op == 0x6d ? static_cast<uint64_t>(INT64_MIN) : 0ull) :
+               static_cast<uint64_t>(op == 0x6d ? a / b : a % b);
+      }
+      else if (op == 0x7f)
+        left &= right;
+      else if (op == 0x81)
+        left |= right;
+      else
+        left ^= right;
+      setLong(sp - 4, left);
+      sp -= 2;
+      ++pc;
+      goto next_op;
+    }
+    op_lneg:
+      setLong(sp - 2, 0ull - longBits(sp - 2));
+      ++pc;
+      goto next_op;
+    op_lshift:
+    {
+      const uint32_t shift = sp[-1].bits & 63u;
+      uint64_t val = longBits(sp - 3);
+      if (op == 0x79)
+        val <<= shift;
+      else if (op == 0x7b)
+        val = static_cast<uint64_t>(static_cast<int64_t>(val) >> shift);
+      else
+        val >>= shift;
+      setLong(sp - 3, val);
+      --sp;
+      ++pc;
+      goto next_op;
+    }
+    op_i2l:
+    {
+      const int64_t val = static_cast<int32_t>(sp[-1].bits);
+      setLong(sp - 1, static_cast<uint64_t>(val));
+      ++sp;
+      ++pc;
+      goto next_op;
+    }
+    op_l2i:
+      sp[-2] = {sp[-1].bits, Kind::INT};
+      --sp;
+      ++pc;
+      goto next_op;
+    op_lcmp:
+    {
+      const int64_t a = static_cast<int64_t>(longBits(sp - 4));
+      const int64_t b = static_cast<int64_t>(longBits(sp - 2));
+      sp[-4] = {static_cast<uint32_t>((a > b) - (a < b)), Kind::INT};
+      sp -= 3;
+      ++pc;
+      goto next_op;
+    }
+    op_i2b:
+      sp[-1].bits = static_cast<uint32_t>(static_cast<int8_t>(sp[-1].bits));
+      ++pc;
+      goto next_op;
+    op_i2c:
+      sp[-1].bits &= 0xffffu;
+      ++pc;
+      goto next_op;
+    op_i2s:
+      sp[-1].bits = static_cast<uint32_t>(static_cast<int16_t>(sp[-1].bits));
+      ++pc;
+      goto next_op;
+    op_ifz:
+    {
+      const int32_t val = static_cast<int32_t>((--sp)->bits);
+      pc = compare(op - 0x99, val, 0) ? static_cast<uint32_t>(static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2])) : pc + 3;
+      goto next_op;
+    }
+    op_if_icmp:
+    {
+      const int32_t right = static_cast<int32_t>(sp[-1].bits);
+      const int32_t left = static_cast<int32_t>(sp[-2].bits);
+      sp -= 2;
+      pc = compare(op - 0x9f, left, right) ? static_cast<uint32_t>(static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2])) : pc + 3;
+      goto next_op;
+    }
+    op_if_acmp:
+    {
+      const bool equal = sp[-2].kind == sp[-1].kind && sp[-2].bits == sp[-1].bits;
+      sp -= 2;
+      pc = (equal == (op == 0xa5)) ? static_cast<uint32_t>(static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2])) : pc + 3;
+      goto next_op;
+    }
+    op_goto:
+      pc = static_cast<uint32_t>(static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2]));
+      goto next_op;
+    op_tableswitch:
+    {
+      const uint32_t key = sp[-1].bits;
+      const uint8_t* table = code + ((pc + 4u) & ~3u);
+      const uint32_t low = big32(table + 4);
+      const uint32_t offset = (key - low <= big32(table + 8) - low) ? big32(table + 12 + (key - low) * 4) : big32(table);
+      const uint32_t target = pc + offset;
+      if (target >= code_size || !(frame->boundaries[target >> 3] & (1u << (target & 7)))) [[unlikely]]
+        goto slow_path;
+      --sp;
+      pc = target;
+      goto next_op;
+    }
+    op_ifnull:
+    {
+      const bool is_null = (--sp)->kind == Kind::NIL;
+      pc = (is_null == (op == 0xc6)) ? static_cast<uint32_t>(static_cast<int32_t>(pc) + static_cast<int16_t>((code[pc + 1] << 8) | code[pc + 2])) : pc + 3;
+      goto next_op;
+    }
+    op_lreturn:
+    {
+      if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active) || _depth < 2) [[unlikely]]
+        goto slow_path;
+      const Slot hi = sp[-2];
+      const Slot lo = sp[-1];
+      _top = frame->base;
+      --_depth;
+      slots[_top++] = hi;
+      slots[_top++] = lo;
+      reloadFrame();
+      if (has_pending) [[unlikely]]
+      {
+        i += burst_limit - burst;
+        continue;
+      }
+      goto next_op;
+    }
+    op_ireturn:
+    {
+      if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active) || _depth < 2) [[unlikely]]
+        goto slow_path;
+      const char rch = frame->result.front();
+      Slot res = sp[-1];
+      if (rch != 'I') [[unlikely]]
+        res.bits = narrowInteger(res.bits, rch);
+      _top = frame->base;
+      --_depth;
+      slots[_top++] = res;
+      reloadFrame();
+      if (has_pending) [[unlikely]]
+      {
+        i += burst_limit - burst;
+        continue;
+      }
+      goto next_op;
+    }
+    op_areturn:
+    {
+      if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active) || _depth < 2) [[unlikely]]
+        goto slow_path;
+      const Slot res = sp[-1];
+      _top = frame->base;
+      --_depth;
+      slots[_top++] = res;
+      reloadFrame();
+      if (has_pending) [[unlikely]]
+      {
+        i += burst_limit - burst;
+        continue;
+      }
+      goto next_op;
+    }
+    op_return:
+      if (frame->monitor_acquired || frame->is_clinit || (_depth == _paint_depth && _paint_owner == _active)) [[unlikely]]
+        goto slow_path;
+      _top = frame->base;
+      --_depth;
+      if (!_depth) [[unlikely]]
+      {
+        frame_loaded = false;
+        if (finishWorkerIfDone())
+          return;
+        i += burst_limit - burst;
+        continue;
+      }
+      reloadFrame();
+      if (has_pending) [[unlikely]]
+      {
+        i += burst_limit - burst;
+        continue;
+      }
+      goto next_op;
+    op_arraylength:
+    {
+      uint32_t len = 0;
+      if (!_heap.arrayLength(sp[-1], len)) [[unlikely]]
+        goto slow_path;
+      sp[-1] = {len, Kind::INT};
+      ++pc;
+      goto next_op;
+    }
+    op_getfield_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      if (sp[-1].kind != Kind::OBJECT) [[unlikely]]
+        goto slow_path;
+      const Slot* val = _heap.fieldFast(sp[-1].bits, entry.aux);
+      if (!val || val->kind == Kind::EMPTY) [[unlikely]]
+        goto slow_path;
+      sp[-1] = val[0];
+      if (entry.width == 2) [[unlikely]]
+        *sp++ = val[1];
+      pc += 3;
+      goto next_op;
+    }
+    op_putfield_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      const uint16_t consumed = entry.width + 1u;
+      if (sp[-consumed].kind != Kind::OBJECT) [[unlikely]]
+        goto slow_path;
+      Slot* dst = _heap.fieldFast(sp[-consumed].bits, entry.aux);
+      if (!dst || dst->kind == Kind::EMPTY) [[unlikely]]
+        goto slow_path;
+      sp -= consumed;
+      dst[0] = sp[1];
+      if (entry.extra) [[unlikely]]
+        dst[0].bits = narrowInteger(dst[0].bits, static_cast<char>(entry.extra));
+      if (entry.width == 2) [[unlikely]]
+        dst[1] = sp[2];
+      pc += 3;
+      goto next_op;
+    }
+    op_getstatic_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      const Slot* val = static_cast<const Slot*>(entry.target);
+      sp[0] = val[0];
+      if (entry.width == 2) [[unlikely]]
+        sp[1] = val[1];
+      sp += entry.width;
+      pc += 3;
+      goto next_op;
+    }
+    op_putstatic_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      sp -= entry.width;
+      Slot* dst = static_cast<Slot*>(entry.target);
+      dst[0] = sp[0];
+      if (entry.extra) [[unlikely]]
+        dst[0].bits = narrowInteger(dst[0].bits, static_cast<char>(entry.extra));
+      if (entry.width == 2) [[unlikely]]
+        dst[1] = sp[1];
+      pc += 3;
+      goto next_op;
+    }
+    op_ldc_int_q:
+      *sp++ = {pool[code[pc + 1]].aux, Kind::INT};
+      pc += 2;
+      goto next_op;
+    op_ldc_int_w_q:
+      *sp++ = {pool[(code[pc + 1] << 8) | code[pc + 2]].aux, Kind::INT};
+      pc += 3;
+      goto next_op;
+    op_ldc2_w_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      sp[0] = {entry.aux, entry.width ? Kind::LONG_HIGH : Kind::DOUBLE_HIGH};
+      sp[1] = {static_cast<uint32_t>(reinterpret_cast<uintptr_t>(entry.target)), Kind::WIDE_LOW};
+      sp += 2;
+      pc += 3;
+      goto next_op;
+    }
+    op_new_q:
+    {
+      frame->pc = pc;
+      _top = static_cast<uint16_t>(sp - slots);
+      const Slot obj = createObject(*static_cast<const LoadedClass*>(pool[(code[pc + 1] << 8) | code[pc + 2]].target));
+      if (obj.kind != Kind::OBJECT) [[unlikely]]
+        goto slow_path;
+      *sp++ = obj;
+      pc += 3;
+      goto next_op;
+    }
+    op_invokestatic_q:
+    {
+      const MethodInfo* m = static_cast<const MethodInfo*>(pool[(code[pc + 1] << 8) | code[pc + 2]].target);
+      frame->instruction = pc;
+      frame->pc = pc + 3;
+      _top = static_cast<uint16_t>(sp - slots);
+      if (!enterFast(*m)) [[unlikely]]
+      {
+        frame->pc = pc;
+        goto slow_path;
+      }
+      reloadFrame();
+      goto next_op;
+    }
+    op_invokespecial_q:
+    {
+      const MethodInfo* m = static_cast<const MethodInfo*>(pool[(code[pc + 1] << 8) | code[pc + 2]].target);
+      if (sp[-m->args].kind == Kind::NIL) [[unlikely]]
+        goto slow_path;
+      frame->instruction = pc;
+      frame->pc = pc + 3;
+      _top = static_cast<uint16_t>(sp - slots);
+      if (!enterFast(*m)) [[unlikely]]
+      {
+        frame->pc = pc;
+        goto slow_path;
+      }
+      reloadFrame();
+      goto next_op;
+    }
+    op_invokevirtual_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      const MethodInfo* m = static_cast<const MethodInfo*>(entry.target);
+      if (sp[-m->args].kind != Kind::OBJECT || _heap.classOf(sp[-m->args]) != entry.cached_class) [[unlikely]]
+        goto slow_path;
+      frame->instruction = pc;
+      frame->pc = pc + 3;
+      _top = static_cast<uint16_t>(sp - slots);
+      if (!enterFast(*m)) [[unlikely]]
+      {
+        frame->pc = pc;
+        goto slow_path;
+      }
+      reloadFrame();
+      goto next_op;
+    }
+    op_graphics_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      const auto gop = static_cast<GraphicsOp>(entry.extra);
+      if (gop == GraphicsOp::SET_COLOR_1)
+      {
+        if (sp[-2].kind != Kind::PEN) [[unlikely]]
+          goto slow_path;
+        GraphicsState* state = sp[-2].bits == UINT32_MAX ? &_screen : _heap.graphics(sp[-2]);
+        if (!state) [[unlikely]]
+          goto slow_path;
+        state->rgb = sp[-1].bits & 0xffffffu;
+        state->alpha = 255;
+        sp -= 2;
+        pc += 3;
+        goto next_op;
+      }
+      if (gop == GraphicsOp::SET_COLOR_3)
+      {
+        if (sp[-4].kind != Kind::PEN || (sp[-3].bits | sp[-2].bits | sp[-1].bits) > 255u) [[unlikely]]
+          goto slow_path;
+        GraphicsState* state = sp[-4].bits == UINT32_MAX ? &_screen : _heap.graphics(sp[-4]);
+        if (!state) [[unlikely]]
+          goto slow_path;
+        state->rgb = (sp[-3].bits << 16) | (sp[-2].bits << 8) | sp[-1].bits;
+        state->alpha = 255;
+        sp -= 4;
+        pc += 3;
+        goto next_op;
+      }
+      if (gop == GraphicsOp::TRANSLATE)
+      {
+        if (sp[-3].kind != Kind::PEN) [[unlikely]]
+          goto slow_path;
+        GraphicsState* state = sp[-3].bits == UINT32_MAX ? &_screen : _heap.graphics(sp[-3]);
+        if (!state) [[unlikely]]
+          goto slow_path;
+        state->translate_x += sp[-2].bits;
+        state->translate_y += sp[-1].bits;
+        sp -= 3;
+        pc += 3;
+        goto next_op;
+      }
+      frame->instruction = pc;
+      frame->pc = pc + 3;
+      _top = static_cast<uint16_t>(sp - slots);
+#if JME_DIAGNOSTICS_ENABLED
+      if (_paint_depth && _paint_owner == _active)
+        ++_diagnostics.paint_graphics_calls;
+      const uint32_t graphics_started = diagnosticMicros();
+#endif
+      const bool ok = drawOp(gop, static_cast<uint16_t>(sp - stack_base));
+#if JME_DIAGNOSTICS_ENABLED
+      _diagnostics.graphics_us += static_cast<uint32_t>(diagnosticMicros()) - graphics_started;
+      ++_diagnostics.graphics_calls;
+#endif
+      if (!ok) [[unlikely]]
+      {
+        frame->pc = pc;
+        goto slow_path;
+      }
+      if (_depth != static_cast<uint16_t>(frame - _frames.get() + 1) || frame->pc != pc + 3) [[unlikely]]
+      {
+        if (_depth)
+          reloadFrame();
+        else
+          frame_loaded = false;
+        i += burst_limit - burst;
+        continue;
+      }
+      sp = slots + _top;
+      pc += 3;
+      goto next_op;
+    }
+    op_native_virtual_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      const auto nop = static_cast<NativeQuickOp>(entry.extra);
+      if (nop >= NativeQuickOp::DATA_READ_1 && nop <= NativeQuickOp::DATA_READ_INT)
+      {
+        const Slot ref = sp[-1];
+        if (ref.kind != Kind::OBJECT || _heap.classOf(ref) != entry.cached_class) [[unlikely]]
+          goto slow_path;
+        const Slot inner = _heap.fieldFast(ref.bits, 0)[0];
+        if (inner.kind != Kind::OBJECT || _heap.classOf(inner) != entry.target) [[unlikely]]
+          goto slow_path;
+        Slot* fields = _heap.fieldFast(inner.bits, 0);
+        if (fields[0].kind != Kind::ARRAY || fields[1].kind != Kind::INT) [[unlikely]]
+          goto slow_path;
+        uint32_t size = 0;
+        const uint8_t* bytes = _heap.bytes(fields[0], size);
+        const uint32_t limit = entry.width && fields[2].kind == Kind::INT ? std::min(size, fields[2].bits) : size;
+        uint32_t& pos = fields[1].bits;
+        if (!bytes || pos > limit) [[unlikely]]
+          goto slow_path;
+        if (nop == NativeQuickOp::DATA_READ_1)
+        {
+          sp[-1] = {pos < limit ? static_cast<uint32_t>(bytes[pos++]) : UINT32_MAX, Kind::INT};
+          pc += 3;
+          goto next_op;
+        }
+        const uint32_t need = nop == NativeQuickOp::DATA_READ_INT ? 4u :
+            (nop >= NativeQuickOp::DATA_READ_SHORT ? 2u : 1u);
+        if (limit - pos < need) [[unlikely]]
+          goto slow_path;
+        uint32_t val = 0;
+        if (need == 1u)
+        {
+          val = bytes[pos++];
+          if (nop == NativeQuickOp::DATA_READ_BYTE && (val & 0x80u))
+            val |= 0xffffff00u;
+          else if (nop == NativeQuickOp::DATA_READ_BOOL)
+            val = val != 0;
+        }
+        else if (need == 2u)
+        {
+          val = (static_cast<uint32_t>(bytes[pos]) << 8) | bytes[pos + 1];
+          pos += 2;
+          if (nop == NativeQuickOp::DATA_READ_SHORT && (val & 0x8000u))
+            val |= 0xffff0000u;
+        }
+        else
+        {
+          val = (static_cast<uint32_t>(bytes[pos]) << 24) | (static_cast<uint32_t>(bytes[pos + 1]) << 16) |
+                (static_cast<uint32_t>(bytes[pos + 2]) << 8) | bytes[pos + 3];
+          pos += 4;
+        }
+        sp[-1] = {val, Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::STREAM_READ_1)
+      {
+        const Slot ref = sp[-1];
+        if (ref.kind != Kind::OBJECT || _heap.classOf(ref) != entry.cached_class) [[unlikely]]
+          goto slow_path;
+        Slot* fields = _heap.fieldFast(ref.bits, 0);
+        if (fields[0].kind != Kind::ARRAY || fields[1].kind != Kind::INT) [[unlikely]]
+          goto slow_path;
+        uint32_t size = 0;
+        const uint8_t* bytes = _heap.bytes(fields[0], size);
+        const uint32_t limit = entry.width && fields[2].kind == Kind::INT ? std::min(size, fields[2].bits) : size;
+        uint32_t& pos = fields[1].bits;
+        if (!bytes || pos > limit) [[unlikely]]
+          goto slow_path;
+        sp[-1] = {pos < limit ? static_cast<uint32_t>(bytes[pos++]) : UINT32_MAX, Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::IMAGE_GET_WIDTH || nop == NativeQuickOp::IMAGE_GET_HEIGHT)
+      {
+        const ImageData img = _heap.image(sp[-1]);
+        if (!img.pixels) [[unlikely]]
+          goto slow_path;
+        sp[-1] = {nop == NativeQuickOp::IMAGE_GET_WIDTH ? img.width : img.height, Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::CANVAS_GET_WIDTH)
+      {
+        const Slot ref = sp[-1];
+        if (ref.kind != Kind::OBJECT || _heap.classOf(ref) != entry.cached_class) [[unlikely]]
+          goto slow_path;
+        sp[-1] = {_width, Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::CANVAS_GET_HEIGHT)
+      {
+        const Slot ref = sp[-1];
+        if (ref.kind != Kind::OBJECT || _heap.classOf(ref) != entry.cached_class) [[unlikely]]
+          goto slow_path;
+        uint16_t h = _height;
+        if (entry.width && _height > COMMAND_HEIGHT)
+        {
+          const Slot* f = _heap.fieldFast(ref.bits, entry.width == 2u ? 2u : 0u);
+          if (f && !f[2].bits && (entry.width != 2u || f[1].kind == Kind::ARRAY))
+            h = _height - COMMAND_HEIGHT;
+        }
+        sp[-1] = {h, Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::RANDOM_NEXT_INT_0)
+      {
+        const Slot ref = sp[-1];
+        if (ref.kind != Kind::OBJECT || _heap.classOf(ref) != entry.cached_class) [[unlikely]]
+          goto slow_path;
+        Slot* seed = _heap.fieldFast(ref.bits, 0);
+        if (!seed || seed[0].kind != Kind::LONG_HIGH || seed[1].kind != Kind::WIDE_LOW) [[unlikely]]
+          goto slow_path;
+        const uint64_t next = (longBits(seed) * 0x5deece66dULL + 11ULL) & ((1ULL << 48) - 1);
+        setLong(seed, next);
+        sp[-1] = {static_cast<uint32_t>(next >> 16), Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::RANDOM_NEXT_INT_1)
+      {
+        const Slot ref = sp[-2];
+        const uint32_t bound = sp[-1].bits;
+        if (ref.kind != Kind::OBJECT || _heap.classOf(ref) != entry.cached_class || !bound || bound > INT32_MAX) [[unlikely]]
+          goto slow_path;
+        Slot* seed = _heap.fieldFast(ref.bits, 0);
+        if (!seed || seed[0].kind != Kind::LONG_HIGH || seed[1].kind != Kind::WIDE_LOW) [[unlikely]]
+          goto slow_path;
+        uint64_t s = longBits(seed);
+        uint32_t val;
+        if (!(bound & (bound - 1)))
+        {
+          s = (s * 0x5deece66dULL + 11ULL) & ((1ULL << 48) - 1);
+          val = static_cast<uint32_t>((static_cast<uint64_t>(bound) * static_cast<uint32_t>(s >> 17)) >> 31);
+        }
+        else
+        {
+          uint32_t bits;
+          do
+          {
+            s = (s * 0x5deece66dULL + 11ULL) & ((1ULL << 48) - 1);
+            bits = static_cast<uint32_t>(s >> 17);
+            val = bits % bound;
+          } while (bits - val + (bound - 1) >= 0x80000000u);
+        }
+        setLong(seed, s);
+        sp[-2] = {val, Kind::INT};
+        --sp;
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::VECTOR_ELEMENT_AT)
+      {
+        const Slot ref = sp[-2];
+        if (ref.kind != Kind::OBJECT || _heap.classOf(ref) != entry.cached_class) [[unlikely]]
+          goto slow_path;
+        const Slot* fields = _heap.fieldFast(ref.bits, 0);
+        const uint32_t idx = sp[-1].bits;
+        if (fields[1].kind != Kind::INT || idx >= fields[1].bits || fields[0].kind != Kind::ARRAY) [[unlikely]]
+          goto slow_path;
+        uint32_t cap = 0;
+        const Slot* data = _heap.references(fields[0], cap);
+        if (!data || idx >= cap) [[unlikely]]
+          goto slow_path;
+        sp[-2] = data[idx];
+        --sp;
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::VECTOR_SIZE || nop == NativeQuickOp::VECTOR_IS_EMPTY)
+      {
+        const Slot ref = sp[-1];
+        if (ref.kind != Kind::OBJECT || _heap.classOf(ref) != entry.cached_class) [[unlikely]]
+          goto slow_path;
+        const Slot* fields = _heap.fieldFast(ref.bits, 0);
+        if (fields[1].kind != Kind::INT) [[unlikely]]
+          goto slow_path;
+        sp[-1] = {nop == NativeQuickOp::VECTOR_SIZE ? fields[1].bits : (fields[1].bits == 0 ? 1u : 0u), Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::STRING_LENGTH)
+      {
+        if (sp[-1].kind != Kind::STRING) [[unlikely]]
+          goto slow_path;
+        sp[-1] = {static_cast<uint32_t>(_heap.stringValue(sp[-1]).size()), Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::STRING_CHAR_AT)
+      {
+        if (sp[-2].kind != Kind::STRING) [[unlikely]]
+          goto slow_path;
+        const auto text = _heap.stringValue(sp[-2]);
+        const uint32_t idx = sp[-1].bits;
+        if (idx >= text.size()) [[unlikely]]
+          goto slow_path;
+        sp[-2] = {text[idx], Kind::INT};
+        --sp;
+        pc += 3;
+        goto next_op;
+      }
+      goto slow_path;
+    }
+    op_native_static_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      const auto nop = static_cast<NativeQuickOp>(entry.extra);
+      if (nop == NativeQuickOp::MATH_ABS_I)
+      {
+        const int32_t v = static_cast<int32_t>(sp[-1].bits);
+        sp[-1].bits = v < 0 ? 0u - sp[-1].bits : sp[-1].bits;
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::MATH_MIN_I)
+      {
+        const int32_t a = static_cast<int32_t>(sp[-2].bits);
+        const int32_t b = static_cast<int32_t>(sp[-1].bits);
+        sp[-2].bits = static_cast<uint32_t>(a < b ? a : b);
+        --sp;
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::MATH_MAX_I)
+      {
+        const int32_t a = static_cast<int32_t>(sp[-2].bits);
+        const int32_t b = static_cast<int32_t>(sp[-1].bits);
+        sp[-2].bits = static_cast<uint32_t>(a > b ? a : b);
+        --sp;
+        pc += 3;
+        goto next_op;
+      }
+      if (nop == NativeQuickOp::THREAD_YIELD)
+      {
+        pc += 3;
+        const bool other_ready = _workers.size() > 1 || (!_active && !_workers.empty()) ||
+            (_active && (_stage != Stage::PAINT || !_dirty.empty() || !_serial_calls.empty() ||
+                         _event_count || !_media_events.empty() || _bluetooth_inquiry_ready ||
+                         _pressed || _repeat || _held != _delivered || _active->depth));
+        if (other_ready)
+        {
+          _yielded = true;
+          frame->pc = pc;
+          _top = static_cast<uint16_t>(sp - slots);
+          i += burst_limit - burst;
+          break;
+        }
+        goto next_op;
+      }
+      goto slow_path;
+    }
+    op_checkcast_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      const Slot v = sp[-1];
+      if (v.kind == Kind::NIL || (v.kind == Kind::OBJECT && _heap.classOf(v) == entry.cached_class)) [[likely]]
+      {
+        pc += 3;
+        goto next_op;
+      }
+      goto slow_path;
+    }
+    op_instanceof_q:
+    {
+      const ResolvedEntry& entry = pool[(code[pc + 1] << 8) | code[pc + 2]];
+      const Slot v = sp[-1];
+      if (v.kind == Kind::NIL)
+      {
+        sp[-1] = {0, Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      if (v.kind == Kind::OBJECT && _heap.classOf(v) == entry.cached_class) [[likely]]
+      {
+        sp[-1] = {1, Kind::INT};
+        pc += 3;
+        goto next_op;
+      }
+      goto slow_path;
+    }
+    op_slow:
     slow_path:
+      i += burst_limit - burst;
+    slow_path_direct:
       frame->pc = pc;
       _top = static_cast<uint16_t>(sp - slots);
       {
         const uint32_t err_pc = frame->image_pending || frame->object_pending || frame->append_pending || frame->stream_op != StreamOp::NONE ? frame->instruction : frame->pc;
-        if (!step(*frame)) [[unlikely]]
+#if JME_DIAGNOSTICS_ENABLED
+        const ClassFile* slow_owner = frame->owner;
+        const uint8_t* slow_code = frame->code.bytes;
+        const uint32_t slow_size = frame->code.size;
+        const uint8_t slow_raw = err_pc < slow_size ? slow_code[err_pc] : 0;
+        const uint8_t slow_op = slow_raw >= OP_GETFIELD_Q && slow_raw <= OP_LDC2_W_Q ? UNQUICKEN[slow_raw - OP_GETFIELD_Q] : slow_raw;
+        const uint32_t slow_started = diagnosticMicros();
+#endif
+        const bool step_ok = step(*frame);
+#if JME_DIAGNOSTICS_ENABLED
+        const uint32_t slow_elapsed = static_cast<uint32_t>(diagnosticMicros()) - slow_started;
+        std::string_view slow_call_owner;
+        std::string_view slow_call_name;
+        if (slow_op >= 0xb6 && slow_op <= 0xb9 && err_pc + 2 < slow_size)
+        {
+          const MemberRef m = slow_owner->memberRef((slow_code[err_pc + 1] << 8) | slow_code[err_pc + 2], slow_op);
+          slow_call_owner = m.owner;
+          slow_call_name = m.name;
+        }
+        _diagnostics.recordSlowPath(slow_op, slow_elapsed, slow_call_owner, slow_call_name);
+#endif
+        if (!step_ok) [[unlikely]]
         {
           const auto owner = frame->owner->getName();
           const uint8_t raw_op = err_pc < frame->code.size ? frame->code.bytes[err_pc] : 0;
-          const uint8_t op = raw_op >= OP_GETFIELD_Q && raw_op <= OP_INVOKEVIRTUAL_Q ? UNQUICKEN[raw_op - OP_GETFIELD_Q] : raw_op;
+          const uint8_t op = raw_op >= OP_GETFIELD_Q && raw_op <= OP_LDC2_W_Q ? UNQUICKEN[raw_op - OP_GETFIELD_Q] : raw_op;
           log_e("JME: %.*s.%.*s pc=%u opcode=0x%02x", static_cast<int>(owner.size()), owner.data(),
                 static_cast<int>(frame->name.size()), frame->name.data(), err_pc, op);
           log_e("JME: стек: глибина=%u/%u, операндів=%u, слоти=%u/%u", static_cast<unsigned>(_depth),
@@ -3557,7 +4152,7 @@ namespace pixeler::jme
     if (!length || length > frame.code.size - pc) [[unlikely]]
       return false;
     const uint8_t op = widened ? p[1] :
-        (p[0] >= OP_GETFIELD_Q && p[0] <= OP_INVOKEVIRTUAL_Q ? UNQUICKEN[p[0] - OP_GETFIELD_Q] : p[0]);
+        (p[0] >= OP_GETFIELD_Q && p[0] <= OP_LDC2_W_Q ? UNQUICKEN[p[0] - OP_GETFIELD_Q] : p[0]);
     const uint16_t operand = widened ? (p[2] << 8) | p[3] :
         length >= 3                  ? (p[1] << 8) | p[2] :
                                        (length == 2 ? p[1] : 0);
@@ -3680,6 +4275,17 @@ namespace pixeler::jme
           if (cached.width == 2)
             _slots[_top + 1] = value[1];
           _top += cached.width;
+          if (frame.resolved_pool && operand < frame.owner->poolCount())
+          {
+            ResolvedEntry& entry = frame.resolved_pool[operand];
+            if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::FIELD_STATIC)
+            {
+              entry.tag = ResolvedTag::FIELD_STATIC;
+              entry.target = &cached.type->fields[cached.offset];
+              entry.width = cached.width;
+              quickenOpcode(frame.code.bytes + pc, OP_GETSTATIC_Q);
+            }
+          }
           return true;
         }
       }
@@ -3698,6 +4304,17 @@ namespace pixeler::jme
           _slots[_top - 1] = value[0];
           if (cached.width == 2)
             _slots[_top++] = value[1];
+          if (frame.resolved_pool && operand < frame.owner->poolCount())
+          {
+            ResolvedEntry& entry = frame.resolved_pool[operand];
+            if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::FIELD_INSTANCE)
+            {
+              entry.tag = ResolvedTag::FIELD_INSTANCE;
+              entry.aux = cached.offset;
+              entry.width = cached.width;
+              quickenOpcode(frame.code.bytes + pc, OP_GETFIELD_Q);
+            }
+          }
           return true;
         }
       }
@@ -3762,6 +4379,18 @@ namespace pixeler::jme
       if (!type) [[unlikely]]
         return false;
 
+      if (op == 0x14 && frame.resolved_pool && operand < frame.owner->poolCount())
+      {
+        ResolvedEntry& entry = frame.resolved_pool[operand];
+        if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::WIDE_CONST)
+        {
+          entry.tag = ResolvedTag::WIDE_CONST;
+          entry.aux = high;
+          entry.target = reinterpret_cast<void*>(static_cast<uintptr_t>(low));
+          entry.width = type == 'J' ? 1u : 0u;
+          quickenOpcode(frame.code.bytes + pc, OP_LDC2_W_Q);
+        }
+      }
       return push({high, type == 'J' ? Kind::LONG_HIGH : Kind::DOUBLE_HIGH}) && push({low, Kind::WIDE_LOW});
     }
 
@@ -3770,7 +4399,19 @@ namespace pixeler::jme
       const uintptr_t hash = (reinterpret_cast<uintptr_t>(frame.owner) >> 3) ^ operand;
       ConstantCache& cached = _constant_cache[hash & (std::size(_constant_cache) - 1)];
       if (cached.owner == frame.owner && cached.index == operand)
+      {
+        if (frame.resolved_pool && operand < frame.owner->poolCount())
+        {
+          ResolvedEntry& entry = frame.resolved_pool[operand];
+          if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::INT_CONST)
+          {
+            entry.tag = ResolvedTag::INT_CONST;
+            entry.aux = cached.value;
+            quickenOpcode(frame.code.bytes + pc, op == 0x12 ? OP_LDC_INT_Q : OP_LDC_INT_W_Q);
+          }
+        }
         return push({cached.value, Kind::INT});
+      }
 
       uint32_t value;
       if (frame.owner->readInteger(operand, value) || frame.owner->readFloat(operand, value))
@@ -4375,6 +5016,21 @@ namespace pixeler::jme
         return false;
 
       const bool matches = instanceOf(value, name);
+      if (matches && value.kind == Kind::OBJECT && frame.resolved_pool && operand < frame.owner->poolCount())
+      {
+        const LoadedClass* rcls = _heap.classOf(value);
+        if (rcls)
+        {
+          ResolvedEntry& entry = frame.resolved_pool[operand];
+          if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::TYPE_CHECK || entry.tag == ResolvedTag::NEW_CLASS)
+          {
+            if (entry.tag == ResolvedTag::NONE)
+              entry.tag = ResolvedTag::TYPE_CHECK;
+            entry.cached_class = rcls;
+            quickenOpcode(frame.code.bytes + pc, op == 0xc0 ? OP_CHECKCAST_Q : OP_INSTANCEOF_Q);
+          }
+        }
+      }
       if (op == 0xc0)
         return matches || value.kind == Kind::NIL;
 
@@ -4486,6 +5142,11 @@ namespace pixeler::jme
       if (op != 0xbb)
       {
         const uint16_t prev_depth = _depth;
+        const Slot stream_receiver = op == 0xb6 && _top > frame.stack &&
+                (name == DATA_INPUT || name == INPUT_STREAM || name == BYTE_INPUT ||
+                 ((member.name == "getWidth" || member.name == "getHeight") && member.descriptor == "()I")) ?
+            _slots[_top - 1] :
+            Slot{};
         bool result = false;
 #if JME_DIAGNOSTICS_ENABLED
         const bool graphics_call = name == GRAPHICS || name == DIRECT_GRAPHICS || name == FONT ||
@@ -4503,11 +5164,185 @@ namespace pixeler::jme
         {
           result = invoke(frame, op, member, target);
         }
+        if (result && _depth == prev_depth && frame.resolved_pool && operand < frame.owner->poolCount() &&
+            !frame.append_pending && !frame.image_pending && !frame.object_pending && frame.stream_op == StreamOp::NONE)
+        {
+          if (op == 0xb6 && name == GRAPHICS)
+          {
+            const GraphicsOp gop = classifyGraphicsOp(member);
+            if (gop != GraphicsOp::NONE)
+            {
+              ResolvedEntry& entry = frame.resolved_pool[operand];
+              if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::GRAPHICS_OP)
+              {
+                entry.tag = ResolvedTag::GRAPHICS_OP;
+                entry.extra = static_cast<uint16_t>(gop);
+                quickenOpcode(frame.code.bytes + pc, OP_GRAPHICS_Q);
+              }
+            }
+          }
+          else if (op == 0xb6)
+          {
+            NativeQuickOp nop = NativeQuickOp::NONE;
+            const LoadedClass* expected_cls = nullptr;
+            if (name == VECTOR)
+            {
+              if (member.name == "elementAt" && member.descriptor == "(I)Ljava/lang/Object;")
+                nop = NativeQuickOp::VECTOR_ELEMENT_AT;
+              else if (member.name == "size" && member.descriptor == "()I")
+                nop = NativeQuickOp::VECTOR_SIZE;
+              else if (member.name == "isEmpty" && member.descriptor == "()Z")
+                nop = NativeQuickOp::VECTOR_IS_EMPTY;
+
+              if (nop != NativeQuickOp::NONE)
+                expected_cls = resolve(VECTOR);
+            }
+            else if (name == IMAGE_CLASS)
+            {
+              if (member.name == "getWidth" && member.descriptor == "()I")
+                nop = NativeQuickOp::IMAGE_GET_WIDTH;
+              else if (member.name == "getHeight" && member.descriptor == "()I")
+                nop = NativeQuickOp::IMAGE_GET_HEIGHT;
+            }
+            else if (name == STRING_CLASS)
+            {
+              if (member.name == "length" && member.descriptor == "()I")
+                nop = NativeQuickOp::STRING_LENGTH;
+              else if (member.name == "charAt" && member.descriptor == "(I)C")
+                nop = NativeQuickOp::STRING_CHAR_AT;
+            }
+            else if (name == RANDOM)
+            {
+              if (member.name == "nextInt" && member.descriptor == "()I")
+                nop = NativeQuickOp::RANDOM_NEXT_INT_0;
+              else if (member.name == "nextInt" && member.descriptor == "(I)I")
+                nop = NativeQuickOp::RANDOM_NEXT_INT_1;
+
+              if (nop != NativeQuickOp::NONE)
+                expected_cls = resolve(RANDOM);
+            }
+            else if (name == DATA_INPUT && stream_receiver.kind == Kind::OBJECT)
+            {
+              if (member.name == "readByte" && member.descriptor == "()B")
+                nop = NativeQuickOp::DATA_READ_BYTE;
+              else if (member.name == "readUnsignedByte" && member.descriptor == "()I")
+                nop = NativeQuickOp::DATA_READ_UBYTE;
+              else if (member.name == "readBoolean" && member.descriptor == "()Z")
+                nop = NativeQuickOp::DATA_READ_BOOL;
+              else if (member.name == "readShort" && member.descriptor == "()S")
+                nop = NativeQuickOp::DATA_READ_SHORT;
+              else if (member.name == "readUnsignedShort" && member.descriptor == "()I")
+                nop = NativeQuickOp::DATA_READ_USHORT;
+              else if (member.name == "readChar" && member.descriptor == "()C")
+                nop = NativeQuickOp::DATA_READ_CHAR;
+              else if (member.name == "readInt" && member.descriptor == "()I")
+                nop = NativeQuickOp::DATA_READ_INT;
+              else if (member.name == "read" && member.descriptor == "()I")
+                nop = NativeQuickOp::DATA_READ_1;
+
+              if (nop != NativeQuickOp::NONE)
+              {
+                const LoadedClass* dis_cls = _heap.classOf(stream_receiver);
+                const Slot* df = dis_cls && dis_cls->name == DATA_INPUT ? _heap.field(stream_receiver, 0) : nullptr;
+                const LoadedClass* inner_cls = df && df[0].kind == Kind::OBJECT ? _heap.classOf(df[0]) : nullptr;
+                if (inner_cls && (inner_cls->name == INPUT_STREAM || inner_cls->name == BYTE_INPUT))
+                {
+                  ResolvedEntry& entry = frame.resolved_pool[operand];
+                  if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::NATIVE_OP)
+                  {
+                    entry.tag = ResolvedTag::NATIVE_OP;
+                    entry.cached_class = dis_cls;
+                    entry.target = const_cast<LoadedClass*>(inner_cls);
+                    entry.width = inner_cls->name == BYTE_INPUT ? 1u : 0u;
+                    entry.extra = static_cast<uint16_t>(nop);
+                    quickenOpcode(frame.code.bytes + pc, OP_NATIVE_VIRTUAL_Q);
+                  }
+                }
+                nop = NativeQuickOp::NONE;
+              }
+            }
+            else if ((name == INPUT_STREAM || name == BYTE_INPUT) && stream_receiver.kind == Kind::OBJECT &&
+                     member.name == "read" && member.descriptor == "()I")
+            {
+              const LoadedClass* cls = _heap.classOf(stream_receiver);
+              if (cls && (cls->name == INPUT_STREAM || cls->name == BYTE_INPUT))
+              {
+                ResolvedEntry& entry = frame.resolved_pool[operand];
+                if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::NATIVE_OP)
+                {
+                  entry.tag = ResolvedTag::NATIVE_OP;
+                  entry.cached_class = cls;
+                  entry.width = cls->name == BYTE_INPUT ? 1u : 0u;
+                  entry.extra = static_cast<uint16_t>(NativeQuickOp::STREAM_READ_1);
+                  quickenOpcode(frame.code.bytes + pc, OP_NATIVE_VIRTUAL_Q);
+                }
+              }
+            }
+            else if ((member.name == "getWidth" || member.name == "getHeight") && member.descriptor == "()I" &&
+                     stream_receiver.kind == Kind::OBJECT && instanceOf(stream_receiver, CANVAS))
+            {
+              const LoadedClass* cls = _heap.classOf(stream_receiver);
+              if (cls)
+              {
+                ResolvedEntry& entry = frame.resolved_pool[operand];
+                if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::NATIVE_OP)
+                {
+                  entry.tag = ResolvedTag::NATIVE_OP;
+                  entry.cached_class = cls;
+                  entry.width = instanceOf(stream_receiver, FULL_CANVAS) ? 0u :
+                      (instanceOf(stream_receiver, GAME_CANVAS) ? 2u : 1u);
+                  entry.extra = static_cast<uint16_t>(member.name == "getWidth" ? NativeQuickOp::CANVAS_GET_WIDTH : NativeQuickOp::CANVAS_GET_HEIGHT);
+                  quickenOpcode(frame.code.bytes + pc, OP_NATIVE_VIRTUAL_Q);
+                }
+              }
+            }
+            if (nop != NativeQuickOp::NONE && ((name != VECTOR && name != RANDOM) || expected_cls))
+            {
+              ResolvedEntry& entry = frame.resolved_pool[operand];
+              if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::NATIVE_OP)
+              {
+                entry.tag = ResolvedTag::NATIVE_OP;
+                entry.cached_class = expected_cls;
+                entry.extra = static_cast<uint16_t>(nop);
+                quickenOpcode(frame.code.bytes + pc, OP_NATIVE_VIRTUAL_Q);
+              }
+            }
+          }
+          else if (op == 0xb8 && (name == MATH || name == THREAD))
+          {
+            NativeQuickOp nop = NativeQuickOp::NONE;
+            if (name == MATH)
+            {
+              if (member.name == "abs" && member.descriptor == "(I)I")
+                nop = NativeQuickOp::MATH_ABS_I;
+              else if (member.name == "min" && member.descriptor == "(II)I")
+                nop = NativeQuickOp::MATH_MIN_I;
+              else if (member.name == "max" && member.descriptor == "(II)I")
+                nop = NativeQuickOp::MATH_MAX_I;
+            }
+            else if (member.name == "yield" && member.descriptor == "()V")
+            {
+              nop = NativeQuickOp::THREAD_YIELD;
+            }
+
+            if (nop != NativeQuickOp::NONE)
+            {
+              ResolvedEntry& entry = frame.resolved_pool[operand];
+              if (entry.tag == ResolvedTag::NONE || entry.tag == ResolvedTag::NATIVE_OP)
+              {
+                entry.tag = ResolvedTag::NATIVE_OP;
+                entry.extra = static_cast<uint16_t>(nop);
+                quickenOpcode(frame.code.bytes + pc, OP_NATIVE_STATIC_Q);
+              }
+            }
+          }
+        }
         if (result && _depth == prev_depth + 1 && frame.resolved_pool && operand < frame.owner->poolCount() &&
+            !frame.append_pending && !frame.image_pending && !frame.object_pending && frame.stream_op == StreamOp::NONE &&
             (op == 0xb6 || op == 0xb7 || (op == 0xb8 && target && target->initialized)))
         {
           const Frame& callee = _frames[prev_depth];
-          if (!(callee.code.access & 0x20) && callee.code.bytes)
+          if (!(callee.code.access & 0x20) && callee.code.bytes && callee.name == member.name)
           {
             const MethodInfo* info = getMethodInfo(*callee.owner, callee.name, callee.code, callee.args, callee.result);
             if (info)
@@ -5934,6 +6769,62 @@ namespace pixeler::jme
       return false;
     }
 
+    if (opcode == 0xb6 && owner == "java/lang/Class" && name == "newInstance" && signature == "()Ljava/lang/Object;")
+    {
+      if (!available || end[-1].kind == Kind::NIL)
+        return available && raiseException(NULL_POINTER);
+      if (end[-1].kind != Kind::CLASS || end[-1].bits >= _classes.size()) [[unlikely]]
+        return false;
+
+      LoadedClass* type = _classes[end[-1].bits].get();
+      const InitResult init = initialize(*type);
+      if (init == InitResult::ERROR) [[unlikely]]
+        return false;
+      if (init == InitResult::THROWN)
+        return true;
+      if (init == InitResult::PENDING)
+      {
+        frame.pc -= 3;
+        return true;
+      }
+
+      if (type->source)
+      {
+        const MethodCode code = type->source->findMethod("<init>", "()V");
+        if (!type->source->isConcrete() || !code.bytes || (code.access & 8))
+          return raiseException("java/lang/InstantiationException");
+
+        const Slot obj = createObject(*type);
+        if (obj.kind != Kind::OBJECT) [[unlikely]]
+          return raiseException("java/lang/OutOfMemoryError");
+        if (_top >= frame.limit) [[unlikely]]
+          return false;
+
+        _slots[_top - 1] = obj;
+        _slots[_top++] = obj;
+        return enter(*type->source, "<init>", code, 1);
+      }
+
+      if (type->name == STRING_CLASS)
+      {
+        const Slot ref = allocate(0);
+        if (ref.kind != Kind::STRING) [[unlikely]]
+          return raiseException("java/lang/OutOfMemoryError");
+        _slots[_top - 1] = ref;
+        return true;
+      }
+
+      const Slot obj = createObject(*type);
+      if (obj.kind != Kind::OBJECT)
+        return raiseException("java/lang/InstantiationException");
+      if (_top >= frame.limit) [[unlikely]]
+        return false;
+
+      _slots[_top - 1] = obj;
+      _slots[_top++] = obj;
+      return invoke(frame, 0xb7, {type->name, "<init>", "()V"}, type);
+    }
+
     if (opcode == 0xb6 && owner == "java/lang/Class" && name == "getResourceAsStream" &&
         signature == "(Ljava/lang/String;)Ljava/io/InputStream;")
     {
@@ -6281,6 +7172,16 @@ namespace pixeler::jme
         if (name == "toString" && signature == "()Ljava/lang/String;")
           return true;
 
+        if (name == "intern" && signature == "()Ljava/lang/String;" && owner == STRING_CLASS)
+        {
+          const Slot interned = _heap.internString(end[-1]);
+          if (interned.kind != Kind::STRING) [[unlikely]]
+            return false;
+
+          end[-1] = interned;
+          return true;
+        }
+
         if (name == "length" && signature == "()I" && owner == STRING_CLASS)
         {
           end[-1] = {static_cast<uint32_t>(_heap.stringValue(end[-1]).size()), Kind::INT};
@@ -6588,7 +7489,7 @@ namespace pixeler::jme
       return true;
     }
 
-    if (owner == DISPLAY_CLASS && opcode == 0xb6 && name == "vibrate" && signature == "(I)Z")
+    if (owner == DISPLAY_CLASS && opcode == 0xb6 && (name == "vibrate" || name == "flashBacklight") && signature == "(I)Z")
     {
       if (available < 2 || end[-1].kind != Kind::INT) [[unlikely]]
         return false;
@@ -7005,6 +7906,14 @@ namespace pixeler::jme
       return true;
     }
 
+    if (owner.size() > 23 && owner.substr(0, 23) == "javax/microedition/m3g/")
+    {
+      bool handled = false;
+      const bool ok = m3gOp(opcode, method, values, args, handled);
+      if (handled)
+        return ok;
+    }
+
     if (is_static && owner == GRAPHICS_3D && name == "getInstance" &&
         signature == "()Ljavax/microedition/m3g/Graphics3D;")
     {
@@ -7018,9 +7927,344 @@ namespace pixeler::jme
         _graphics3d = createObject(*type);
         if (_graphics3d.kind != Kind::OBJECT) [[unlikely]]
           return raiseException("java/lang/OutOfMemoryError");
+        Slot* fields = _heap.field(_graphics3d, 0);
+        if (!fields) [[unlikely]]
+          return false;
+        fields[0] = {0, Kind::NIL};
+        fields[1] = {0, Kind::NIL};
+        fields[2] = {0, Kind::NIL};
+        fields[3] = {0, Kind::INT};
+        fields[4] = {0, Kind::INT};
+        fields[5] = {_width, Kind::INT};
+        fields[6] = {_height, Kind::INT};
+        fields[7] = {1, Kind::INT};
+        fields[8] = {0, Kind::INT};
+        fields[9] = {0, Kind::INT};
+        fields[10] = {0x3f800000u, Kind::INT};
       }
       _slots[_top++] = _graphics3d;
       return true;
+    }
+
+    if (!is_static && owner == GRAPHICS_3D)
+    {
+      Slot* fields = _heap.field(values[0], 0);
+      if (!fields) [[unlikely]]
+        return false;
+
+      if (name == "resetLights" && signature == "()V")
+      {
+        _m3g_lights.clear();
+        _top -= args;
+        return true;
+      }
+
+      if (name == "addLight" && signature == "(Ljavax/microedition/m3g/Light;Ljavax/microedition/m3g/Transform;)I")
+      {
+        if (values[1].kind == Kind::NIL) [[unlikely]]
+          return raiseException(NULL_POINTER);
+        if (!instanceOf(values[1], LIGHT_3D) ||
+            (values[2].kind != Kind::NIL && !instanceOf(values[2], TRANSFORM_3D))) [[unlikely]]
+          return raiseException("java/lang/IllegalArgumentException");
+
+        Slot copy{0, Kind::NIL};
+        if (values[2].kind != Kind::NIL)
+        {
+          LoadedClass* transform_type = resolve(TRANSFORM_3D);
+          if (!transform_type) [[unlikely]]
+            return false;
+          copy = createObject(*transform_type);
+          if (copy.kind != Kind::OBJECT) [[unlikely]]
+            return raiseException("java/lang/OutOfMemoryError");
+          const Slot* src = _heap.field(values[2], 0);
+          Slot* dst = _heap.field(copy, 0);
+          if (!src || !dst) [[unlikely]]
+            return false;
+          std::copy_n(src, 16, dst);
+        }
+        const uint32_t idx = static_cast<uint32_t>(_m3g_lights.size());
+        _m3g_lights.push_back({values[1], copy});
+        _slots[_top - args] = {idx, Kind::INT};
+        _top -= args - 1;
+        return true;
+      }
+
+      if (name == "setLight" && signature == "(ILjavax/microedition/m3g/Light;Ljavax/microedition/m3g/Transform;)V")
+      {
+        const uint32_t idx = values[1].bits;
+        if (idx >= _m3g_lights.size()) [[unlikely]]
+          return raiseException("java/lang/IndexOutOfBoundsException");
+        if ((values[2].kind != Kind::NIL && !instanceOf(values[2], LIGHT_3D)) ||
+            (values[3].kind != Kind::NIL && !instanceOf(values[3], TRANSFORM_3D))) [[unlikely]]
+          return raiseException("java/lang/IllegalArgumentException");
+
+        if (values[2].kind != Kind::NIL && values[3].kind != Kind::NIL)
+        {
+          if (_m3g_lights[idx].transform.kind != Kind::OBJECT)
+          {
+            LoadedClass* transform_type = resolve(TRANSFORM_3D);
+            if (!transform_type) [[unlikely]]
+              return false;
+            const Slot copy = createObject(*transform_type);
+            if (copy.kind != Kind::OBJECT) [[unlikely]]
+              return raiseException("java/lang/OutOfMemoryError");
+            _m3g_lights[idx].transform = copy;
+          }
+          const Slot* src = _heap.field(values[3], 0);
+          Slot* dst = _heap.field(_m3g_lights[idx].transform, 0);
+          if (!src || !dst) [[unlikely]]
+            return false;
+          std::copy_n(src, 16, dst);
+        }
+        else
+        {
+          _m3g_lights[idx].transform = {0, Kind::NIL};
+        }
+        _m3g_lights[idx].light = values[2];
+        _top -= args;
+        return true;
+      }
+
+      if (name == "getLightCount" && signature == "()I")
+      {
+        _slots[_top - 1] = {static_cast<uint32_t>(_m3g_lights.size()), Kind::INT};
+        return true;
+      }
+
+      if (name == "getLight" && signature == "(ILjavax/microedition/m3g/Transform;)Ljavax/microedition/m3g/Light;")
+      {
+        const uint32_t idx = values[1].bits;
+        if (idx >= _m3g_lights.size()) [[unlikely]]
+          return raiseException("java/lang/IndexOutOfBoundsException");
+        if (values[2].kind != Kind::NIL && !instanceOf(values[2], TRANSFORM_3D)) [[unlikely]]
+          return raiseException("java/lang/IllegalArgumentException");
+
+        const M3gLight& entry = _m3g_lights[idx];
+        if (values[2].kind != Kind::NIL && entry.light.kind != Kind::NIL)
+        {
+          Slot* dst = _heap.field(values[2], 0);
+          if (!dst) [[unlikely]]
+            return false;
+          if (entry.transform.kind == Kind::OBJECT)
+          {
+            const Slot* src = _heap.field(entry.transform, 0);
+            if (!src) [[unlikely]]
+              return false;
+            std::copy_n(src, 16, dst);
+          }
+          else
+          {
+            for (uint8_t i = 0; i < 16; ++i)
+              dst[i] = {i % 5 ? 0u : 0x3f800000u, Kind::INT};
+          }
+        }
+        _slots[_top - args] = entry.light;
+        _top -= args - 1;
+        return true;
+      }
+
+      if (name == "setViewport" && signature == "(IIII)V")
+      {
+        const int32_t vw = static_cast<int32_t>(values[3].bits);
+        const int32_t vh = static_cast<int32_t>(values[4].bits);
+        if (vw <= 0 || vh <= 0 || vw > 1024 || vh > 1024) [[unlikely]]
+          return raiseException("java/lang/IllegalArgumentException");
+        std::copy_n(values + 1, 4, fields + 3);
+        _top -= args;
+        return true;
+      }
+
+      if (signature == "()I" && (name == "getViewportX" || name == "getViewportY" || name == "getViewportWidth" || name == "getViewportHeight"))
+      {
+        const uint8_t idx = name == "getViewportX" ? 3 : name == "getViewportY" ? 4 :
+            name == "getViewportWidth"                                          ? 5 :
+                                                                                  6;
+        _slots[_top - 1] = fields[idx];
+        return true;
+      }
+
+      if (name == "setDepthRange" && signature == "(FF)V")
+      {
+        float near_val = 0.0f;
+        float far_val = 1.0f;
+        std::memcpy(&near_val, &values[1].bits, sizeof(float));
+        std::memcpy(&far_val, &values[2].bits, sizeof(float));
+        if (near_val < 0.0f || near_val > 1.0f || far_val < 0.0f || far_val > 1.0f) [[unlikely]]
+          return raiseException("java/lang/IllegalArgumentException");
+        fields[9] = values[1];
+        fields[10] = values[2];
+        _top -= args;
+        return true;
+      }
+
+      if ((name == "getDepthRangeNear" || name == "getDepthRangeFar") && signature == "()F")
+      {
+        _slots[_top - 1] = fields[name == "getDepthRangeNear" ? 9 : 10];
+        return true;
+      }
+
+      if (name == "getHints" && signature == "()I")
+      {
+        _slots[_top - 1] = fields[8];
+        return true;
+      }
+
+      if (name == "isDepthBufferEnabled" && signature == "()Z")
+      {
+        _slots[_top - 1] = fields[7];
+        return true;
+      }
+
+      if (name == "bindTarget" && (signature == "(Ljava/lang/Object;)V" || signature == "(Ljava/lang/Object;ZI)V"))
+      {
+        if (values[1].kind == Kind::NIL) [[unlikely]]
+          return raiseException(NULL_POINTER);
+        if (fields[2].kind != Kind::NIL) [[unlikely]]
+          return raiseException("java/lang/IllegalStateException");
+        if (values[1].kind != Kind::PEN && !instanceOf(values[1], IMAGE_2D)) [[unlikely]]
+          return raiseException("java/lang/IllegalArgumentException");
+
+        fields[2] = values[1];
+        if (args == 4)
+        {
+          fields[7] = {static_cast<uint32_t>(values[2].bits != 0), Kind::INT};
+          fields[8] = values[3];
+        }
+        else
+        {
+          fields[7] = {1, Kind::INT};
+          fields[8] = {0, Kind::INT};
+        }
+        _top -= args;
+        return true;
+      }
+
+      if (name == "releaseTarget" && signature == "()V")
+      {
+        fields[2] = {0, Kind::NIL};
+        _top -= args;
+        return true;
+      }
+
+      if (name == "getTarget" && signature == "()Ljava/lang/Object;")
+      {
+        _slots[_top - 1] = fields[2];
+        return true;
+      }
+
+      if (name == "clear" && signature == "(Ljavax/microedition/m3g/Background;)V")
+      {
+        if (fields[2].kind == Kind::NIL) [[unlikely]]
+          return raiseException("java/lang/IllegalStateException");
+        if (values[1].kind != Kind::NIL && !instanceOf(values[1], BACKGROUND_3D)) [[unlikely]]
+          return raiseException("java/lang/IllegalArgumentException");
+
+        bool clear_color = true;
+        uint32_t rgb = 0;
+        if (values[1].kind != Kind::NIL)
+        {
+          const Slot* bg = _heap.field(values[1], 0);
+          if (bg)
+          {
+            rgb = bg[0].bits & 0xffffffu;
+            clear_color = bg[1].bits != 0;
+          }
+        }
+        if (clear_color && fields[2].kind == Kind::PEN)
+        {
+          GraphicsState* state = fields[2].bits == UINT32_MAX ? &_screen : _heap.graphics(fields[2]);
+          if (state)
+          {
+            const uint32_t saved_rgb = state->rgb;
+            const uint8_t saved_alpha = state->alpha;
+            const int32_t vx = static_cast<int32_t>(fields[3].bits);
+            const int32_t vy = static_cast<int32_t>(fields[4].bits);
+            const int32_t vw = static_cast<int32_t>(fields[5].bits);
+            const int32_t vh = static_cast<int32_t>(fields[6].bits);
+            state->rgb = rgb;
+            state->alpha = 255;
+            const Slot fill_args[5] = {
+                fields[2], {static_cast<uint32_t>(vx - state->translate_x), Kind::INT},
+                {static_cast<uint32_t>(vy - state->translate_y), Kind::INT},
+                {static_cast<uint32_t>(vw), Kind::INT}, {static_cast<uint32_t>(vh), Kind::INT}};
+            if (_top + 5 <= frame.limit)
+            {
+              std::copy_n(fill_args, 5, _slots.get() + _top);
+              _top += 5;
+              drawOp(GraphicsOp::FILL_RECT, 5);
+            }
+            state->rgb = saved_rgb;
+            state->alpha = saved_alpha;
+          }
+        }
+        _top -= args;
+        return true;
+      }
+
+      if (name == "setCamera" && signature == "(Ljavax/microedition/m3g/Camera;Ljavax/microedition/m3g/Transform;)V")
+      {
+        if ((values[1].kind != Kind::NIL && !instanceOf(values[1], CAMERA_3D)) ||
+            (values[2].kind != Kind::NIL && !instanceOf(values[2], TRANSFORM_3D))) [[unlikely]]
+          return raiseException("java/lang/IllegalArgumentException");
+
+        if (values[1].kind != Kind::NIL && values[2].kind != Kind::NIL)
+        {
+          if (fields[1].kind != Kind::OBJECT)
+          {
+            LoadedClass* transform_type = resolve(TRANSFORM_3D);
+            if (!transform_type) [[unlikely]]
+              return false;
+            const Slot copy = createObject(*transform_type);
+            if (copy.kind != Kind::OBJECT) [[unlikely]]
+              return raiseException("java/lang/OutOfMemoryError");
+            fields = _heap.field(values[0], 0);
+            if (!fields) [[unlikely]]
+              return false;
+            fields[1] = copy;
+          }
+          const Slot* src = _heap.field(values[2], 0);
+          Slot* dst = _heap.field(fields[1], 0);
+          if (!src || !dst) [[unlikely]]
+            return false;
+          std::copy_n(src, 16, dst);
+        }
+        else
+        {
+          fields[1] = {0, Kind::NIL};
+        }
+        fields[0] = values[1];
+        _top -= args;
+        return true;
+      }
+
+      if (name == "getCamera" && signature == "(Ljavax/microedition/m3g/Transform;)Ljavax/microedition/m3g/Camera;")
+      {
+        if (values[1].kind != Kind::NIL && !instanceOf(values[1], TRANSFORM_3D)) [[unlikely]]
+          return raiseException("java/lang/IllegalArgumentException");
+
+        if (values[1].kind != Kind::NIL && fields[0].kind != Kind::NIL)
+        {
+          Slot* dst = _heap.field(values[1], 0);
+          if (!dst) [[unlikely]]
+            return false;
+          if (fields[1].kind == Kind::OBJECT)
+          {
+            const Slot* src = _heap.field(fields[1], 0);
+            if (!src) [[unlikely]]
+              return false;
+            std::copy_n(src, 16, dst);
+          }
+          else
+          {
+            for (uint8_t i = 0; i < 16; ++i)
+              dst[i] = {i % 5 ? 0u : 0x3f800000u, Kind::INT};
+          }
+        }
+        _slots[_top - args] = fields[0];
+        _top -= args - 1;
+        return true;
+      }
+      return false;
     }
 
     if (!is_static && owner == IMAGE_2D)
@@ -8028,11 +9272,39 @@ namespace pixeler::jme
          (name == "nextElement" && signature == "()Ljava/lang/Object;")))
     {
       Slot* state = _heap.field(values[0], 0);
-      const Slot* table = state ? _heap.field(state[0], 0) : nullptr;
+      if (!state || state[1].kind != Kind::INT || state[2].kind != Kind::INT || state[2].bits > 2) [[unlikely]]
+        return false;
+
+      if (state[2].bits == 2)
+      {
+        const Slot* vec = _heap.field(state[0], 0);
+        if (!vec || vec[1].kind != Kind::INT) [[unlikely]]
+          return false;
+
+        const uint32_t size = vec[1].bits;
+        const uint32_t index = state[1].bits;
+        if (name == "hasMoreElements")
+        {
+          _slots[_top - 1] = {index < size, Kind::INT};
+          return true;
+        }
+        if (index >= size) [[unlikely]]
+          return raiseException("java/util/NoSuchElementException");
+
+        uint32_t cap = 0;
+        const Slot* data = _heap.references(vec[0], cap);
+        if (!data || index >= cap) [[unlikely]]
+          return false;
+
+        state[1].bits = index + 1;
+        _slots[_top - 1] = data[index];
+        return true;
+      }
+
+      const Slot* table = _heap.field(state[0], 0);
       uint32_t slots = 0;
       const Slot* data = table ? _heap.references(table[0], slots) : nullptr;
-      if (!data || (slots & 1) || state[1].kind != Kind::INT || state[2].kind != Kind::INT ||
-          state[1].bits > slots / 2 || state[2].bits > 1) [[unlikely]]
+      if (!data || (slots & 1) || state[1].bits > slots / 2) [[unlikely]]
         return false;
 
       uint32_t index = state[1].bits;
@@ -8304,6 +9576,23 @@ namespace pixeler::jme
 
           output = fields[1];
         }
+        else if (name == "isEmpty" && signature == "()Z")
+        {
+          if (fields[1].kind != Kind::INT) [[unlikely]]
+            return false;
+
+          output = {fields[1].bits == 0, Kind::INT};
+        }
+        else if (name == "clear" && signature == "()V")
+        {
+          uint32_t slots = 0;
+          Slot* data = _heap.references(fields[0], slots);
+          if (!data || fields[1].kind != Kind::INT) [[unlikely]]
+            return false;
+
+          std::fill_n(data, slots, Slot{0, Kind::NIL});
+          fields[1].bits = 0;
+        }
         else if ((name == "keys" || name == "elements") && signature == "()Ljava/util/Enumeration;")
         {
           if (fields[1].kind != Kind::INT) [[unlikely]]
@@ -8323,9 +9612,11 @@ namespace pixeler::jme
           state[2] = {name == "elements", Kind::INT};
         }
         else if (((name == "get" || name == "remove") && signature == "(Ljava/lang/Object;)Ljava/lang/Object;") ||
+                 (name == "containsKey" && signature == "(Ljava/lang/Object;)Z") ||
                  (name == "put" && signature == "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"))
         {
           const bool put = name == "put";
+          const bool contains_key = name == "containsKey";
           const Slot key = values[1];
           if (key.kind == Kind::NIL || (put && values[2].kind == Kind::NIL)) [[unlikely]]
             return raiseException(NULL_POINTER);
@@ -8388,7 +9679,7 @@ namespace pixeler::jme
 
           if (data[index * 2].kind != Kind::NIL)
           {
-            output = data[index * 2 + 1];
+            output = contains_key ? Slot{1, Kind::INT} : data[index * 2 + 1];
             if (put)
               data[index * 2 + 1] = values[2];
             else if (name == "remove")
@@ -8416,7 +9707,7 @@ namespace pixeler::jme
           }
           else if (!put)
           {
-            output = {0, Kind::NIL};
+            output = contains_key ? Slot{0, Kind::INT} : Slot{0, Kind::NIL};
           }
           else
           {
@@ -8467,7 +9758,22 @@ namespace pixeler::jme
       }
       else if (owner == VECTOR)
       {
-        if (name == "copyInto" && signature == "([Ljava/lang/Object;)V")
+        if (name == "elements" && signature == "()Ljava/util/Enumeration;")
+        {
+          LoadedClass* type = resolve(HASHTABLE_ENUMERATION);
+          if (!type) [[unlikely]]
+            return false;
+
+          output = createObject(*type);
+          if (output.kind != Kind::OBJECT) [[unlikely]]
+            return raiseException("java/lang/OutOfMemoryError");
+
+          Slot* state = _heap.field(output, 0);
+          state[0] = values[0];
+          state[1] = {0, Kind::INT};
+          state[2] = {2, Kind::INT};
+        }
+        else if (name == "copyInto" && signature == "([Ljava/lang/Object;)V")
         {
           if (values[1].kind == Kind::NIL) [[unlikely]]
           {
@@ -8508,16 +9814,19 @@ namespace pixeler::jme
           _top -= args;
           return true;
         }
-        std::string_view exception;
-        if (!vectorOp(method, values, output, exception)) [[unlikely]]
+        else
         {
-          if (!exception.empty())
-            return raiseException(exception);
+          std::string_view exception;
+          if (!vectorOp(method, values, output, exception)) [[unlikely]]
+          {
+            if (!exception.empty())
+              return raiseException(exception);
 
-          if (name == "<init>" && (signature == "(I)V" || signature == "(II)V") && values[1].bits > INT32_MAX)
-            return raiseException("java/lang/IllegalArgumentException");
+            if (name == "<init>" && (signature == "(I)V" || signature == "(II)V") && values[1].bits > INT32_MAX)
+              return raiseException("java/lang/IllegalArgumentException");
 
-          return false;
+            return false;
+          }
         }
       }
       else if (owner == RANDOM)

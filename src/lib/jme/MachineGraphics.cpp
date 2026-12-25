@@ -624,86 +624,177 @@ namespace pixeler::jme
     return true;
   }
 
-  bool Machine::draw(MemberRef method, uint16_t available)
+  Machine::GraphicsOp Machine::classifyGraphicsOp(MemberRef method)
   {
     const auto name = method.name;
     const auto signature = method.descriptor;
-    uint16_t count;
     if (signature == "()I")
-      count = 0;
-    else if ((name == "setColor" || name == "setStrokeStyle") && signature == "(I)V")
-      count = 1;
-    else if (name == "translate" && signature == "(II)V")
-      count = 2;
-    else if (name == "setColor" && signature == "(III)V")
-      count = 3;
-    else if (name == "drawImage" && signature == "(Ljavax/microedition/lcdui/Image;III)V")
-      count = 4;
-    else if (name == "drawRegion" && signature == "(Ljavax/microedition/lcdui/Image;IIIIIIII)V")
-      count = 9;
-    else if (name == "drawRGB" && signature == "([IIIIIIIZ)V")
-      count = 8;
-    else if ((name == "drawArc" || name == "fillArc" || name == "fillTriangle") && signature == "(IIIIII)V")
-      count = 6;
-    else if ((name == "fillRect" || name == "drawRect" || name == "drawLine" || name == "clipRect" || name == "setClip") &&
-             signature == "(IIII)V")
-      count = 4;
-    else
+    {
+      if (name == "getColor")
+        return GraphicsOp::GET_COLOR;
+      if (name == "getStrokeStyle")
+        return GraphicsOp::GET_STROKE_STYLE;
+      if (name == "getRedComponent")
+        return GraphicsOp::GET_RED;
+      if (name == "getGreenComponent")
+        return GraphicsOp::GET_GREEN;
+      if (name == "getBlueComponent")
+        return GraphicsOp::GET_BLUE;
+      if (name == "getTranslateX")
+        return GraphicsOp::GET_TRANSLATE_X;
+      if (name == "getTranslateY")
+        return GraphicsOp::GET_TRANSLATE_Y;
+      if (name == "getClipX")
+        return GraphicsOp::GET_CLIP_X;
+      if (name == "getClipY")
+        return GraphicsOp::GET_CLIP_Y;
+      if (name == "getClipWidth")
+        return GraphicsOp::GET_CLIP_W;
+      if (name == "getClipHeight")
+        return GraphicsOp::GET_CLIP_H;
+      return GraphicsOp::NONE;
+    }
+    if (signature == "(IIII)V")
+    {
+      if (name == "drawLine")
+        return GraphicsOp::DRAW_LINE;
+      if (name == "fillRect")
+        return GraphicsOp::FILL_RECT;
+      if (name == "drawRect")
+        return GraphicsOp::DRAW_RECT;
+      if (name == "setClip")
+        return GraphicsOp::SET_CLIP;
+      if (name == "clipRect")
+        return GraphicsOp::CLIP_RECT;
+      return GraphicsOp::NONE;
+    }
+    if (signature == "(I)V")
+    {
+      if (name == "setColor")
+        return GraphicsOp::SET_COLOR_1;
+      if (name == "setStrokeStyle")
+        return GraphicsOp::SET_STROKE_STYLE;
+      return GraphicsOp::NONE;
+    }
+    if (name == "translate" && signature == "(II)V")
+      return GraphicsOp::TRANSLATE;
+    if (name == "setColor" && signature == "(III)V")
+      return GraphicsOp::SET_COLOR_3;
+    if (name == "drawImage" && signature == "(Ljavax/microedition/lcdui/Image;III)V")
+      return GraphicsOp::DRAW_IMAGE;
+    if (name == "drawRegion" && signature == "(Ljavax/microedition/lcdui/Image;IIIIIIII)V")
+      return GraphicsOp::DRAW_REGION;
+    if (name == "drawRGB" && signature == "([IIIIIIIZ)V")
+      return GraphicsOp::DRAW_RGB;
+    if (signature == "(IIIIII)V")
+    {
+      if (name == "drawArc")
+        return GraphicsOp::DRAW_ARC;
+      if (name == "fillArc")
+        return GraphicsOp::FILL_ARC;
+      if (name == "fillTriangle")
+        return GraphicsOp::FILL_TRIANGLE;
+    }
+    return GraphicsOp::NONE;
+  }
+
+  bool Machine::draw(MemberRef method, uint16_t available)
+  {
+    return drawOp(classifyGraphicsOp(method), available);
+  }
+
+  bool Machine::drawOp(GraphicsOp op, uint16_t available)
+  {
+    if (op == GraphicsOp::NONE) [[unlikely]]
       return false;
 
-    if (available <= count)
+    static constexpr uint8_t OP_COUNTS[] = {
+        0,                                   // NONE
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,     // GET_*
+        1, 1, 2, 3,                          // SET_COLOR_1, SET_STROKE_STYLE, TRANSLATE, SET_COLOR_3
+        4, 9, 8,                             // DRAW_IMAGE, DRAW_REGION, DRAW_RGB
+        6, 6, 6,                             // DRAW_ARC, FILL_ARC, FILL_TRIANGLE
+        4, 4, 4, 4, 4                        // FILL_RECT, DRAW_RECT, DRAW_LINE, CLIP_RECT, SET_CLIP
+    };
+    const uint16_t count = OP_COUNTS[static_cast<uint8_t>(op)];
+    if (available <= count) [[unlikely]]
       return false;
 
     Slot* args = _slots.get() + _top - count;
     const Slot pen = args[-1];
-    if ((name == "drawRegion" || name == "drawImage" || name == "setColor") && pen.kind == Kind::NIL) [[unlikely]]
+    if ((op == GraphicsOp::DRAW_REGION || op == GraphicsOp::DRAW_IMAGE ||
+         op == GraphicsOp::SET_COLOR_1 || op == GraphicsOp::SET_COLOR_3) &&
+        pen.kind == Kind::NIL) [[unlikely]]
       return raiseException("java/lang/NullPointerException");
-    if (pen.kind != Kind::PEN)
+    if (pen.kind != Kind::PEN) [[unlikely]]
+    {
+      log_e("JME: Graphics op=%u: pen.kind=%u bits=0x%x", static_cast<unsigned>(op), static_cast<unsigned>(pen.kind), pen.bits);
       return false;
+    }
 
     GraphicsState* state = pen.bits == UINT32_MAX ? &_screen : _heap.graphics(pen);
     if (!state) [[unlikely]]
+    {
+      log_e("JME: Graphics op=%u: state=null bits=0x%x", static_cast<unsigned>(op), pen.bits);
       return false;
+    }
 
     if (!count)
     {
-      uint32_t value;
-      if (name == "getColor")
-        value = state->rgb;
-      else if (name == "getStrokeStyle")
-        value = state->stroke_style;
-      else if (name == "getRedComponent")
-        value = state->rgb >> 16;
-      else if (name == "getGreenComponent")
-        value = (state->rgb >> 8) & 255;
-      else if (name == "getBlueComponent")
-        value = state->rgb & 255;
-      else if (name == "getTranslateX")
-        value = state->translate_x;
-      else if (name == "getTranslateY")
-        value = state->translate_y;
-      else if (name == "getClipX")
-        value = state->clip.left - state->translate_x;
-      else if (name == "getClipY")
-        value = state->clip.top - state->translate_y;
-      else if (name == "getClipWidth")
-        value = state->clip.right - state->clip.left;
-      else if (name == "getClipHeight")
-        value = state->clip.bottom - state->clip.top;
-      else
-        return false;
+      uint32_t value = 0;
+      switch (op)
+      {
+        case GraphicsOp::GET_COLOR:
+          value = state->rgb;
+          break;
+        case GraphicsOp::GET_STROKE_STYLE:
+          value = state->stroke_style;
+          break;
+        case GraphicsOp::GET_RED:
+          value = state->rgb >> 16;
+          break;
+        case GraphicsOp::GET_GREEN:
+          value = (state->rgb >> 8) & 255;
+          break;
+        case GraphicsOp::GET_BLUE:
+          value = state->rgb & 255;
+          break;
+        case GraphicsOp::GET_TRANSLATE_X:
+          value = state->translate_x;
+          break;
+        case GraphicsOp::GET_TRANSLATE_Y:
+          value = state->translate_y;
+          break;
+        case GraphicsOp::GET_CLIP_X:
+          value = state->clip.left - state->translate_x;
+          break;
+        case GraphicsOp::GET_CLIP_Y:
+          value = state->clip.top - state->translate_y;
+          break;
+        case GraphicsOp::GET_CLIP_W:
+          value = state->clip.right - state->clip.left;
+          break;
+        case GraphicsOp::GET_CLIP_H:
+          value = state->clip.bottom - state->clip.top;
+          break;
+        default:
+          return false;
+      }
 
       args[-1] = {value, Kind::INT};
       return true;
     }
 
-    const bool region_image = name == "drawRegion";
-    const bool bitmap = name == "drawImage" || region_image || name == "drawRGB";
+    const bool region_image = op == GraphicsOp::DRAW_REGION;
+    const bool bitmap = op == GraphicsOp::DRAW_IMAGE || region_image || op == GraphicsOp::DRAW_RGB;
     for (uint16_t i = bitmap; i < count; ++i)
-      if (args[i].kind != Kind::INT)
+      if (args[i].kind != Kind::INT) [[unlikely]]
+      {
+        log_e("JME: Graphics op=%u: arg[%u].kind=%u", static_cast<unsigned>(op), static_cast<unsigned>(i), static_cast<unsigned>(args[i].kind));
         return false;
+      }
 
-    if (name == "setStrokeStyle")
+    if (op == GraphicsOp::SET_STROKE_STYLE)
     {
       if (args[0].bits != STROKE_SOLID && args[0].bits != STROKE_DOTTED) [[unlikely]]
         return raiseException("java/lang/IllegalArgumentException");
@@ -713,16 +804,19 @@ namespace pixeler::jme
       return true;
     }
 
-    const ImageData target = _heap.image(state->buffer);
-    if (state != &_screen && !target.writable)
+    const ImageData target = state == &_screen ? ImageData{} : _heap.image(state->buffer);
+    if (state != &_screen && !target.writable) [[unlikely]]
+    {
+      log_e("JME: Graphics op=%u: buffer.kind=%u bits=0x%x writable=%u", static_cast<unsigned>(op),
+            static_cast<unsigned>(state->buffer.kind), state->buffer.bits, static_cast<unsigned>(target.writable));
       return false;
+    }
 
     if (state == &_screen && !_paint_depth && !state->clip.empty() &&
-        (name == "drawRGB" || name == "drawRegion" || name == "drawImage" || name == "drawLine" ||
-         name == "drawRect" || name == "fillRect" || name == "drawArc" || name == "fillArc" || name == "fillTriangle"))
+        op >= GraphicsOp::DRAW_IMAGE && op <= GraphicsOp::DRAW_LINE)
       _outside_screen_drawn = true;
 
-    if (name == "drawRGB")
+    if (op == GraphicsOp::DRAW_RGB)
     {
       if (args[0].kind == Kind::NIL) [[unlikely]]
         return raiseException("java/lang/NullPointerException");
@@ -1068,16 +1162,16 @@ namespace pixeler::jme
     const int32_t y = args[1].bits + state->translate_y;
     const int32_t w = args[2].bits;
     const int32_t h = args[3].bits;
-    if (name == "setClip" || name == "clipRect")
+    if (op == GraphicsOp::SET_CLIP || op == GraphicsOp::CLIP_RECT)
     {
       const ClipRect bounds = state == &_screen ? (_paint_depth ? _paint_clip : ClipRect{0, 0, _width, canvasHeight(_current)}) :
                                                   ClipRect{0, 0, target.width, target.height};
-      state->clip = intersect(name == "setClip" ? bounds : state->clip, x, y, w, h);
+      state->clip = intersect(op == GraphicsOp::SET_CLIP ? bounds : state->clip, x, y, w, h);
       return true;
     }
 
-    const bool fill = name == "fillRect" || name == "fillArc";
-    if (!state->alpha || state->clip.empty() || (name != "drawLine" && name != "fillTriangle" &&
+    const bool fill = op == GraphicsOp::FILL_RECT || op == GraphicsOp::FILL_ARC;
+    if (!state->alpha || state->clip.empty() || (op != GraphicsOp::DRAW_LINE && op != GraphicsOp::FILL_TRIANGLE &&
                                 (w < 0 || h < 0 || (fill && (!w || !h)))))
       return true;
 
@@ -1129,7 +1223,7 @@ namespace pixeler::jme
       }
     };
 
-    if (name == "fillTriangle")
+    if (op == GraphicsOp::FILL_TRIANGLE)
     {
       const int32_t xs[] = {x, static_cast<int32_t>(args[2].bits + state->translate_x),
                             static_cast<int32_t>(args[4].bits + state->translate_x)};
@@ -1268,7 +1362,7 @@ namespace pixeler::jme
       return true;
     }
 
-    if (name == "drawArc" || name == "fillArc")
+    if (op == GraphicsOp::DRAW_ARC || op == GraphicsOp::FILL_ARC)
     {
       int32_t start = static_cast<int32_t>(args[4].bits) % 360;
       int32_t extent = static_cast<int32_t>(args[5].bits);
@@ -1282,11 +1376,54 @@ namespace pixeler::jme
         extent = -extent;
       }
       start = (start % 360 + 360) % 360;
+      const int32_t screen_x = (UI_WIDTH - _width) / 2;
+      const int32_t screen_y = (UI_HEIGHT - _height) / 2;
+      const bool fits_screen = !target.pixels && w > 0 && h > 0 &&
+          x >= state->clip.left && x + w < state->clip.right &&
+          y >= state->clip.top && y + h < state->clip.bottom &&
+          screen_x + x >= 0 && screen_x + x + w < UI_WIDTH &&
+          screen_y + y >= 0 && screen_y + y + h < UI_HEIGHT;
+      if (fits_screen && (op == GraphicsOp::FILL_ARC || state->stroke_style == STROKE_SOLID))
+      {
+        const int16_t dcx = static_cast<int16_t>(screen_x + x + w / 2);
+        const int16_t dcy = static_cast<int16_t>(screen_y + y + h / 2);
+        const int16_t drx = static_cast<int16_t>(w / 2);
+        const int16_t dry = static_cast<int16_t>(h / 2);
+        if (extent == 360)
+        {
+          if (op == GraphicsOp::FILL_ARC)
+          {
+            if (w == h)
+              _display.fillCircle(dcx, dcy, drx, color);
+            else
+              _display.fillEllipse(dcx, dcy, drx, dry, color);
+          }
+          else
+          {
+            if (w == h)
+              _display.drawCircle(dcx, dcy, drx, color);
+            else
+              _display.drawEllipse(dcx, dcy, drx, dry, color);
+          }
+          return true;
+        }
+        if (w == h && drx > 0)
+        {
+          const float gfx_start = fmodf(720.0f - static_cast<float>(start + extent), 360.0f);
+          const float gfx_end = fmodf(360.0f - static_cast<float>(start), 360.0f);
+          if (op == GraphicsOp::FILL_ARC)
+            _display.fillArc(dcx, dcy, drx, 0, gfx_start, gfx_end, color);
+          else
+            _display.drawArc(dcx, dcy, drx, drx, gfx_start, gfx_end, color);
+          return true;
+        }
+      }
+
       const float rx = static_cast<float>(w) * 0.5f;
       const float ry = static_cast<float>(h) * 0.5f;
       const float cx = static_cast<float>(x) + rx;
       const float cy = static_cast<float>(y) + ry;
-      if (name == "fillArc" && extent == 360)
+      if (op == GraphicsOp::FILL_ARC && extent == 360)
       {
         const ClipRect region = intersect(state->clip, x, y, w, h);
         for (int32_t row = region.top; row < region.bottom; ++row)
@@ -1314,7 +1451,7 @@ namespace pixeler::jme
       const float start_y = sinf(start_angle);
       const float end_x = cosf(end_angle);
       const float end_y = sinf(end_angle);
-      if (name == "fillArc")
+      if (op == GraphicsOp::FILL_ARC)
       {
         const ClipRect region = intersect(state->clip, x, y, w, h);
         for (int32_t row = region.top; row < region.bottom; ++row)
@@ -1384,7 +1521,9 @@ namespace pixeler::jme
 
       if (h)
       {
-        for (int32_t row = state->clip.top; row < state->clip.bottom; ++row)
+        const int32_t row_start = std::max<int32_t>(state->clip.top, y);
+        const int32_t row_end = std::min<int32_t>(state->clip.bottom - 1, y + h);
+        for (int32_t row = row_start; row <= row_end; ++row)
         {
           const float ny = (cy - row) / ry;
           if (ny < -1.0f || ny > 1.0f)
@@ -1397,7 +1536,9 @@ namespace pixeler::jme
       }
       if (w)
       {
-        for (int32_t col = state->clip.left; col < state->clip.right; ++col)
+        const int32_t col_start = std::max<int32_t>(state->clip.left, x);
+        const int32_t col_end = std::min<int32_t>(state->clip.right - 1, x + w);
+        for (int32_t col = col_start; col <= col_end; ++col)
         {
           const float nx = (col - cx) / rx;
           if (nx < -1.0f || nx > 1.0f)
@@ -1411,7 +1552,7 @@ namespace pixeler::jme
       return true;
     }
 
-    if (name == "drawLine")
+    if (op == GraphicsOp::DRAW_LINE)
     {
       const int32_t x2 = args[2].bits + state->translate_x;
       const int32_t y2 = args[3].bits + state->translate_y;
@@ -1429,8 +1570,7 @@ namespace pixeler::jme
       const uint32_t dy = distance(y, y2);
       const int32_t screen_x = (UI_WIDTH - _width) / 2;
       const int32_t screen_y = (UI_HEIGHT - _height) / 2;
-      // Для непарної довжини головної осі правила округлення обох алгоритмів збігаються.
-      if (!target.pixels && state->stroke_style == STROKE_SOLID && (std::max(dx, dy) & 1) &&
+      if (!target.pixels && state->stroke_style == STROKE_SOLID &&
           std::min(x, x2) >= state->clip.left && std::max(x, x2) < state->clip.right &&
           std::min(y, y2) >= state->clip.top && std::max(y, y2) < state->clip.bottom &&
           screen_x + std::min(x, x2) >= 0 && screen_x + std::max(x, x2) < UI_WIDTH &&
@@ -1518,10 +1658,23 @@ namespace pixeler::jme
     }
     else
     {
-      outline(x, y, right, y);
-      outline(x, bottom, right, bottom);
-      outline(x, y, x, bottom);
-      outline(right, y, right, bottom);
+      const int32_t screen_x = (UI_WIDTH - _width) / 2;
+      const int32_t screen_y = (UI_HEIGHT - _height) / 2;
+      if (!target.pixels && state->stroke_style == STROKE_SOLID &&
+          x >= state->clip.left && right < state->clip.right &&
+          y >= state->clip.top && bottom < state->clip.bottom &&
+          screen_x + x >= 0 && screen_x + right < UI_WIDTH &&
+          screen_y + y >= 0 && screen_y + bottom < UI_HEIGHT)
+      {
+        _display.drawRect(screen_x + x, screen_y + y, right - x + 1, bottom - y + 1, color);
+      }
+      else
+      {
+        outline(x, y, right, y);
+        outline(x, bottom, right, bottom);
+        outline(x, y, x, bottom);
+        outline(right, y, right, bottom);
+      }
     }
     return true;
   }

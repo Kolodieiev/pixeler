@@ -361,7 +361,9 @@ namespace pixeler::jme
           _midi_next_voice = (index + 1) % std::size(_midi_voices);
           _synth->noteOn(index, 440.0f * exp2f((static_cast<int32_t>(pitch) - 69) / 12.0f));
           const uint8_t program = _midi_program[channel];
-          const NoteTimbre timbre = program == 45 || program == 46 ? NoteTimbre::PLUCKED :
+          const NoteTimbre timbre = program == 127                 ? NoteTimbre::GUNSHOT :
+              program == 119                                       ? NoteTimbre::SOUND_EFFECTS :
+              program == 45 || program == 46                       ? NoteTimbre::PLUCKED :
               program == 47                                        ? NoteTimbre::PERCUSSIVE :
               program >= 48 && program <= 51                       ? NoteTimbre::STRINGS :
                                                                      MIDI_TIMBRES[program / 8];

@@ -155,6 +155,36 @@ namespace pixeler::jme
     log_i("JME diagnostics — end delayed key\n");
   }
 
+  void Diagnostics::Vm::recordSlowPath(uint8_t op, uint32_t elapsed_us, std::string_view call_owner, std::string_view call_name)
+  {
+    ++slow_calls;
+    slow_us += elapsed_us;
+    ++slow_opcodes[op];
+    slow_opcode_us[op] += elapsed_us;
+    if (call_owner.empty())
+      return;
+
+    SlowCall* worst = &slow_top_calls[0];
+    for (SlowCall& entry : slow_top_calls)
+    {
+      if (entry.calls && entry.owner == call_owner && entry.name == call_name)
+      {
+        ++entry.calls;
+        entry.us += elapsed_us;
+        return;
+      }
+      if (!entry.calls)
+      {
+        entry = {call_owner, call_name, 1, elapsed_us};
+        return;
+      }
+      if (entry.us < worst->us)
+        worst = &entry;
+    }
+    if (elapsed_us > worst->us)
+      *worst = {call_owner, call_name, 1, elapsed_us};
+  }
+
   void Diagnostics::Vm::report(uint32_t now)
   {
     log_i("JME diagnostics — VM (period %u ms):", now - period_ms);
@@ -217,6 +247,32 @@ namespace pixeler::jme
     log_i("  instruction maps built: %u", boundary_builds);
     log_i("  instruction map build time: %u us", boundary_build_us);
     log_i("  instruction map cache hits: %u", boundary_cache_hits);
+    log_i("  slow path calls: %u (%u us)", slow_calls, slow_us);
+    for (uint8_t rank = 0; rank < 3; ++rank)
+    {
+      uint32_t best = 0;
+      for (uint32_t op = 1; op < 256; ++op)
+        if (slow_opcode_us[op] > slow_opcode_us[best])
+          best = op;
+      if (!slow_opcode_us[best])
+        break;
+      log_i("  slow opcode 0x%02x: %u calls, %u us", static_cast<unsigned>(best), slow_opcodes[best], slow_opcode_us[best]);
+      slow_opcode_us[best] = 0;
+    }
+    for (uint8_t rank = 0; rank < 3; ++rank)
+    {
+      SlowCall* best = &slow_top_calls[0];
+      for (SlowCall& entry : slow_top_calls)
+        if (entry.us > best->us)
+          best = &entry;
+      if (!best->calls)
+        break;
+      log_i("  slow call %.*s.%.*s: %u calls, %u us",
+            static_cast<int>(best->owner.size()), best->owner.data(),
+            static_cast<int>(best->name.size()), best->name.data(),
+            best->calls, best->us);
+      *best = {};
+    }
     log_i("JME diagnostics — end VM\n");
     period_ms = now;
     loop_us = steps = graphics_us = graphics_calls = 0;
@@ -229,7 +285,11 @@ namespace pixeler::jme
     period_sample = {};
     std::fill(std::begin(vm_samples), std::end(vm_samples), Sample{});
     std::fill(std::begin(vm_opcodes), std::end(vm_opcodes), 0);
+    std::fill(std::begin(slow_opcodes), std::end(slow_opcodes), 0);
+    std::fill(std::begin(slow_opcode_us), std::end(slow_opcode_us), 0);
+    std::fill(std::begin(slow_top_calls), std::end(slow_top_calls), SlowCall{});
     vm_sample_count = 0;
+    slow_calls = slow_us = 0;
   }
 
   void Diagnostics::Presentation::report(uint32_t now)

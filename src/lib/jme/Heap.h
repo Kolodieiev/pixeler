@@ -195,6 +195,24 @@ namespace pixeler::jme
     uint32_t* integers(Slot ref, uint32_t& length);
 
     /**
+     * @brief Отримує буфер short[] для читання й запису.
+     *
+     * @param ref Масив 16-бітних цілих.
+     * @param[out] length Кількість елементів.
+     * @return Буфер або nullptr для хибного типу.
+     */
+    int16_t* shorts(Slot ref, uint32_t& length);
+
+    /**
+     * @brief Отримує буфер float[] для читання й запису.
+     *
+     * @param ref Масив float.
+     * @param[out] length Кількість елементів.
+     * @return Буфер або nullptr для хибного типу.
+     */
+    float* floats(Slot ref, uint32_t& length);
+
+    /**
      * @brief Передає буфер ресурсу в купу без дублювання даних.
      *
      * @param[in,out] resource Дані JAR, зберігаються при відмові.
@@ -209,6 +227,14 @@ namespace pixeler::jme
      * @return Подання UTF-16 або порожнє подання для хибного посилання.
      */
     std::u16string_view stringValue(Slot ref) const;
+
+    /**
+     * @brief Повертає канонічне посилання на існуючий еквівалентний рядок у купі.
+     *
+     * @param ref Посилання на рядок Java.
+     * @return Канонічне посилання String або порожній слот за хибного посилання.
+     */
+    Slot internString(Slot ref) const;
 
     /**
      * @brief Резервує буфер зображення RGB565 у межах купи.
@@ -280,6 +306,15 @@ namespace pixeler::jme
      * @return Слот або nullptr за помилки.
      */
     Slot* field(Slot ref, uint32_t index);
+
+    /**
+     * @brief Швидкий доступ до поля за вже перевіреним посиланням Kind::OBJECT.
+     *
+     * @param ref_bits Індекс запису об'єкта.
+     * @param index Індекс поля.
+     * @return Слот поля або nullptr за межами об'єкта.
+     */
+    Slot* fieldFast(uint32_t ref_bits, uint32_t index);
 
     /**
      * @brief Повертає поле, якщо клас об'єкта збігається з перевіреним класом кешу.
@@ -361,6 +396,26 @@ namespace pixeler::jme
     void sweep();
 
   private:
+    static constexpr uint32_t LARGE_BIT = 0x40000000u;
+    static constexpr uint32_t MAX_INLINE_CHUNKS = 64u;
+    static constexpr uint32_t INLINE_CHUNK_BYTES = 65536u;
+    static constexpr uint32_t INLINE_SLAB_COUNT = 9u;
+    static constexpr uint32_t MAX_LARGE_ENTRIES = 8192u;
+    static constexpr uint32_t INVALID_HANDLE = UINT32_MAX;
+    static constexpr uint8_t FLAG_LIVE = 1u;
+    static constexpr uint8_t FLAG_MARKED = 2u;
+
+    struct alignas(8) InlineHeader
+    {
+      const LoadedClass* owner;
+      uint32_t length;
+      uint32_t gc_next;
+      uint8_t type;
+      uint8_t stride;
+      uint8_t slab_class;
+      uint8_t flags;
+    };
+
     struct Entry
     {
       uint8_t* data{nullptr};
@@ -376,6 +431,29 @@ namespace pixeler::jme
       bool writable{false};
       bool opaque{false};
     };
+
+    /**
+     * @brief Повертає заголовок об'єкта або масиву з інлайн-чанка PSRAM.
+     *
+     * @param bits Кодована адреса (chunk << 16) | offset.
+     * @return Вказівник на InlineHeader.
+     */
+    InlineHeader* inlineHeader(uint32_t bits) const
+    {
+      return reinterpret_cast<InlineHeader*>(_chunks[bits >> 16] + (bits & 0xffffu));
+    }
+
+    /**
+     * @brief Виділяє об'єкт або малий примітивний масив з інлайн-заголовком у чанку PSRAM.
+     *
+     * @param type Тип елементів або O для об'єкта.
+     * @param stride Розмір елемента у байтах.
+     * @param length Кількість елементів.
+     * @param bytes Розмір корисних даних у байтах.
+     * @return Посилання або порожній слот, якщо інлайн-пул не підходить або заповнений.
+     */
+    Slot allocateInline(char type, uint8_t stride, uint32_t length, uint32_t bytes);
+
     /**
      * @brief Виділяє малий блок із пулу PSRAM відповідного класу розміру.
      *
@@ -403,6 +481,11 @@ namespace pixeler::jme
      */
     Slot reserve(char type, uint8_t stride, uint32_t length, Resource* resource = nullptr);
 
+    uint8_t* _chunks[MAX_INLINE_CHUNKS]{};
+    uint32_t _inline_free[INLINE_SLAB_COUNT]{};
+    uint8_t _chunk_class[MAX_INLINE_CHUNKS]{};
+    uint32_t _chunk_count{0};
+    uint32_t _pending_inline{INVALID_HANDLE};
     std::unique_ptr<Entry[], ReleaseBuffer> _entries;
     std::vector<std::unique_ptr<uint8_t[], ReleaseBuffer>> _slab_chunks;
     void* _slab_free[5]{};
@@ -419,15 +502,54 @@ namespace pixeler::jme
 
   inline const LoadedClass* Heap::classOf(Slot ref) const
   {
-    return _entries && ref.kind == Kind::OBJECT && ref.bits < MAX_HEAP_ENTRIES ? _entries[ref.bits].owner : nullptr;
+    if (ref.kind != Kind::OBJECT) [[unlikely]]
+      return nullptr;
+    if (!(ref.bits & LARGE_BIT)) [[likely]]
+      return (ref.bits >> 16) < _chunk_count ? inlineHeader(ref.bits)->owner : nullptr;
+
+    const uint32_t idx = ref.bits & ~LARGE_BIT;
+    return _entries && idx < MAX_LARGE_ENTRIES ? _entries[idx].owner : nullptr;
   }
 
   inline Slot* Heap::field(Slot ref, uint32_t index)
   {
-    if (!_entries || ref.kind != Kind::OBJECT || ref.bits >= MAX_HEAP_ENTRIES) [[unlikely]]
+    if (ref.kind != Kind::OBJECT) [[unlikely]]
+      return nullptr;
+    if (!(ref.bits & LARGE_BIT)) [[likely]]
+    {
+      if ((ref.bits >> 16) >= _chunk_count) [[unlikely]]
+        return nullptr;
+
+      InlineHeader* hdr = inlineHeader(ref.bits);
+      if (!hdr->owner || index >= hdr->length) [[unlikely]]
+        return nullptr;
+
+      return reinterpret_cast<Slot*>(hdr + 1) + index;
+    }
+
+    const uint32_t idx = ref.bits & ~LARGE_BIT;
+    if (!_entries || idx >= MAX_LARGE_ENTRIES) [[unlikely]]
       return nullptr;
 
-    const Entry& entry = _entries[ref.bits];
+    const Entry& entry = _entries[idx];
+    if (!entry.owner || index >= entry.length) [[unlikely]]
+      return nullptr;
+
+    return reinterpret_cast<Slot*>(entry.data) + index;
+  }
+
+  inline Slot* Heap::fieldFast(uint32_t ref_bits, uint32_t index)
+  {
+    if (!(ref_bits & LARGE_BIT)) [[likely]]
+    {
+      InlineHeader* hdr = inlineHeader(ref_bits);
+      if (!hdr->owner || index >= hdr->length) [[unlikely]]
+        return nullptr;
+
+      return reinterpret_cast<Slot*>(hdr + 1) + index;
+    }
+
+    const Entry& entry = _entries[ref_bits & ~LARGE_BIT];
     if (!entry.owner || index >= entry.length) [[unlikely]]
       return nullptr;
 
@@ -436,10 +558,25 @@ namespace pixeler::jme
 
   inline Slot* Heap::cachedField(Slot ref, uint32_t index, const LoadedClass* owner)
   {
-    if (!_entries || ref.kind != Kind::OBJECT || ref.bits >= MAX_HEAP_ENTRIES) [[unlikely]]
+    if (ref.kind != Kind::OBJECT) [[unlikely]]
+      return nullptr;
+    if (!(ref.bits & LARGE_BIT)) [[likely]]
+    {
+      if ((ref.bits >> 16) >= _chunk_count) [[unlikely]]
+        return nullptr;
+
+      InlineHeader* hdr = inlineHeader(ref.bits);
+      if (hdr->owner != owner || index >= hdr->length) [[unlikely]]
+        return nullptr;
+
+      return reinterpret_cast<Slot*>(hdr + 1) + index;
+    }
+
+    const uint32_t idx = ref.bits & ~LARGE_BIT;
+    if (!_entries || idx >= MAX_LARGE_ENTRIES) [[unlikely]]
       return nullptr;
 
-    const Entry& entry = _entries[ref.bits];
+    const Entry& entry = _entries[idx];
     if (entry.owner != owner || index >= entry.length) [[unlikely]]
       return nullptr;
 
@@ -448,10 +585,26 @@ namespace pixeler::jme
 
   inline bool Heap::arrayLength(Slot ref, uint32_t& out) const
   {
-    if (!_entries || ref.kind != Kind::ARRAY || ref.bits >= MAX_HEAP_ENTRIES) [[unlikely]]
+    if (ref.kind != Kind::ARRAY) [[unlikely]]
+      return false;
+    if (!(ref.bits & LARGE_BIT)) [[likely]]
+    {
+      if ((ref.bits >> 16) >= _chunk_count) [[unlikely]]
+        return false;
+
+      const InlineHeader* hdr = inlineHeader(ref.bits);
+      if (hdr->owner || !hdr->type) [[unlikely]]
+        return false;
+
+      out = hdr->length;
+      return true;
+    }
+
+    const uint32_t idx = ref.bits & ~LARGE_BIT;
+    if (!_entries || idx >= MAX_LARGE_ENTRIES) [[unlikely]]
       return false;
 
-    const Entry& array = _entries[ref.bits];
+    const Entry& array = _entries[idx];
     if (array.owner || !array.type) [[unlikely]]
       return false;
 
@@ -461,20 +614,48 @@ namespace pixeler::jme
 
   inline bool Heap::accessFast(uint8_t opcode, Slot* args)
   {
-    if (!_entries || args[0].kind != Kind::ARRAY || args[0].bits >= MAX_HEAP_ENTRIES) [[unlikely]]
+    if (args[0].kind != Kind::ARRAY || args[1].kind != Kind::INT) [[unlikely]]
       return false;
 
-    const Entry& array = _entries[args[0].bits];
-    if (array.owner || args[1].kind != Kind::INT || args[1].bits >= array.length) [[unlikely]]
-      return false;
+    uint8_t* base = nullptr;
+    uint32_t length = 0;
+    char arr_type = 0;
+    if (!(args[0].bits & LARGE_BIT)) [[likely]]
+    {
+      if ((args[0].bits >> 16) >= _chunk_count) [[unlikely]]
+        return false;
 
+      InlineHeader* hdr = inlineHeader(args[0].bits);
+      if (hdr->owner || args[1].bits >= hdr->length) [[unlikely]]
+        return false;
+
+      base = reinterpret_cast<uint8_t*>(hdr + 1);
+      length = hdr->length;
+      arr_type = static_cast<char>(hdr->type);
+    }
+    else
+    {
+      const uint32_t idx = args[0].bits & ~LARGE_BIT;
+      if (!_entries || idx >= MAX_LARGE_ENTRIES) [[unlikely]]
+        return false;
+
+      const Entry& array = _entries[idx];
+      if (array.owner || args[1].bits >= array.length) [[unlikely]]
+        return false;
+
+      base = array.data;
+      length = array.length;
+      arr_type = array.type;
+    }
+
+    (void)length;
     const bool store = opcode >= 0x4f;
     if (opcode == 0x32 || opcode == 0x53)
     {
-      if (array.type != 'L' || (store && args[2].kind < Kind::NIL)) [[unlikely]]
+      if (arr_type != 'L' || (store && args[2].kind < Kind::NIL)) [[unlikely]]
         return false;
 
-      Slot& value = reinterpret_cast<Slot*>(array.data)[args[1].bits];
+      Slot& value = reinterpret_cast<Slot*>(base)[args[1].bits];
       if (store)
         value = args[2];
       else
@@ -487,10 +668,10 @@ namespace pixeler::jme
 
     if (opcode == 0x2e || opcode == 0x4f)
     {
-      if (array.type != 'I') [[unlikely]]
+      if (arr_type != 'I') [[unlikely]]
         return false;
 
-      uint8_t* element = array.data + args[1].bits * 4;
+      uint8_t* element = base + args[1].bits * 4;
       if (store)
         std::memcpy(element, &args[2].bits, sizeof(uint32_t));
       else
@@ -504,24 +685,24 @@ namespace pixeler::jme
 
     if (opcode == 0x33 || opcode == 0x54)
     {
-      if (array.type != 'B' && array.type != 'Z') [[unlikely]]
+      if (arr_type != 'B' && arr_type != 'Z') [[unlikely]]
         return false;
 
-      uint8_t* element = array.data + args[1].bits;
+      uint8_t* element = base + args[1].bits;
       if (store)
-        *element = array.type == 'Z' ? args[2].bits & 1u : args[2].bits;
+        *element = arr_type == 'Z' ? args[2].bits & 1u : args[2].bits;
       else
-        args[0] = {array.type == 'B' ? static_cast<uint32_t>(static_cast<int8_t>(*element)) : *element, Kind::INT};
+        args[0] = {arr_type == 'B' ? static_cast<uint32_t>(static_cast<int8_t>(*element)) : *element, Kind::INT};
       return true;
     }
 
     if (opcode == 0x34 || opcode == 0x55 || opcode == 0x35 || opcode == 0x56)
     {
       const bool is_char = opcode == 0x34 || opcode == 0x55;
-      if (array.type != (is_char ? 'C' : 'S')) [[unlikely]]
+      if (arr_type != (is_char ? 'C' : 'S')) [[unlikely]]
         return false;
 
-      uint8_t* element = array.data + args[1].bits * 2;
+      uint8_t* element = base + args[1].bits * 2;
       if (store)
       {
         const uint16_t val = static_cast<uint16_t>(args[2].bits);

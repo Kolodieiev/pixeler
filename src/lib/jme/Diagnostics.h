@@ -103,11 +103,21 @@ namespace pixeler::jme
         std::string_view name;
         uint32_t size{0}, bucket{0}, count{0};
       };
+      struct SlowCall
+      {
+        std::string_view owner;
+        std::string_view name;
+        uint32_t calls{0}, us{0};
+      };
       Sample samples[16]{};
       Sample period_sample{};
       Sample vm_samples[16]{};
+      SlowCall slow_top_calls[8]{};
       uint32_t vm_opcodes[256]{};
+      uint32_t slow_opcodes[256]{};
+      uint32_t slow_opcode_us[256]{};
       uint32_t vm_sample_count{0}, vm_sample_remaining{1021};
+      uint32_t slow_calls{0}, slow_us{0};
       uint32_t key_queued_ms[14]{};
       uint32_t period_ms{0}, loop_us{0}, steps{0}, graphics_us{0}, graphics_calls{0};
       uint32_t copy_us{0}, copy_pixels{0}, copy_calls{0}, gc_us{0}, gc_count{0};
@@ -205,6 +215,16 @@ namespace pixeler::jme
        * @param workers Кількість додаткових потоків VM.
        */
       void deliverKey(uint32_t index, int32_t key, uint32_t now, bool painting, uint32_t workers) const;
+
+      /**
+       * @brief Фіксує виклик повільного шляху step() та його тривалість.
+       *
+       * @param op Декодований код інструкції.
+       * @param elapsed_us Тривалість виконання в мікросекундах.
+       * @param call_owner Клас викликаного методу або порожнє подання.
+       * @param call_name Назва викликаного методу або порожнє подання.
+       */
+      void recordSlowPath(uint8_t op, uint32_t elapsed_us, std::string_view call_owner, std::string_view call_name);
 
       /**
        * @brief Виводить і скидає вимірювання VM за період.

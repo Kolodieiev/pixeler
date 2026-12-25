@@ -5,6 +5,14 @@
 
 #define JME_DIAGNOSTICS_ENABLED 0  // 1 — вимірювати виконання, графіку та виділення пам'яті, 0 — виключити діагностику.
 #define JME_MIDI_LOG_ENABLED 0     // 1 — інформаційний журнал MIDI та AMR-NB, 0 — вимкнути.
+#define JME_IRAM_ENABLED 0         // 1 — розміщувати гарячий цикл інтерпретатора в IRAM (ESP32), 0 — звичайна компіляція у Flash.
+
+#if JME_IRAM_ENABLED && defined(ESP_PLATFORM)
+#include <esp_attr.h>
+#define JME_IRAM_ATTR IRAM_ATTR
+#else
+#define JME_IRAM_ATTR
+#endif
 
 namespace pixeler::jme
 {

@@ -162,6 +162,18 @@ namespace pixeler::jme
     bool seekAmr(uint32_t position);
 
     /**
+     * @brief Обробляє методи класів M3G (JSR 184) поза швидким циклом.
+     *
+     * @param opcode Код інструкції виклику.
+     * @param method Перевірена сигнатура методу.
+     * @param values Аргументи виклику разом з одержувачем.
+     * @param args Кількість слотів аргументів.
+     * @param[out] handled true якщо метод розпізнано й оброблено.
+     * @return true за успіху або перехопленого винятку, false за помилки VM.
+     */
+    bool m3gOp(uint8_t opcode, MemberRef method, const Slot* values, uint16_t args, bool& handled);
+
+    /**
      * @brief Виконує виклик Manager.createPlayer або Player.
      *
      * @param method Перевірена сигнатура.
@@ -629,6 +641,54 @@ namespace pixeler::jme
      */
     bool recordEnumerationOp(MemberRef method, uint16_t count);
 
+    enum class GraphicsOp : uint8_t
+    {
+      NONE,
+      GET_COLOR,
+      GET_STROKE_STYLE,
+      GET_RED,
+      GET_GREEN,
+      GET_BLUE,
+      GET_TRANSLATE_X,
+      GET_TRANSLATE_Y,
+      GET_CLIP_X,
+      GET_CLIP_Y,
+      GET_CLIP_W,
+      GET_CLIP_H,
+      SET_COLOR_1,
+      SET_STROKE_STYLE,
+      TRANSLATE,
+      SET_COLOR_3,
+      DRAW_IMAGE,
+      DRAW_REGION,
+      DRAW_RGB,
+      DRAW_ARC,
+      FILL_ARC,
+      FILL_TRIANGLE,
+      FILL_RECT,
+      DRAW_RECT,
+      DRAW_LINE,
+      CLIP_RECT,
+      SET_CLIP
+    };
+
+    /**
+     * @brief Перетворює ім'я та сигнатуру методу Graphics у числовий код операції.
+     *
+     * @param method Символьне посилання на метод Graphics.
+     * @return Код операції або GraphicsOp::NONE для непідтримуваного методу.
+     */
+    static GraphicsOp classifyGraphicsOp(MemberRef method);
+
+    /**
+     * @brief Виконує підтримувану операцію Graphics за числовим кодом без порівняння рядків.
+     *
+     * @param op Код операції Graphics.
+     * @param available Кількість операндів кадру.
+     * @return true за успіху, false для хибного виклику або невідомого методу.
+     */
+    bool drawOp(GraphicsOp op, uint16_t available);
+
     /**
      * @brief Виконує метод Graphics на дисплеї або у буфері GameCanvas.
      *
@@ -969,7 +1029,13 @@ namespace pixeler::jme
     uint32_t _tone_duration{0};
     Slot _app{};
     Slot _current{};
+    struct M3gLight
+    {
+      Slot light{};
+      Slot transform{};
+    };
     Slot _graphics3d{};
+    std::vector<M3gLight> _m3g_lights;
     Slot _runtime{};
     GraphicsState _screen{};
     ClipRect _dirty{};
@@ -991,6 +1057,8 @@ namespace pixeler::jme
     uint16_t _touch_y{0};
     uint8_t _event_count{0};
     uint8_t _volume{0};
+    uint8_t _paint_ticks{0};
+    uint8_t _worker_credit{0};
     bool _touch_down{false};
     bool _captured{false};
     Stage _stage{Stage::INIT_CLASS};
