@@ -234,6 +234,54 @@ namespace pixeler
     void fillCircle(int16_t x, int16_t y, int16_t r, uint16_t color);
 
     /**
+     * @brief Малює контур еліпса на канвасі.
+     *
+     * @param x X-координата центру еліпса.
+     * @param y Y-координата центру еліпса.
+     * @param rx Горизонтальний радіус еліпса.
+     * @param ry Вертикальний радіус еліпса.
+     * @param color Колір контуру.
+     */
+    void drawEllipse(int16_t x, int16_t y, int16_t rx, int16_t ry, uint16_t color);
+
+    /**
+     * @brief Заливає еліпс кольором на канвасі.
+     *
+     * @param x X-координата центру еліпса.
+     * @param y Y-координата центру еліпса.
+     * @param rx Горизонтальний радіус еліпса.
+     * @param ry Вертикальний радіус еліпса.
+     * @param color Колір заливання.
+     */
+    void fillEllipse(int16_t x, int16_t y, int16_t rx, int16_t ry, uint16_t color);
+
+    /**
+     * @brief Малює контур кругової дуги на канвасі.
+     *
+     * @param x X-координата центру дуги.
+     * @param y Y-координата центру дуги.
+     * @param r1 Зовнішній радіус дуги.
+     * @param r2 Внутрішній радіус дуги.
+     * @param start Початковий кут у градусах за годинниковою стрілкою.
+     * @param end Кінцевий кут у градусах за годинниковою стрілкою.
+     * @param color Колір контуру.
+     */
+    void drawArc(int16_t x, int16_t y, int16_t r1, int16_t r2, float start, float end, uint16_t color);
+
+    /**
+     * @brief Заливає кругову дугу або сектор на канвасі.
+     *
+     * @param x X-координата центру дуги.
+     * @param y Y-координата центру дуги.
+     * @param r1 Зовнішній радіус дуги.
+     * @param r2 Внутрішній радіус дуги.
+     * @param start Початковий кут у градусах за годинниковою стрілкою.
+     * @param end Кінцевий кут у градусах за годинниковою стрілкою.
+     * @param color Колір заливання.
+     */
+    void fillArc(int16_t x, int16_t y, int16_t r1, int16_t r2, float start, float end, uint16_t color);
+
+    /**
      * @brief Малює прямокутник на канвасі.
      *
      * @param x X-координата верхнього лівого кута прямокутника.

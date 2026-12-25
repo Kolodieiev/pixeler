@@ -247,6 +247,54 @@ namespace pixeler
 #endif  // #ifdef GRAPHICS_ENABLED
   }
 
+  void DisplayWrapper::drawEllipse(int16_t x, int16_t y, int16_t rx, int16_t ry, uint16_t color)
+  {
+#ifdef GRAPHICS_ENABLED
+#ifdef DIRECT_DRAWING
+    _output.drawEllipse(x, y, rx, ry, color);
+#else
+    _canvas.drawEllipse(x, y, rx, ry, color);
+    _is_buff_changed = true;
+#endif  // #ifdef DIRECT_DRAWING
+#endif  // #ifdef GRAPHICS_ENABLED
+  }
+
+  void DisplayWrapper::fillEllipse(int16_t x, int16_t y, int16_t rx, int16_t ry, uint16_t color)
+  {
+#ifdef GRAPHICS_ENABLED
+#ifdef DIRECT_DRAWING
+    _output.fillEllipse(x, y, rx, ry, color);
+#else
+    _canvas.fillEllipse(x, y, rx, ry, color);
+    _is_buff_changed = true;
+#endif  // #ifdef DIRECT_DRAWING
+#endif  // #ifdef GRAPHICS_ENABLED
+  }
+
+  void DisplayWrapper::drawArc(int16_t x, int16_t y, int16_t r1, int16_t r2, float start, float end, uint16_t color)
+  {
+#ifdef GRAPHICS_ENABLED
+#ifdef DIRECT_DRAWING
+    _output.drawArc(x, y, r1, r2, start, end, color);
+#else
+    _canvas.drawArc(x, y, r1, r2, start, end, color);
+    _is_buff_changed = true;
+#endif  // #ifdef DIRECT_DRAWING
+#endif  // #ifdef GRAPHICS_ENABLED
+  }
+
+  void DisplayWrapper::fillArc(int16_t x, int16_t y, int16_t r1, int16_t r2, float start, float end, uint16_t color)
+  {
+#ifdef GRAPHICS_ENABLED
+#ifdef DIRECT_DRAWING
+    _output.fillArc(x, y, r1, r2, start, end, color);
+#else
+    _canvas.fillArc(x, y, r1, r2, start, end, color);
+    _is_buff_changed = true;
+#endif  // #ifdef DIRECT_DRAWING
+#endif  // #ifdef GRAPHICS_ENABLED
+  }
+
   void DisplayWrapper::drawRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t color)
   {
 #ifdef GRAPHICS_ENABLED
@@ -609,11 +657,14 @@ namespace pixeler
     uint16_t h{0};
 
     _canvas.getTextBounds(fps_str.c_str(), x, y, x_out, y_out, w, h);
-    //
-    uint16_t fps_x_pos = _canvas.width() / 2 - w;
-    _canvas.fillRect(fps_x_pos - 3, 0, w + 6, h + 9, COLOR_BLACK);
-    _canvas.setCursor(fps_x_pos, h + 3);
-    _canvas.print(fps_str);
+    const uint16_t box_w = std::max<uint16_t>(w + 6, 36);
+    const uint16_t box_h = h + 6;
+    const int16_t box_x = static_cast<int16_t>((_canvas.width() - box_w) / 2);
+    const int16_t text_x = static_cast<int16_t>(box_x + (box_w - w) / 2 - x_out);
+    const int16_t text_y = static_cast<int16_t>(3 - y_out);
+    _canvas.fillRect(box_x, 0, box_w, box_h, COLOR_BLACK);
+    _canvas.setCursor(text_x, text_y);
+    _canvas.print(fps_str.c_str());
 #endif  // SHOW_FPS
 
     xSemaphoreTake(_sync_mutex, portMAX_DELAY);
