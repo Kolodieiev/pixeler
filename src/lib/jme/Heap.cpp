@@ -388,64 +388,6 @@ namespace pixeler::jme
     return reinterpret_cast<uint32_t*>(entry.data);
   }
 
-  int16_t* Heap::shorts(Slot ref, uint32_t& length)
-  {
-    if (ref.kind != Kind::ARRAY) [[unlikely]]
-      return nullptr;
-    if (!(ref.bits & LARGE_BIT)) [[likely]]
-    {
-      if ((ref.bits >> 16) >= _chunk_count) [[unlikely]]
-        return nullptr;
-
-      InlineHeader* hdr = inlineHeader(ref.bits);
-      if (hdr->owner || hdr->type != 'S') [[unlikely]]
-        return nullptr;
-
-      length = hdr->length;
-      return reinterpret_cast<int16_t*>(hdr + 1);
-    }
-
-    const uint32_t idx = ref.bits & ~LARGE_BIT;
-    if (!_entries || idx >= MAX_LARGE_ENTRIES) [[unlikely]]
-      return nullptr;
-
-    const Entry& entry = _entries[idx];
-    if (entry.owner || entry.type != 'S') [[unlikely]]
-      return nullptr;
-
-    length = entry.length;
-    return reinterpret_cast<int16_t*>(entry.data);
-  }
-
-  float* Heap::floats(Slot ref, uint32_t& length)
-  {
-    if (ref.kind != Kind::ARRAY) [[unlikely]]
-      return nullptr;
-    if (!(ref.bits & LARGE_BIT)) [[likely]]
-    {
-      if ((ref.bits >> 16) >= _chunk_count) [[unlikely]]
-        return nullptr;
-
-      InlineHeader* hdr = inlineHeader(ref.bits);
-      if (hdr->owner || hdr->type != 'F') [[unlikely]]
-        return nullptr;
-
-      length = hdr->length;
-      return reinterpret_cast<float*>(hdr + 1);
-    }
-
-    const uint32_t idx = ref.bits & ~LARGE_BIT;
-    if (!_entries || idx >= MAX_LARGE_ENTRIES) [[unlikely]]
-      return nullptr;
-
-    const Entry& entry = _entries[idx];
-    if (entry.owner || entry.type != 'F') [[unlikely]]
-      return nullptr;
-
-    length = entry.length;
-    return reinterpret_cast<float*>(entry.data);
-  }
-
   Slot Heap::decodeString(std::string_view text, bool modified, bool literal)
   {
     uint32_t cache_index = 0;

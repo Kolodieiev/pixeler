@@ -162,18 +162,6 @@ namespace pixeler::jme
     bool seekAmr(uint32_t position);
 
     /**
-     * @brief Обробляє методи класів M3G (JSR 184) поза швидким циклом.
-     *
-     * @param opcode Код інструкції виклику.
-     * @param method Перевірена сигнатура методу.
-     * @param values Аргументи виклику разом з одержувачем.
-     * @param args Кількість слотів аргументів.
-     * @param[out] handled true якщо метод розпізнано й оброблено.
-     * @return true за успіху або перехопленого винятку, false за помилки VM.
-     */
-    bool m3gOp(uint8_t opcode, MemberRef method, const Slot* values, uint16_t args, bool& handled);
-
-    /**
      * @brief Виконує виклик Manager.createPlayer або Player.
      *
      * @param method Перевірена сигнатура.
@@ -1030,13 +1018,6 @@ namespace pixeler::jme
     uint32_t _tone_duration{0};
     Slot _app{};
     Slot _current{};
-    struct M3gLight
-    {
-      Slot light{};
-      Slot transform{};
-    };
-    Slot _graphics3d{};
-    std::vector<M3gLight> _m3g_lights;
     Slot _runtime{};
     GraphicsState _screen{};
     ClipRect _dirty{};

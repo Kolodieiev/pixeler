@@ -195,24 +195,6 @@ namespace pixeler::jme
     uint32_t* integers(Slot ref, uint32_t& length);
 
     /**
-     * @brief Отримує буфер short[] для читання й запису.
-     *
-     * @param ref Масив 16-бітних цілих.
-     * @param[out] length Кількість елементів.
-     * @return Буфер або nullptr для хибного типу.
-     */
-    int16_t* shorts(Slot ref, uint32_t& length);
-
-    /**
-     * @brief Отримує буфер float[] для читання й запису.
-     *
-     * @param ref Масив float.
-     * @param[out] length Кількість елементів.
-     * @return Буфер або nullptr для хибного типу.
-     */
-    float* floats(Slot ref, uint32_t& length);
-
-    /**
      * @brief Передає буфер ресурсу в купу без дублювання даних.
      *
      * @param[in,out] resource Дані JAR, зберігаються при відмові.
