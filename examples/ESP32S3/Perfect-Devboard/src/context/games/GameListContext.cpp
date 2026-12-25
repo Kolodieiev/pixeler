@@ -2,6 +2,7 @@
 
 #include "../WidgetCreator.h"
 #include "context/games/chess/ChessContext.h"
+#include "context/games/demo3d/Demo3DContext.h"
 #include "context/games/jme/JmeLauncherContext.h"
 #include "context/games/sokoban/SokobanContext.h"
 #include "context/menu/MenuContext.h"
@@ -16,6 +17,7 @@ static constexpr uint16_t ID_SCROLLBAR{2};
 static constexpr uint16_t ID_ITEM_SOKOBAN{1};
 static constexpr uint16_t ID_ITEM_CHESS{2};
 static constexpr uint16_t ID_ITEM_JME{3};
+static constexpr uint16_t ID_ITEM_DEMO_3D{4};
 static constexpr uint16_t ID_ICON{1};
 static constexpr uint16_t ICON_SIZE{32};
 static constexpr uint8_t ICON_RADIUS{5};
@@ -25,6 +27,7 @@ static constexpr uint8_t VISIBLE_ROWS{4};
 static constexpr char STR_SOKOBAN_ITEM[] = "Комірник";
 static constexpr char STR_CHESS_ITEM[] = "Шахи";
 static constexpr char STR_JME_ITEM[] = "Java ME";
+static constexpr char STR_DEMO_3D_ITEM[] = "3D Демо";
 static constexpr char STR_UNKNOWN_CONTEXT[] = "Невідомий ідентифікатор контексту";
 
 GameListContext::GameListContext()
@@ -51,6 +54,7 @@ GameListContext::GameListContext()
   addGame(ID_ITEM_JME, STR_JME_ITEM, ICO_JME.data());
   addGame(ID_ITEM_SOKOBAN, STR_SOKOBAN_ITEM, ICO_SOKOBAN);
   addGame(ID_ITEM_CHESS, STR_CHESS_ITEM, ICO_CHESS);
+  addGame(ID_ITEM_DEMO_3D, STR_DEMO_3D_ITEM, nullptr);
 
   _scrollbar->setMax(_menu->getSize());
 }
@@ -60,13 +64,16 @@ void GameListContext::addGame(uint16_t id, const char* name, const uint16_t* ico
   MenuItem* item = WidgetCreator::getMenuItem(id);
   _menu->addItem(item);
 
-  Image* image = new Image(ID_ICON);
-  item->setImage(image);
-  image->setWidth(ICON_SIZE);
-  image->setHeight(ICON_SIZE);
-  image->setCornerRadius(ICON_RADIUS);
-  image->setTransparent(true);
-  image->setSrc(icon);
+  if (icon)
+  {
+    Image* image = new Image(ID_ICON);
+    item->setImage(image);
+    image->setWidth(ICON_SIZE);
+    image->setHeight(ICON_SIZE);
+    image->setCornerRadius(ICON_RADIUS);
+    image->setTransparent(true);
+    image->setSrc(icon);
+  }
 
   item->setLabel(WidgetCreator::getItemLabel(name, font_10x20));
 }
@@ -106,6 +113,10 @@ void GameListContext::update()
 
       case ID_ITEM_JME:
         openContext(new JmeLauncherContext());
+        break;
+
+      case ID_ITEM_DEMO_3D:
+        openContext(new demo3d_ctx::Demo3DContext());
         break;
 
       default:
