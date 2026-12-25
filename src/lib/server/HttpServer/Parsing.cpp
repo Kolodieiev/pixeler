@@ -892,15 +892,24 @@ namespace pixeler
       if (_currentArgs)
       {
         delete[] _currentArgs;
+        _currentArgs = nullptr;
       }
-      _currentArgs = new RequestArgument[_postArgsLen];
-      for (iarg = 0; iarg < _postArgsLen; iarg++)
+      if (_postArgsLen > 0)
       {
-        RequestArgument& arg = _currentArgs[iarg];
-        arg.key = _postArgs[iarg].key;
-        arg.value = _postArgs[iarg].value;
+        const size_t count = static_cast<size_t>(_postArgsLen);
+        _currentArgs = new RequestArgument[count];
+        for (iarg = 0; iarg < _postArgsLen; iarg++)
+        {
+          RequestArgument& arg = _currentArgs[iarg];
+          arg.key = _postArgs[iarg].key;
+          arg.value = _postArgs[iarg].value;
+        }
+        _currentArgCount = iarg;
       }
-      _currentArgCount = iarg;
+      else
+      {
+        _currentArgCount = 0;
+      }
       if (_postArgs)
       {
         delete[] _postArgs;
