@@ -47,6 +47,7 @@ namespace pixeler
     ETHNIC,
     PERCUSSIVE,
     SOUND_EFFECTS,
+    GUNSHOT,
     COUNT
   };
   #pragma pop_macro("DEFAULT")

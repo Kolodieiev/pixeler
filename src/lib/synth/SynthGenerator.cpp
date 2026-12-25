@@ -243,7 +243,8 @@ static constexpr TimbreProfile TIMBRE_PROFILES[] = {
     {0.10f, 0.80f, 0.55f, 0.30f, pixeler::WaveType::SUPERSAW},
     {0.01f, 0.70f, 0.35f, 0.12f, pixeler::WaveType::TRIANGLE},
     {0.002f, 0.45f, 0.00f, 0.08f, pixeler::WaveType::SINE},
-    {0.03f, 0.70f, 0.40f, 0.20f, pixeler::WaveType::NOISE}};
+    {0.012f, 0.55f, 0.25f, 0.25f, pixeler::WaveType::NOISE},
+    {0.001f, 0.26f, 0.00f, 0.18f, pixeler::WaveType::NOISE}};
 static_assert(std::size(TIMBRE_PROFILES) == static_cast<uint8_t>(pixeler::NoteTimbre::COUNT), "Missing timbre profile");
 
 static constexpr uint8_t ENV_IDLE{0u};
@@ -4778,6 +4779,9 @@ namespace pixeler
       float steal_fade = voice.steal_fade;
       uint8_t stage = voice.stage;
       const bool strings = voice.timbre == NoteTimbre::STRINGS;
+      const bool gunshot = voice.timbre == NoteTimbre::GUNSHOT;
+      const bool sound_fx = voice.timbre == NoteTimbre::SOUND_EFFECTS;
+      const bool percussive = voice.timbre == NoteTimbre::PERCUSSIVE;
       const uint8_t timbre = static_cast<uint8_t>(voice.timbre);
       const WaveType wave = timbre ? TIMBRE_PROFILES[timbre].wave : tgt.wave_type;
       const float voice_attack_inc = timbre ? dsp.timbre_attack_inc[timbre] : attack_inc;
@@ -4796,7 +4800,52 @@ namespace pixeler
         const float dt = eff_freq * dsp.inv_sample_rate;
         float sample{0.0f};
 
-        if (strings)
+        if (gunshot)
+        {
+          const float env2 = env * env;
+          const float body = sampleSineLut(dsp.sine_lut, phase2);
+          phase2 += fminf(dt * (0.35f + 2.6f * env2), 0.45f);
+          if (phase2 >= 1.0f)
+            phase2 -= 1.0f;
+
+          const float raw_noise = static_cast<float>(static_cast<int32_t>(nextXorshift(dsp.noise_state))) * INV_INT32_MAX_F;
+          const float freq_scale = clampFloat(eff_freq * 0.004f, 0.45f, 1.8f);
+          const float lp_alpha = clampFloat(0.08f + 0.78f * env2 * freq_scale, 0.08f, 0.90f);
+          phase3 += (raw_noise - phase3) * lp_alpha;
+          const float noise_comp = phase3 * (1.25f / sqrtf(lp_alpha));
+          const float crack = (env > 0.7f) ? raw_noise * (env - 0.7f) * 2.5f : 0.0f;
+          sample = fastTanh((noise_comp + crack + body * (0.85f + 0.65f * env)) * 1.8f);
+        }
+        else if (sound_fx)
+        {
+          const float raw_noise = static_cast<float>(static_cast<int32_t>(nextXorshift(dsp.noise_state))) * INV_INT32_MAX_F;
+          const float lp_alpha = clampFloat(eff_freq * 0.0015f * (0.30f + 0.70f * env), 0.04f, 0.70f);
+          phase3 += (raw_noise - phase3) * lp_alpha;
+          const float noise_comp = phase3 * (1.15f / sqrtf(lp_alpha));
+          const float rumble = sampleSineLut(dsp.sine_lut, phase2);
+          phase2 += fminf(dt * (0.25f + 0.35f * env), 0.25f);
+          if (phase2 >= 1.0f)
+            phase2 -= 1.0f;
+          sample = fastTanh((noise_comp + rumble * 0.45f * env) * 1.55f);
+        }
+        else if (percussive)
+        {
+          const float env2 = env * env;
+          const float body = sampleSineLut(dsp.sine_lut, phase2);
+          phase2 += fminf(dt * (0.65f + 1.15f * env2), 0.45f);
+          if (phase2 >= 1.0f)
+            phase2 -= 1.0f;
+
+          float transient = 0.0f;
+          if (env > 0.55f)
+          {
+            const float raw_noise = static_cast<float>(static_cast<int32_t>(nextXorshift(dsp.noise_state))) * INV_INT32_MAX_F;
+            phase3 += (raw_noise - phase3) * 0.35f;
+            transient = phase3 * (env - 0.55f) * 0.75f;
+          }
+          sample = body + transient;
+        }
+        else if (strings)
         {
           float harmonic_phase = phase * 2.0f;
           if (harmonic_phase >= 1.0f)
