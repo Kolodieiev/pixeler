@@ -668,6 +668,8 @@ namespace pixeler::jme
         return GraphicsOp::CLIP_RECT;
       return GraphicsOp::NONE;
     }
+    if (name == "getDisplayColor" && signature == "(I)I")
+      return GraphicsOp::GET_DISPLAY_COLOR;
     if (signature == "(I)V")
     {
       if (name == "setColor")
@@ -711,6 +713,7 @@ namespace pixeler::jme
     static constexpr uint8_t OP_COUNTS[] = {
         0,                                   // NONE
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,     // GET_*
+        1,                                   // GET_DISPLAY_COLOR
         1, 1, 2, 3,                          // SET_COLOR_1, SET_STROKE_STYLE, TRANSLATE, SET_COLOR_3
         4, 9, 8,                             // DRAW_IMAGE, DRAW_REGION, DRAW_RGB
         6, 6, 6,                             // DRAW_ARC, FILL_ARC, FILL_TRIANGLE
@@ -793,6 +796,13 @@ namespace pixeler::jme
         log_e("JME: Graphics op=%u: arg[%u].kind=%u", static_cast<unsigned>(op), static_cast<unsigned>(i), static_cast<unsigned>(args[i].kind));
         return false;
       }
+
+    if (op == GraphicsOp::GET_DISPLAY_COLOR)
+    {
+      args[-1] = {args[0].bits & 0xffffffu, Kind::INT};
+      --_top;
+      return true;
+    }
 
     if (op == GraphicsOp::SET_STROKE_STYLE)
     {

@@ -1126,11 +1126,35 @@ namespace pixeler::jme
       return _heap.elementType(value) == type[1] && type[1] != 'L';
 
     const auto component = _heap.component(value);
-    if (type[1] == '[')
-      return component == type.substr(1);
+    if (component.empty())
+      return false;
 
-    return !component.empty() && type[1] == 'L' && type.back() == ';' &&
-        (component == type.substr(2, type.size() - 3) || type == "[Ljava/lang/Object;");
+    std::string_view src = component;
+    std::string_view dst = type.substr(1);
+    bool stripped = false;
+    while (src.size() > 1 && src.front() == '[' && dst.size() > 1 && dst.front() == '[')
+    {
+      src.remove_prefix(1);
+      dst.remove_prefix(1);
+      stripped = true;
+    }
+    if (src == dst)
+      return true;
+    if (dst == "Ljava/lang/Object;")
+      return !stripped || src.front() == '[' || src.front() == 'L';
+    if (dst.size() <= 2 || dst.front() != 'L' || dst.back() != ';')
+      return false;
+
+    const std::string_view target = dst.substr(1, dst.size() - 2);
+    const std::string_view actual = (src.size() > 2 && src.front() == 'L' && src.back() == ';') ? src.substr(1, src.size() - 2) : src;
+    if (actual == target)
+      return true;
+
+    for (const auto& item : _classes)
+      if (item->name == actual)
+        return derives(item.get(), target);
+
+    return false;
   }
 
   bool Machine::accessField(const Frame& frame, uint8_t opcode, MemberRef field, uint16_t index)
@@ -2129,11 +2153,6 @@ namespace pixeler::jme
 
     _paint_depth = _depth;
     _paint_owner = _active;
-    if (!_active && !_workers.empty())
-    {
-      _paint_ticks = 1;
-      _next_worker = 1;
-    }
 #if JME_DIAGNOSTICS_ENABLED
     _diagnostics.startPaint();
 #endif
@@ -2175,8 +2194,6 @@ namespace pixeler::jme
     _synth.reset();
     _tone_duration = 0;
     _paint_depth = 0;
-    _paint_ticks = 0;
-    _worker_credit = 0;
     _depth = 0;
     _top = 0;
     _status = Status::FINISHED;
@@ -2311,43 +2328,6 @@ namespace pixeler::jme
       return resumeWait(_main_wait);
     }
 
-    if (_paint_depth)
-    {
-      if (!_paint_owner)
-      {
-        if (_wake <= _now && monitorAvailable(_blocked, nullptr) && waitReady(_main_wait, nullptr))
-        {
-          if (_paint_ticks < 6)
-            ++_paint_ticks;
-          _next_worker = 1;
-          return resumeWait(_main_wait);
-        }
-      }
-      else if (_paint_owner->wake <= _now && monitorAvailable(_paint_owner->blocked, _paint_owner) &&
-               waitReady(_paint_owner->wait, _paint_owner))
-      {
-        swapStack(*_paint_owner);
-        return resumeWait(_paint_owner->wait);
-      }
-    }
-    else if (_paint_ticks)
-    {
-      _worker_credit = _paint_ticks;
-      _paint_ticks = 0;
-    }
-
-    const auto mainReady = [&]() -> bool
-    {
-      return _wake <= _now && !paced(nullptr, _pace_until) && monitorAvailable(_blocked, nullptr) &&
-          waitReady(_main_wait, nullptr) &&
-          (_depth || _stage != Stage::PAINT || (!_paint_depth && (!_dirty.empty() || !_serial_calls.empty())) ||
-           _event_count || !_media_events.empty() || _bluetooth_inquiry_ready || _pressed || _repeat || _held != _delivered);
-    };
-
-    const bool defer_paint = !_paint_depth && _worker_credit && !_depth && _stage == Stage::PAINT &&
-        _serial_calls.empty() && !_event_count && _media_events.empty() && !_bluetooth_inquiry_ready &&
-        !_pressed && !_repeat && _held == _delivered;
-
     for (size_t i = 0; i <= _workers.size(); ++i)
     {
       if (_next_worker > _workers.size())
@@ -2356,8 +2336,11 @@ namespace pixeler::jme
       const uint8_t index = _next_worker++;
       if (!index)
       {
-        if (!defer_paint && mainReady())
+        if (_wake <= _now && !paced(nullptr, _pace_until) && monitorAvailable(_blocked, nullptr) &&
+            waitReady(_main_wait, nullptr) && (_depth || _stage != Stage::PAINT || (!_paint_depth && (!_dirty.empty() || !_serial_calls.empty())) || _event_count || !_media_events.empty() || _bluetooth_inquiry_ready || _pressed || _repeat || _held != _delivered))
+        {
           return resumeWait(_main_wait);
+        }
 
         continue;
       }
@@ -2389,8 +2372,6 @@ namespace pixeler::jme
         worker.frames.reset(new Frame[MAX_FRAMES]);
       }
 
-      if (_worker_credit)
-        --_worker_credit;
       swapStack(worker);
       if (!resumeWait(worker.wait))
         return false;
@@ -2411,13 +2392,6 @@ namespace pixeler::jme
         }
       }
       return true;
-    }
-
-    if (defer_paint)
-    {
-      _worker_credit = 0;
-      if (mainReady())
-        return resumeWait(_main_wait);
     }
     return false;
   }
@@ -2484,8 +2458,6 @@ namespace pixeler::jme
     const uint32_t diag_loop_started = diagnosticMicros();
 #endif
     runSlice(started);
-    if (_yielded && _active)
-      _worker_credit = 0;
 
 #if JME_DIAGNOSTICS_ENABLED
     if (_yielded)
@@ -9436,6 +9408,14 @@ namespace pixeler::jme
             if (start > end || end > length || offset > capacity || end - start > capacity - offset) [[unlikely]]
               return raiseException("java/lang/StringIndexOutOfBoundsException");
           }
+        }
+        if (owner == STRING_BUFFER && name == "insert" && signature.size() >= 3 && signature[1] == 'I')
+        {
+          const Slot* fields = _heap.field(values[0], 0);
+          if (fields && fields[1].kind == Kind::INT && values[1].bits > fields[1].bits) [[unlikely]]
+            return raiseException("java/lang/StringIndexOutOfBoundsException");
+          if (signature == "(I[C)Ljava/lang/StringBuffer;" && values[2].kind == Kind::NIL) [[unlikely]]
+            return raiseException(NULL_POINTER);
         }
         if (owner == STRING_BUFFER && ((name == "charAt" && signature == "(I)C") || (name == "deleteCharAt" && signature == "(I)Ljava/lang/StringBuffer;")))
         {

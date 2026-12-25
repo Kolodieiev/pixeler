@@ -840,6 +840,11 @@ namespace pixeler::jme
 
       fields[LISTENER] = args[1];
     }
+    else if (name == "removePlayerListener" && signature == "(Ljavax/microedition/media/PlayerListener;)V")
+    {
+      if (args[1].kind != Kind::NIL && fields[LISTENER].kind == args[1].kind && fields[LISTENER].bits == args[1].bits)
+        fields[LISTENER] = {0, Kind::NIL};
+    }
     else if (name == "realize" && signature == "()V")
     {
       state = std::max(state, REALIZED);

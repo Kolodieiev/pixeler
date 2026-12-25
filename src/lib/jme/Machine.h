@@ -655,6 +655,7 @@ namespace pixeler::jme
       GET_CLIP_Y,
       GET_CLIP_W,
       GET_CLIP_H,
+      GET_DISPLAY_COLOR,
       SET_COLOR_1,
       SET_STROKE_STYLE,
       TRANSLATE,
@@ -1057,8 +1058,6 @@ namespace pixeler::jme
     uint16_t _touch_y{0};
     uint8_t _event_count{0};
     uint8_t _volume{0};
-    uint8_t _paint_ticks{0};
-    uint8_t _worker_credit{0};
     bool _touch_down{false};
     bool _captured{false};
     Stage _stage{Stage::INIT_CLASS};

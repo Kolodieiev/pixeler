@@ -224,46 +224,54 @@ namespace pixeler::jme
         size -= end - start;
         return true;
       }
-      if (name != "append")
+      const bool is_insert = name == "insert";
+      if (name != "append" && !is_insert)
         return false;
+
+      if (is_insert && (signature.size() < 3 || signature[1] != 'I' || args[1].bits > size)) [[unlikely]]
+        return false;
+
+      const uint32_t insert_pos = is_insert ? args[1].bits : size;
+      const Slot* val = args + (is_insert ? 2 : 1);
+      const std::string_view val_sig = is_insert ? signature.substr(2) : signature.substr(1);
 
       std::u16string_view suffix;
       char16_t digits[21];
-      if (signature == "(Ljava/lang/String;)Ljava/lang/StringBuffer;")
+      if (val_sig == "Ljava/lang/String;)Ljava/lang/StringBuffer;")
       {
-        suffix = args[1].kind == Kind::NIL ? u"null" : _heap.stringValue(args[1]);
+        suffix = val[0].kind == Kind::NIL ? u"null" : _heap.stringValue(val[0]);
       }
-      else if (signature == "(C)Ljava/lang/StringBuffer;")
+      else if (val_sig == "C)Ljava/lang/StringBuffer;")
       {
-        digits[0] = args[1].bits;
+        digits[0] = val[0].bits;
         suffix = {digits, 1};
       }
-      else if (signature == "(Z)Ljava/lang/StringBuffer;")
+      else if (val_sig == "Z)Ljava/lang/StringBuffer;")
       {
-        suffix = args[1].bits ? u"true" : u"false";
+        suffix = val[0].bits ? u"true" : u"false";
       }
-      else if (signature == "(I)Ljava/lang/StringBuffer;" || signature == "(J)Ljava/lang/StringBuffer;")
+      else if (val_sig == "I)Ljava/lang/StringBuffer;" || val_sig == "J)Ljava/lang/StringBuffer;")
       {
         char decimal[21];
-        const int count = signature == "(I)Ljava/lang/StringBuffer;" ?
-            snprintf(decimal, sizeof(decimal), "%d", static_cast<int>(args[1].bits)) :
-            snprintf(decimal, sizeof(decimal), "%lld", static_cast<long long>((static_cast<uint64_t>(args[1].bits) << 32) | args[2].bits));
+        const int count = val_sig[0] == 'I' ?
+            snprintf(decimal, sizeof(decimal), "%d", static_cast<int>(val[0].bits)) :
+            snprintf(decimal, sizeof(decimal), "%lld", static_cast<long long>((static_cast<uint64_t>(val[0].bits) << 32) | val[1].bits));
         if (count <= 0 || count >= static_cast<int>(sizeof(decimal))) [[unlikely]]
           return false;
 
         std::copy_n(decimal, count, digits);
         suffix = {digits, static_cast<size_t>(count)};
       }
-      else if (signature == "([C)Ljava/lang/StringBuffer;" || signature == "([CII)Ljava/lang/StringBuffer;")
+      else if (val_sig == "[C)Ljava/lang/StringBuffer;" || val_sig == "[CII)Ljava/lang/StringBuffer;")
       {
         uint32_t array_length = 0;
-        const char16_t* chars = _heap.chars(args[1], array_length);
+        const char16_t* chars = _heap.chars(val[0], array_length);
         if (!chars) [[unlikely]]
           return false;
 
-        const bool range = signature == "([CII)Ljava/lang/StringBuffer;";
-        const uint32_t offset = range ? args[2].bits : 0;
-        const uint32_t count = range ? args[3].bits : array_length;
+        const bool range = val_sig == "[CII)Ljava/lang/StringBuffer;";
+        const uint32_t offset = range ? val[1].bits : 0;
+        const uint32_t count = range ? val[2].bits : array_length;
         if (offset > array_length || count > array_length - offset) [[unlikely]]
           return false;
 
@@ -286,7 +294,9 @@ namespace pixeler::jme
         buffer = next;
         data = target;
       }
-      std::copy(suffix.begin(), suffix.end(), data + size);
+      if (insert_pos < size && !suffix.empty())
+        std::memmove(data + insert_pos + suffix.size(), data + insert_pos, (size - insert_pos) * sizeof(char16_t));
+      std::copy(suffix.begin(), suffix.end(), data + insert_pos);
       size = needed;
       return true;
     }
