@@ -717,6 +717,56 @@ void luaV_concat(lua_State* L, int total)
 {
   if (total == 1)
     return; /* "all" values already concatenated */
+  {
+    StkId top = L->top.p;
+    char buff[LUAI_MAXSHORTLEN];
+    size_t tl = 0;
+    int idx;
+    for (idx = total; idx > 0; idx--)
+    {
+      const TValue* v = s2v(top - idx);
+      if (ttisstring(v))
+      {
+        TString* st = tsvalue(v);
+        size_t l = tsslen(st);
+        if (l > LUAI_MAXSHORTLEN - tl)
+          goto slow_concat;
+        memcpy(buff + tl, getstr(st), l);
+        tl += l;
+      }
+      else if (ttisinteger(v))
+      {
+        lua_Integer iv = ivalue(v);
+        lua_Unsigned uv = (iv < 0) ? ((lua_Unsigned)0 - (lua_Unsigned)iv) : (lua_Unsigned)iv;
+        char numbuf[24];
+        char* p = numbuf + sizeof(numbuf);
+        size_t nlen;
+        do
+        {
+          *--p = (char)('0' + (uv % 10));
+          uv /= 10;
+        } while (uv != 0);
+        if (iv < 0)
+          *--p = '-';
+        nlen = (size_t)((numbuf + sizeof(numbuf)) - p);
+        if (nlen > LUAI_MAXSHORTLEN - tl)
+          goto slow_concat;
+        memcpy(buff + tl, p, nlen);
+        tl += nlen;
+      }
+      else
+      {
+        goto slow_concat;
+      }
+    }
+    {
+      TString* ts = luaS_newlstr(L, buff, tl);
+      setsvalue2s(L, top - total, ts);
+      L->top.p = top - total + 1;
+      return;
+    }
+  }
+slow_concat:
   do
   {
     StkId top = L->top.p;
@@ -1665,7 +1715,14 @@ returning: /* trap already set */
         if (tointegerns(rb, &ib))
         {
           pc++;
-          setivalue(s2v(ra), luaV_shiftl(ib, -ic));
+          if (l_likely((lua_Unsigned)ic < NBITS))
+          {
+            setivalue(s2v(ra), intop(>>, ib, ic));
+          }
+          else
+          {
+            setivalue(s2v(ra), luaV_shiftl(ib, -ic));
+          }
         }
         vmbreak;
       }
@@ -1678,7 +1735,14 @@ returning: /* trap already set */
         if (tointegerns(rb, &ib))
         {
           pc++;
-          setivalue(s2v(ra), luaV_shiftl(ic, ib));
+          if (l_likely((lua_Unsigned)ib < NBITS))
+          {
+            setivalue(s2v(ra), intop(<<, ic, ib));
+          }
+          else
+          {
+            setivalue(s2v(ra), luaV_shiftl(ic, ib));
+          }
         }
         vmbreak;
       }
@@ -1943,6 +2007,90 @@ returning: /* trap already set */
           L->top.p = ra + b; /* top signals number of arguments */
         /* else previous instruction set top */
         savepc(L); /* in case of errors */
+        if (l_likely(ttisLclosure(s2v(ra))))
+        {
+          LClosure* ncl = clLvalue(s2v(ra));
+          Proto* p = ncl->p;
+          int fsize = p->maxstacksize;
+          if (l_likely(L->stack_last.p - L->top.p > fsize && ci->next != NULL && !L->hookmask))
+          {
+            int narg = cast_int(L->top.p - ra) - 1;
+            int nfixparams = p->numparams;
+            newci = ci->next;
+            L->ci = newci;
+            newci->func.p = ra;
+            newci->nresults = nresults;
+            newci->callstatus = 0;
+            newci->top.p = ra + 1 + fsize;
+            newci->u.l.savedpc = p->code;
+            for (; l_unlikely(narg < nfixparams); narg++)
+              setnilvalue(s2v(L->top.p++));
+            ci = newci;
+            cl = ncl;
+            k = p->k;
+            pc = p->code;
+            base = ra + 1;
+            if (l_unlikely(*int_flag))
+            {
+              *int_flag = 0;
+              if (G(L)->interrupt_handler)
+              {
+                G(L)->interrupt_handler(L);
+                trap = L->hookmask;
+                updatebase(ci);
+              }
+            }
+            vmbreak;
+          }
+        }
+        else if (l_likely(ttislcf(s2v(ra))))
+        {
+          if (l_likely(L->stack_last.p - L->top.p > LUA_MINSTACK && ci->next != NULL && !L->hookmask))
+          {
+            lua_CFunction f = fvalue(s2v(ra));
+            newci = ci->next;
+            L->ci = newci;
+            newci->func.p = ra;
+            newci->nresults = nresults;
+            newci->callstatus = CIST_C;
+            newci->top.p = L->top.p + LUA_MINSTACK;
+            lua_unlock(L);
+            int n = (*f)(L);
+            lua_lock(L);
+            if (l_likely(!L->hookmask))
+            {
+              StkId res = newci->func.p;
+              if (nresults == 1)
+              {
+                if (l_likely(n > 0))
+                {
+                  setobjs2s(L, res, L->top.p - n);
+                }
+                else
+                {
+                  setnilvalue(s2v(res));
+                }
+                L->top.p = res + 1;
+                L->ci = ci;
+              }
+              else if (nresults == 0)
+              {
+                L->top.p = res;
+                L->ci = ci;
+              }
+              else
+              {
+                luaD_poscall(L, newci, n);
+              }
+            }
+            else
+            {
+              luaD_poscall(L, newci, n);
+            }
+            updatetrap(ci);
+            vmbreak;
+          }
+        }
         if ((newci = luaD_precall(L, ra, nresults)) == NULL)
           updatetrap(ci); /* C call; nothing else to be done */
         else

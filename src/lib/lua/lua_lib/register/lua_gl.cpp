@@ -33,7 +33,7 @@ int lua_gl_height(lua_State* L)
 
 int lua_gl_draw_rect(lua_State* L)
 {
-  if (lua_check_top(L, {5}) == 0)
+  if (!lua_check_top_exact(L, 5))
     return 0;
 
   int x = luaL_checkinteger(L, 1);
@@ -48,7 +48,7 @@ int lua_gl_draw_rect(lua_State* L)
 
 int lua_gl_fill_rect(lua_State* L)
 {
-  if (lua_check_top(L, {5}) == 0)
+  if (!lua_check_top_exact(L, 5))
     return 0;
 
   int x = luaL_checkinteger(L, 1);
@@ -63,7 +63,7 @@ int lua_gl_fill_rect(lua_State* L)
 
 int lua_gl_draw_r_rect(lua_State* L)
 {
-  if (lua_check_top(L, {6}) == 0)
+  if (!lua_check_top_exact(L, 6))
     return 0;
 
   int x = luaL_checkinteger(L, 1);
@@ -74,12 +74,12 @@ int lua_gl_draw_r_rect(lua_State* L)
   int c = luaL_checkinteger(L, 6);
 
   _display.drawRoundRect(x, y, w, h, r, c);
-  return 1;
+  return 0;
 }
 
 int lua_gl_fill_r_rect(lua_State* L)
 {
-  if (lua_check_top(L, {6}) == 0)
+  if (!lua_check_top_exact(L, 6))
     return 0;
 
   int x = luaL_checkinteger(L, 1);
@@ -90,7 +90,7 @@ int lua_gl_fill_r_rect(lua_State* L)
   int c = luaL_checkinteger(L, 6);
 
   _display.fillRoundRect(x, y, w, h, r, c);
-  return 1;
+  return 0;
 }
 
 int lua_gl_set_font(lua_State* L)
@@ -117,7 +117,7 @@ int lua_gl_set_text_color(lua_State* L)
 
 int lua_gl_print(lua_State* L)
 {
-  if (lua_check_top(L, {3}) == 0)
+  if (!lua_check_top_exact(L, 3))
     return 0;
 
   const char* str = luaL_checkstring(L, 1);

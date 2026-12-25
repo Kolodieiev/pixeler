@@ -60,6 +60,7 @@ namespace pixeler
     } LuaCustomType;
 
     static void* luAlloc(void* ud, void* ptr, size_t osize, size_t nsize);
+    void drainAllocPool();
     //
     bool initLua();
     void luaErrToMsg();
@@ -125,6 +126,12 @@ namespace pixeler
     //----------------------------------------------------------------------------------
 
   private:
+    static constexpr size_t ALLOC_POOL_CLASSES = 6;
+    static constexpr size_t ALLOC_POOL_STEP = 16;
+    static constexpr size_t ALLOC_POOL_MAX_SIZE = ALLOC_POOL_CLASSES * ALLOC_POOL_STEP;
+    static constexpr uint8_t ALLOC_POOL_MAX_LOW_RAM = 16;
+    static constexpr uint8_t ALLOC_POOL_MAX_HIGH_RAM = 64;
+
     String _msg;
     std::vector<const char*> _inited_types;
     std::vector<uint32_t> _loaded_img_id;
@@ -138,6 +145,7 @@ namespace pixeler
     static const struct luaL_Reg LIB_CONTEXT[];
     static const struct luaL_Reg LIB_INPUT[];
 
+    void* _pool_head[ALLOC_POOL_CLASSES]{};
     size_t _lua_mem{0};
     size_t _cached_free_ram{0};
     int _update_ref{LUA_NOREF};
@@ -149,6 +157,8 @@ namespace pixeler
     uint16_t _hook_counter{0};
     uint16_t _slice_yields{0};
 
+    uint8_t _pool_count[ALLOC_POOL_CLASSES]{};
+    uint8_t _pool_max_per_class{ALLOC_POOL_MAX_LOW_RAM};
     bool _has_psram{false};
     bool _is_script_exec = false;
   };

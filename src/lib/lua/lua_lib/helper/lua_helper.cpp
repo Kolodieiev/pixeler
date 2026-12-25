@@ -35,49 +35,96 @@ uint8_t lua_check_top(lua_State* L, std::initializer_list<uint8_t> args_assert)
 
 const uint8_t* fontNameToFont(const char* font_name)
 {
-  if (!font_name)
+  if (!font_name || strncmp(font_name, "font_", 5) != 0)
     return font_unifont;
 
-  if (strcmp(font_name, "font_4x6") == 0)
-    return font_4x6;
-  else if (strcmp(font_name, "font_5x7") == 0)
-    return font_5x7;
-  else if (strcmp(font_name, "font_5x8") == 0)
-    return font_5x8;
-  else if (strcmp(font_name, "font_6x12") == 0)
-    return font_6x12;
-  else if (strcmp(font_name, "font_6x13") == 0)
-    return font_6x13;
-  else if (strcmp(font_name, "font_6x13B") == 0)
-    return font_6x13B;
-  else if (strcmp(font_name, "font_7x13") == 0)
-    return font_7x13;
-  else if (strcmp(font_name, "font_8x13") == 0)
-    return font_8x13;
-  else if (strcmp(font_name, "font_9x15") == 0)
-    return font_9x15;
-  else if (strcmp(font_name, "font_10x20") == 0)
-    return font_10x20;
-  else if (strcmp(font_name, "font_cu12") == 0)
-    return font_cu12;
-  else if (strcmp(font_name, "font_inr24") == 0)
-    return font_inr24;
-  else if (strcmp(font_name, "font_inr27") == 0)
-    return font_inr27;
-  else if (strcmp(font_name, "font_inr30") == 0)
-    return font_inr30;
-  else if (strcmp(font_name, "font_inr33") == 0)
-    return font_inr33;
-  else if (strcmp(font_name, "font_inr38") == 0)
-    return font_inr38;
-  else if (strcmp(font_name, "font_inr42") == 0)
-    return font_inr42;
-  else if (strcmp(font_name, "font_inr46") == 0)
-    return font_inr46;
-  else if (strcmp(font_name, "font_inr49") == 0)
-    return font_inr49;
-  else if (strcmp(font_name, "font_inr53") == 0)
-    return font_inr53;
+  const char* p = font_name + 5;
+  switch (p[0])
+  {
+    case '4':
+      if (strcmp(p + 1, "x6") == 0)
+        return font_4x6;
+      break;
+    case '5':
+      if (p[1] == 'x' && p[3] == '\0')
+      {
+        if (p[2] == '7')
+          return font_5x7;
+        if (p[2] == '8')
+          return font_5x8;
+      }
+      break;
+    case '6':
+      if (p[1] == 'x' && p[2] == '1')
+      {
+        if (p[3] == '2' && p[4] == '\0')
+          return font_6x12;
+        if (p[3] == '3')
+        {
+          if (p[4] == '\0')
+            return font_6x13;
+          if (p[4] == 'B' && p[5] == '\0')
+            return font_6x13B;
+        }
+      }
+      break;
+    case '7':
+      if (strcmp(p + 1, "x13") == 0)
+        return font_7x13;
+      break;
+    case '8':
+      if (strcmp(p + 1, "x13") == 0)
+        return font_8x13;
+      break;
+    case '9':
+      if (strcmp(p + 1, "x15") == 0)
+        return font_9x15;
+      break;
+    case '1':
+      if (strcmp(p + 1, "0x20") == 0)
+        return font_10x20;
+      break;
+    case 'c':
+      if (strcmp(p + 1, "u12") == 0)
+        return font_cu12;
+      break;
+    case 'i':
+      if (p[1] == 'n' && p[2] == 'r' && p[5] == '\0')
+      {
+        if (p[3] == '2')
+        {
+          if (p[4] == '4')
+            return font_inr24;
+          if (p[4] == '7')
+            return font_inr27;
+        }
+        else if (p[3] == '3')
+        {
+          if (p[4] == '0')
+            return font_inr30;
+          if (p[4] == '3')
+            return font_inr33;
+          if (p[4] == '8')
+            return font_inr38;
+        }
+        else if (p[3] == '4')
+        {
+          if (p[4] == '2')
+            return font_inr42;
+          if (p[4] == '6')
+            return font_inr46;
+          if (p[4] == '9')
+            return font_inr49;
+        }
+        else if (p[3] == '5' && p[4] == '3')
+        {
+          return font_inr53;
+        }
+      }
+      break;
+    default:
+      break;
+  }
 
   return font_unifont;
 }

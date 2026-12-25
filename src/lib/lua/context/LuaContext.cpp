@@ -167,6 +167,8 @@ namespace pixeler
       _lua = nullptr;
     }
 
+    drainAllocPool();
+
     delete _notification;
 
     for (size_t i = 0; i < _loaded_img_id.size(); ++i)
@@ -190,10 +192,13 @@ namespace pixeler
       _lua = nullptr;
     }
 
+    drainAllocPool();
+
     _inited_types.clear();
     _lua_mem = 0;
     _alloc_check_cnt = 0;
     _has_psram = psramInit();
+    _pool_max_per_class = _has_psram ? ALLOC_POOL_MAX_HIGH_RAM : ALLOC_POOL_MAX_LOW_RAM;
     _cached_free_ram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 
     _lua = lua_newstate(luAlloc, this);
@@ -302,32 +307,218 @@ namespace pixeler
     return _msg;
   }
 
+  void LuaContext::drainAllocPool()
+  {
+    for (size_t i = 0; i < ALLOC_POOL_CLASSES; ++i)
+    {
+      void* blk = _pool_head[i];
+      while (blk)
+      {
+        void* next = *static_cast<void**>(blk);
+        free(blk);
+        blk = next;
+      }
+
+      _pool_head[i] = nullptr;
+      _pool_count[i] = 0;
+    }
+  }
+
   void* LuaContext::luAlloc(void* ud, void* ptr, size_t osize, size_t nsize)
   {
     LuaContext* ctx = static_cast<LuaContext*>(ud);
-    size_t old_size = (ptr == nullptr) ? 0 : osize;
 
     if (nsize == 0)
     {
-      free(ptr);
+      if (!ptr)
+        return nullptr;
+
+      const size_t old_size = osize;
+      const bool is_psram = ctx->_has_psram && esp_ptr_external_ram(ptr);
+
+      if (!is_psram && old_size <= ALLOC_POOL_MAX_SIZE)
+      {
+        const size_t bucket = (old_size - 1) >> 4;
+        if (ctx->_pool_count[bucket] < ctx->_pool_max_per_class)
+        {
+          *static_cast<void**>(ptr) = ctx->_pool_head[bucket];
+          ctx->_pool_head[bucket] = ptr;
+          ++ctx->_pool_count[bucket];
+        }
+        else
+        {
+          free(ptr);
+          ctx->_cached_free_ram += (bucket + 1) << 4;
+        }
+      }
+      else
+      {
+        free(ptr);
+        if (!is_psram)
+          ctx->_cached_free_ram += old_size;
+      }
+
       ctx->_lua_mem = (ctx->_lua_mem >= old_size) ? (ctx->_lua_mem - old_size) : 0;
       return nullptr;
+    }
+
+    if (ptr == nullptr)
+    {
+      if (nsize <= ALLOC_POOL_MAX_SIZE)
+      {
+        const size_t bucket = (nsize - 1) >> 4;
+        void* blk = ctx->_pool_head[bucket];
+        if (blk)
+        {
+          ctx->_pool_head[bucket] = *static_cast<void**>(blk);
+          --ctx->_pool_count[bucket];
+          ctx->_lua_mem += nsize;
+          return blk;
+        }
+
+        const size_t alloc_size = (bucket + 1) << 4;
+        void* new_ptr = nullptr;
+
+        if (++ctx->_alloc_check_cnt >= 32 ||
+            ctx->_cached_free_ram <= alloc_size + LUA_INTERNAL_RAM_RESERVE)
+        {
+          if (ctx->_cached_free_ram <= alloc_size + LUA_INTERNAL_RAM_RESERVE)
+            ctx->drainAllocPool();
+          ctx->_alloc_check_cnt = 0;
+          ctx->_cached_free_ram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        }
+
+        if (ctx->_cached_free_ram > alloc_size + LUA_INTERNAL_RAM_RESERVE)
+        {
+          new_ptr = heap_caps_malloc(alloc_size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+          if (!new_ptr)
+          {
+            ctx->drainAllocPool();
+            new_ptr = heap_caps_malloc(alloc_size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+          }
+
+          if (new_ptr)
+            ctx->_cached_free_ram = (ctx->_cached_free_ram >= alloc_size) ? (ctx->_cached_free_ram - alloc_size) : 0;
+        }
+
+        if (!new_ptr && ctx->_has_psram)
+          new_ptr = ps_malloc(nsize);
+
+        if (new_ptr)
+        {
+          ctx->_lua_mem += nsize;
+          return new_ptr;
+        }
+
+        return nullptr;
+      }
+
+      void* new_ptr = nullptr;
+
+      if (++ctx->_alloc_check_cnt >= 32 || nsize > 1024 ||
+          ctx->_cached_free_ram <= nsize + LUA_INTERNAL_RAM_RESERVE)
+      {
+        if (ctx->_cached_free_ram <= nsize + LUA_INTERNAL_RAM_RESERVE)
+          ctx->drainAllocPool();
+        ctx->_alloc_check_cnt = 0;
+        ctx->_cached_free_ram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      }
+
+      if (ctx->_cached_free_ram > nsize + LUA_INTERNAL_RAM_RESERVE)
+      {
+        new_ptr = heap_caps_malloc(nsize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!new_ptr)
+        {
+          ctx->drainAllocPool();
+          new_ptr = heap_caps_malloc(nsize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        }
+
+        if (new_ptr)
+          ctx->_cached_free_ram = (ctx->_cached_free_ram >= nsize) ? (ctx->_cached_free_ram - nsize) : 0;
+      }
+
+      if (!new_ptr && ctx->_has_psram)
+        new_ptr = ps_malloc(nsize);
+
+      if (new_ptr)
+      {
+        ctx->_lua_mem += nsize;
+        return new_ptr;
+      }
+
+      return nullptr;
+    }
+
+    const size_t old_size = osize;
+    const bool is_psram = ctx->_has_psram && esp_ptr_external_ram(ptr);
+
+    if (!is_psram && old_size <= ALLOC_POOL_MAX_SIZE)
+    {
+      const size_t old_bucket = (old_size - 1) >> 4;
+      if (nsize <= ALLOC_POOL_MAX_SIZE)
+      {
+        const size_t new_bucket = (nsize - 1) >> 4;
+        if (new_bucket == old_bucket)
+        {
+          if (nsize >= old_size)
+            ctx->_lua_mem += (nsize - old_size);
+          else
+            ctx->_lua_mem = (ctx->_lua_mem >= old_size - nsize) ? (ctx->_lua_mem - (old_size - nsize)) : 0;
+          return ptr;
+        }
+      }
+
+      void* new_ptr = luAlloc(ud, nullptr, 0, nsize);
+      if (!new_ptr)
+        return nullptr;
+
+      memcpy(new_ptr, ptr, nsize < old_size ? nsize : old_size);
+      luAlloc(ud, ptr, old_size, 0);
+      return new_ptr;
     }
 
     // Зменшення блоку не вимагає перевірки вільної пам'яті і залишає блок у тій самій купі
     if (nsize <= old_size)
     {
+      if (!is_psram && nsize <= ALLOC_POOL_MAX_SIZE)
+      {
+        void* new_ptr = luAlloc(ud, nullptr, 0, nsize);
+        if (new_ptr)
+        {
+          memcpy(new_ptr, ptr, nsize);
+          free(ptr);
+          ctx->_cached_free_ram += old_size;
+          ctx->_lua_mem = (ctx->_lua_mem >= old_size) ? (ctx->_lua_mem - old_size) : 0;
+          return new_ptr;
+        }
+
+        // Якщо під OOM не вдалося взяти блок із пулу, зменшуємо до розміру бакета,
+        // щоб зберегти інваріант розміру для подальшого повернення в пул.
+        const size_t bucket_size = (((nsize - 1) >> 4) + 1) << 4;
+        void* shrunk_ptr = realloc(ptr, bucket_size);
+        if (shrunk_ptr)
+        {
+          ctx->_lua_mem -= (old_size - nsize);
+          ctx->_cached_free_ram += (old_size - bucket_size);
+        }
+        return shrunk_ptr;
+      }
+
       void* new_ptr = realloc(ptr, nsize);
       if (new_ptr)
+      {
         ctx->_lua_mem -= (old_size - nsize);
+        if (!is_psram)
+          ctx->_cached_free_ram += (old_size - nsize);
+      }
       return new_ptr;
     }
 
-    size_t delta = nsize - old_size;
+    const size_t delta = nsize - old_size;
     void* new_ptr = nullptr;
 
     // Якщо блок уже лежить у PSRAM — розширюємо його там само
-    if (ctx->_has_psram && ptr != nullptr && esp_ptr_external_ram(ptr))
+    if (is_psram)
     {
       new_ptr = ps_realloc(ptr, nsize);
     }
@@ -337,6 +528,8 @@ namespace pixeler
       if (++ctx->_alloc_check_cnt >= 32 || delta > 1024 ||
           ctx->_cached_free_ram <= delta + LUA_INTERNAL_RAM_RESERVE)
       {
+        if (ctx->_cached_free_ram <= delta + LUA_INTERNAL_RAM_RESERVE)
+          ctx->drainAllocPool();
         ctx->_alloc_check_cnt = 0;
         ctx->_cached_free_ram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
       }
@@ -344,8 +537,14 @@ namespace pixeler
       if (ctx->_cached_free_ram > delta + LUA_INTERNAL_RAM_RESERVE)
       {
         new_ptr = heap_caps_realloc(ptr, nsize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!new_ptr)
+        {
+          ctx->drainAllocPool();
+          new_ptr = heap_caps_realloc(ptr, nsize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        }
+
         if (new_ptr)
-          ctx->_cached_free_ram -= delta;
+          ctx->_cached_free_ram = (ctx->_cached_free_ram >= delta) ? (ctx->_cached_free_ram - delta) : 0;
       }
 
       // Фолбек у PSRAM, якщо внутрішня пам'ять вичерпана або фрагментована

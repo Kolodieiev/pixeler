@@ -19,45 +19,73 @@
 
 #include "lauxlib.h"
 #include "lualib.h"
+#include "lobject.h"
+#include "lstate.h"
 
 
 #undef PI
 #define PI	(l_mathop(3.141592653589793238462643383279502884))
 
+l_sinline lua_Number math_checknum_fast (lua_State *L) {
+  StkId o = L->ci->func.p + 1;
+  if (l_likely(o < L->top.p)) {
+    const TValue *v = s2v(o);
+    if (l_likely(ttisfloat(v)))
+      return fltvalue(v);
+    if (ttisinteger(v))
+      return cast_num(ivalue(v));
+  }
+  return luaL_checknumber(L, 1);
+}
+
+l_sinline void math_pushnum_fast (lua_State *L, lua_Number n) {
+  setfltvalue(s2v(L->top.p), n);
+  L->top.p++;
+}
+
 
 static int math_abs (lua_State *L) {
-  if (lua_isinteger(L, 1)) {
-    lua_Integer n = lua_tointeger(L, 1);
-    if (n < 0) n = (lua_Integer)(0u - (lua_Unsigned)n);
-    lua_pushinteger(L, n);
+  StkId o = L->ci->func.p + 1;
+  if (l_likely(o < L->top.p)) {
+    const TValue *v = s2v(o);
+    if (ttisinteger(v)) {
+      lua_Integer n = ivalue(v);
+      if (n < 0) n = (lua_Integer)(0u - (lua_Unsigned)n);
+      setivalue(s2v(L->top.p), n);
+      L->top.p++;
+      return 1;
+    }
+    if (ttisfloat(v)) {
+      math_pushnum_fast(L, l_mathop(fabs)(fltvalue(v)));
+      return 1;
+    }
   }
-  else
-    lua_pushnumber(L, l_mathop(fabs)(luaL_checknumber(L, 1)));
+  math_pushnum_fast(L, l_mathop(fabs)(luaL_checknumber(L, 1)));
   return 1;
 }
 
 static int math_sin (lua_State *L) {
-  lua_pushnumber(L, l_mathop(sin)(luaL_checknumber(L, 1)));
+  math_pushnum_fast(L, l_mathop(sin)(math_checknum_fast(L)));
   return 1;
 }
 
 static int math_cos (lua_State *L) {
-  lua_pushnumber(L, l_mathop(cos)(luaL_checknumber(L, 1)));
+  math_pushnum_fast(L, l_mathop(cos)(math_checknum_fast(L)));
   return 1;
 }
 
 static int math_tan (lua_State *L) {
-  lua_pushnumber(L, l_mathop(tan)(luaL_checknumber(L, 1)));
+  math_pushnum_fast(L, l_mathop(tan)(math_checknum_fast(L)));
   return 1;
 }
 
 static int math_asin (lua_State *L) {
-  lua_pushnumber(L, l_mathop(asin)(luaL_checknumber(L, 1)));
+  math_pushnum_fast(L, l_mathop(asin)(math_checknum_fast(L)));
   return 1;
 }
 
 static int math_acos (lua_State *L) {
-  lua_pushnumber(L, l_mathop(acos)(luaL_checknumber(L, 1)));
+  math_pushnum_fast(L, l_mathop(acos)(math_checknum_fast(L)));
   return 1;
 }
 
@@ -153,7 +181,7 @@ static int math_modf (lua_State *L) {
 
 
 static int math_sqrt (lua_State *L) {
-  lua_pushnumber(L, l_mathop(sqrt)(luaL_checknumber(L, 1)));
+  math_pushnum_fast(L, l_mathop(sqrt)(math_checknum_fast(L)));
   return 1;
 }
 
@@ -187,17 +215,17 @@ static int math_log (lua_State *L) {
 }
 
 static int math_exp (lua_State *L) {
-  lua_pushnumber(L, l_mathop(exp)(luaL_checknumber(L, 1)));
+  math_pushnum_fast(L, l_mathop(exp)(math_checknum_fast(L)));
   return 1;
 }
 
 static int math_deg (lua_State *L) {
-  lua_pushnumber(L, luaL_checknumber(L, 1) * (l_mathop(180.0) / PI));
+  math_pushnum_fast(L, math_checknum_fast(L) * (l_mathop(180.0) / PI));
   return 1;
 }
 
 static int math_rad (lua_State *L) {
-  lua_pushnumber(L, luaL_checknumber(L, 1) * (PI / l_mathop(180.0)));
+  math_pushnum_fast(L, math_checknum_fast(L) * (PI / l_mathop(180.0)));
   return 1;
 }
 

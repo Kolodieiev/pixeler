@@ -354,8 +354,21 @@ int luaO_utf8esc (char *buff, unsigned long x) {
 static int tostringbuff (TValue *obj, char *buff) {
   int len;
   lua_assert(ttisnumber(obj));
-  if (ttisinteger(obj))
-    len = lua_integer2str(buff, MAXNUMBER2STR, ivalue(obj));
+  if (ttisinteger(obj)) {
+    lua_Integer iv = ivalue(obj);
+    lua_Unsigned uv = (iv < 0) ? ((lua_Unsigned)0 - (lua_Unsigned)iv) : (lua_Unsigned)iv;
+    char tmp[24];
+    char *p = tmp + sizeof(tmp);
+    do {
+      *--p = (char)('0' + (uv % 10));
+      uv /= 10;
+    } while (uv != 0);
+    if (iv < 0)
+      *--p = '-';
+    len = (int)((tmp + sizeof(tmp)) - p);
+    memcpy(buff, p, (size_t)len);
+    buff[len] = '\0';
+  }
   else {
     len = lua_number2str(buff, MAXNUMBER2STR, fltvalue(obj));
     if (buff[strspn(buff, "-0123456789")] == '\0') {  /* looks like an int? */
