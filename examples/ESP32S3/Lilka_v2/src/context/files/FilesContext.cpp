@@ -9,6 +9,8 @@
 #include "./res/ico_img.h"
 #include "./res/ico_txt.h"
 #include "context/editor/EditorContext.h"
+#include "context/games/icons/jme_ico.h"
+#include "context/games/jme/JmeLauncherContext.h"
 #include "context/menu/MenuContext.h"
 #include "context/mp3/Mp3Context.h"
 #include "context/reader/ReaderContext.h"
@@ -129,6 +131,17 @@ static bool isAudio(const char* filename)
 }
 
 /**
+ * @brief Перевіряє розширення архіву Java ME.
+ *
+ * @param filename Ім'я файлу.
+ * @return true для JAR, false для решти файлів.
+ */
+static bool isJar(const char* filename)
+{
+  return endsWith(filename, STR_JAR_EXTENSIONS);
+}
+
+/**
  * @brief Перевіряє розширення PNG.
  *
  * @param filename Назва або шлях до файлу.
@@ -207,6 +220,9 @@ FilesContext::FilesContext()
   _ico_img = _dir_img->clone(CHILD_ID);
   _ico_img->setSrc(ICO_IMG);
 
+  _ico_jar = _dir_img->clone(CHILD_ID);
+  _ico_jar->setSrc(ICO_JAR.data());
+
   showFilesTmpl();
   fillFilesTmpl();
 }
@@ -217,6 +233,7 @@ FilesContext::~FilesContext()
   delete _ico_audio;
   delete _ico_txt;
   delete _ico_img;
+  delete _ico_jar;
   delete _lua_context;
   delete _editor_context;
   delete _script_notice;
@@ -376,6 +393,10 @@ void FilesContext::addEntryCommands(const FileInfo& entry)
     else if (entry.nameEndsWith(STR_LUA_EXT))
     {
       addContextMenuItem(ID_ITEM_EXECUTE, STR_EXECUTE);
+    }
+    else if (isJar(entry.getName()))
+    {
+      addContextMenuItem(ID_ITEM_JME, STR_EXECUTE);
     }
     else if (entry.nameEndsWith(STR_BMP_EXT))
     {
@@ -866,6 +887,10 @@ void FilesContext::selectMenuItem()
       openContext(new ReaderContext(_explorer.getPath(), _files_list->getCurrItemText()));
       break;
 
+    case ID_ITEM_JME:
+      openSelectedFile();
+      break;
+
     case ID_ITEM_PLAY_DIR:
       _gui_enabled = false;
       openContext(new Mp3Context(_explorer.getEntryPath(_files_list->getCurrItemText())));
@@ -946,6 +971,13 @@ void FilesContext::openSelectedFile()
   {
     _gui_enabled = false;
     openContext(new Mp3Context(_explorer.getPath(), name));
+    return;
+  }
+
+  if (isJar(name.c_str()))
+  {
+    _gui_enabled = false;
+    openContext(new JmeLauncherContext(_explorer.getPath(), name));
     return;
   }
 
@@ -1214,6 +1246,8 @@ void FilesContext::makeMenuFilesItems(std::vector<MenuItem*>& items, uint16_t fi
       item->setImage(_ico_audio->clone(CHILD_ID));
     else if (isImage(filename))
       item->setImage(_ico_img->clone(CHILD_ID));
+    else if (isJar(filename))
+      item->setImage(_ico_jar->clone(CHILD_ID));
 
     lbl->setText(filename);
   }
