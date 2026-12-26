@@ -114,7 +114,7 @@ namespace pixeler
 
     if (_corner_radius == 0)
     {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
       if (static_cast<uint32_t>(_width) * _height > PPA_FILL_SIZE_TRIGG)
       {
         const bool old_state = _display.isPPAEnabled();
@@ -123,7 +123,7 @@ namespace pixeler
         _display.setPPA(old_state);
       }
       else
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
       {
         _display.fillRect(abs_x, abs_y, _width, _height, _back_color);
       }

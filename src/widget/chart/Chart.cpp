@@ -1040,7 +1040,7 @@ namespace pixeler
     const int32_t px = static_cast<int32_t>(abs_x) + _plot_x_loc;
     const int32_t py = static_cast<int32_t>(abs_y) + _plot_y_loc;
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     if (static_cast<uint32_t>(_plot_w) * _plot_h > PPA_FILL_SIZE_TRIGG)
     {
       const bool old_state = _display.isPPAEnabled();

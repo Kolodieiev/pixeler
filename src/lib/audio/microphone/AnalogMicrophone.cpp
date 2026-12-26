@@ -6,6 +6,9 @@
 
 static constexpr uint32_t ADC_DMA_BUFFER_FACTOR{2u};
 static constexpr uint32_t ADC_CONV_FRAME_SIZE{256u};
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+static constexpr uint32_t ADC_PARSE_CHUNK_SAMPLES{32u};
+#endif
 
 namespace pixeler
 {
@@ -67,7 +70,11 @@ namespace pixeler
 
     adc_digi_pattern_config_t pattern_config[] = {
         {
+#if SOC_ADC_ATTEN_NUM <= 1
+            .atten = ADC_ATTEN_DB_0,
+#else
             .atten = ADC_ATTEN_DB_12,
+#endif
             .channel = adc_chann,
             .unit = adc_unit,
             .bit_width = SOC_ADC_DIGI_MAX_BITWIDTH,
@@ -92,6 +99,34 @@ namespace pixeler
       deinit();
       return false;
     }
+
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+    const adc_cali_curve_fitting_config_t cali_cfg = {
+        .unit_id = adc_unit,
+        .chan = adc_chann,
+        .atten = ADC_ATTEN_DB_0,
+        .bitwidth = static_cast<adc_bitwidth_t>(SOC_ADC_DIGI_MAX_BITWIDTH),
+    };
+    const esp_err_t cali_ret = adc_cali_create_scheme_curve_fitting(&cali_cfg, &_cali_handle);
+#elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
+    const adc_cali_line_fitting_config_t cali_cfg = {
+        .unit_id = adc_unit,
+        .atten = ADC_ATTEN_DB_0,
+        .bitwidth = static_cast<adc_bitwidth_t>(SOC_ADC_DIGI_MAX_BITWIDTH),
+    };
+    const esp_err_t cali_ret = adc_cali_create_scheme_line_fitting(&cali_cfg, &_cali_handle);
+#else
+    const esp_err_t cali_ret = ESP_ERR_NOT_SUPPORTED;
+#endif
+    if (cali_ret != ESP_OK)
+    {
+      _cali_handle = nullptr;
+      log_e("Не вдалося ініціалізувати калібрування ADC: %s", esp_err_to_name(cali_ret));
+      deinit();
+      return false;
+    }
+#endif
 
     //
 
@@ -132,8 +167,13 @@ namespace pixeler
 
   void AnalogMicrophone::deinit()
   {
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+    if (!_is_inited && !_adc_handle && !_cali_handle && !_read_task_handle && !_dma_read_buffer)
+      return;
+#else
     if (!_is_inited && !_adc_handle && !_read_task_handle && !_dma_read_buffer)
       return;
+#endif
 
     if (_adc_handle && _is_inited)
       adc_continuous_stop(_adc_handle);
@@ -150,6 +190,18 @@ namespace pixeler
       adc_continuous_deinit(_adc_handle);
       _adc_handle = nullptr;
     }
+
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+    if (_cali_handle)
+    {
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+      adc_cali_delete_scheme_curve_fitting(_cali_handle);
+#elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
+      adc_cali_delete_scheme_line_fitting(_cali_handle);
+#endif
+      _cali_handle = nullptr;
+    }
+#endif
 
     if (_dma_read_buffer)
     {
@@ -200,6 +252,43 @@ namespace pixeler
       {
         const int32_t gain = self->_gain;
 
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+        adc_continuous_data_t parsed[ADC_PARSE_CHUNK_SAMPLES];
+        constexpr uint32_t CHUNK_BYTES = ADC_PARSE_CHUNK_SAMPLES * SOC_ADC_DIGI_RESULT_BYTES;
+
+        for (uint32_t offset = 0; offset < bytes_read && self->_frame_index < self->_buff_size; offset += CHUNK_BYTES)
+        {
+          const uint32_t remaining = bytes_read - offset;
+          const uint32_t chunk_len = remaining < CHUNK_BYTES ? remaining : CHUNK_BYTES;
+          uint32_t parsed_num = 0;
+
+          if (adc_continuous_parse_data(self->_adc_handle, &self->_dma_read_buffer[offset], chunk_len, parsed, &parsed_num) != ESP_OK)
+            continue;
+
+          for (uint32_t j = 0; j < parsed_num; ++j)
+          {
+            const uint32_t frame_index = self->_frame_index;
+            if (frame_index >= self->_buff_size)
+              break;
+
+            if (!parsed[j].valid)
+              continue;
+
+            int voltage_mv = 0;
+            if (adc_cali_chan_raw_to_voltage(self->_cali_handle, parsed[j].channel, static_cast<int>(parsed[j].raw_data), &voltage_mv) != ESP_OK)
+              continue;
+
+            int32_t sample = static_cast<int32_t>(voltage_mv) * gain;
+            if (sample > INT16_MAX)
+              sample = INT16_MAX;
+            else if (sample < INT16_MIN)
+              sample = INT16_MIN;
+
+            self->_samps_buff[frame_index] = static_cast<int16_t>(sample);
+            self->_frame_index = frame_index + 1;
+          }
+        }
+#else
         for (uint32_t i = 0; i < bytes_read; i += SOC_ADC_DIGI_RESULT_BYTES)
         {
           const uint32_t frame_index = self->_frame_index;
@@ -222,6 +311,7 @@ namespace pixeler
           self->_samps_buff[frame_index] = static_cast<int16_t>(sample);
           self->_frame_index = frame_index + 1;
         }
+#endif
       }
       else if (ret != ESP_ERR_TIMEOUT)
       {

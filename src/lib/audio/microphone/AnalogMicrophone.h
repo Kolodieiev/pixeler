@@ -1,5 +1,9 @@
 #pragma once
 #include <esp_adc/adc_continuous.h>
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#include <esp_adc/adc_cali.h>
+#include <esp_adc/adc_cali_scheme.h>
+#endif
 
 #include "defines.h"
 
@@ -67,6 +71,9 @@ namespace pixeler
   private:
     TaskHandle_t _read_task_handle{nullptr};
     adc_continuous_handle_t _adc_handle{nullptr};
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+    adc_cali_handle_t _cali_handle{nullptr};
+#endif
 
     int16_t* _samps_buff{nullptr};
     uint8_t* _dma_read_buffer{nullptr};

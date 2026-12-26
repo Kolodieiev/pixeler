@@ -63,7 +63,7 @@ namespace pixeler
   {
     if (!_is_transparent)
     {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
       if (static_cast<uint32_t>(_width) * _height > PPA_IMG_SIZE_TRIGG)
       {
         const bool old_state = _display.isPPAEnabled();
@@ -72,7 +72,7 @@ namespace pixeler
         _display.setPPA(old_state);
       }
       else
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
       {
         _display.drawBitmap(x, y, frame_data, _width, _height);
       }

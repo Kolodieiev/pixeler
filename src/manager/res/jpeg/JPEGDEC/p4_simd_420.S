@@ -17,7 +17,9 @@
 // S2-S11 = X18-X27
 // T3-T6 = X28-X31
 
-#if defined (ARDUINO_ESP32P4_DEV) || defined (ARDUINO_ESP32S31_DEV)
+#ifdef ARDUINO_ARCH_ESP32
+#include "sdkconfig.h"
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32S31) || defined(ARDUINO_ESP32P4_DEV) || defined(ARDUINO_ESP32S31_DEV)
 	.text
 	.align 4
 // use the same name to not have to #ifdef extra lines on the C side
@@ -130,3 +132,4 @@
   bne t0,x0,.convert_420_loop
   ret
 #endif // ESP32-P4/S31
+#endif // ARDUINO_ARCH_ESP32

@@ -465,7 +465,7 @@ namespace pixeler
     const uint16_t canvas_w = _canvas.width();
     const uint16_t canvas_h = _canvas.height();
 
-#if !CONFIG_IDF_TARGET_ESP32P4
+#if !(CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)
     if (angle == ROTATE_ANGLE_180 && 2 * x + side_len == canvas_w && 2 * y + side_len == canvas_h)
     {
       for (int32_t row = 0; row < (side_len + 1) / 2; ++row)
@@ -498,10 +498,10 @@ namespace pixeler
       memcpy(dst_row_ptr, src_row_ptr, side_len * sizeof(uint16_t));
     }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     const bool old_ppa_state = _canvas.isPPAEnabled();
     _canvas.setPPA(side_len * side_len > PPA_IMG_SIZE_TRIGG);
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
     switch (angle)
     {
@@ -516,9 +516,9 @@ namespace pixeler
         break;
     }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     _display.setPPA(old_ppa_state);
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
     free(square_img);
     _is_buff_changed = true;

@@ -12,9 +12,9 @@
 #include "font/glcdfont.h"
 #include "graphics_config.h"
 
-#if CONFIG_IDF_TARGET_ESP32P4 && defined(DIRECT_DRAWING)
+#if (CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31) && defined(DIRECT_DRAWING)
 #error "Пряме малювання не підтримуєтсья на ESP32P4. Використовуй канву!"
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4 && defined(DIRECT_DRAWING)
+#endif  // #if (CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31) && defined(DIRECT_DRAWING)
 
 /**************************************************************************/
 /*!
@@ -46,12 +46,12 @@ Arduino_GFX::Arduino_GFX(int16_t w, int16_t h) : FRAMEBUFF_SIZE{static_cast<uint
   wrap = true;
   u8g2Font = NULL;
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   initPPA();
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 void Arduino_GFX::initPPA()
 {
   ppa_client_config_t ppa_config = {
@@ -120,21 +120,21 @@ void Arduino_GFX::initPPA()
       .mode = PPA_TRANS_MODE_BLOCKING,
   };
 }
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
 Arduino_GFX::~Arduino_GFX()
 {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   if (_ppa_fill)
     ppa_unregister_client(_ppa_fill);
 
   if (_ppa_srm)
     ppa_unregister_client(_ppa_srm);
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   free(_framebuffer);
 }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 void Arduino_GFX::ppaFill(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color)
 {
   _fill_oper.out.buffer = _framebuffer;
@@ -190,7 +190,7 @@ uint32_t Arduino_GFX::color16RGBTo24RGB(uint16_t color565)
   return (r << 16) | (g << 8) | b;
 }
 
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
 /**************************************************************************/
 /*!
@@ -422,13 +422,13 @@ void Arduino_GFX::writeFillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint
 /**************************************************************************/
 void Arduino_GFX::writeFillRectPreclipped(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color)
 {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   if (_ppa_enabled)
   {
     ppaFill(x, y, w, h, color);
   }
   else
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   {
     // Overwrite in subclasses if desired!
     for (int16_t i = y; i < y + h; ++i)
@@ -1578,18 +1578,18 @@ void Arduino_GFX::drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color
 
 void Arduino_GFX::setPPA(bool state)
 {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   _ppa_enabled = state;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 }
 
 bool Arduino_GFX::isPPAEnabled() const
 {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   return _ppa_enabled;
 #else
   return false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 }
 
 void Arduino_GFX::setTextBound(int16_t x, int16_t y, int16_t w, int16_t h)
@@ -2471,9 +2471,9 @@ void Arduino_GFX::drawBitmapToFramebuffer(
     int16_t framebuffer_w,
     int16_t framebuffer_h)
 {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   bool can_use_ppa = true;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   int16_t max_X = framebuffer_w - 1;
   int16_t max_Y = framebuffer_h - 1;
   int16_t x_skip = 0;
@@ -2481,9 +2481,9 @@ void Arduino_GFX::drawBitmapToFramebuffer(
   if ((y + bitmap_h - 1) > max_Y)
   {
     bitmap_h -= (y + bitmap_h - 1) - max_Y;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if (y < 0)
@@ -2491,18 +2491,18 @@ void Arduino_GFX::drawBitmapToFramebuffer(
     from_bitmap -= y * bitmap_w;
     bitmap_h += y;
     y = 0;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if ((x + bitmap_w - 1) > max_X)
   {
     x_skip = (x + bitmap_w - 1) - max_X;
     bitmap_w -= x_skip;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if (x < 0)
@@ -2511,18 +2511,18 @@ void Arduino_GFX::drawBitmapToFramebuffer(
     x_skip -= x;
     bitmap_w += x;
     x = 0;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   if (_ppa_enabled && can_use_ppa)
   {
     ppaRotate(from_bitmap, bitmap_w, bitmap_h, x, y, _framebuffer, WIDTH, HEIGHT, PPA_SRM_ROTATION_ANGLE_0);
   }
   else
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   {
     uint16_t* row = framebuffer + (static_cast<int32_t>(y) * framebuffer_w) + x;
     size_t row_bytes = static_cast<size_t>(bitmap_w) * sizeof(uint16_t);
@@ -2555,9 +2555,9 @@ void Arduino_GFX::drawBitmapToFramebufferRotate1(
     int16_t framebuffer_w,
     int16_t framebuffer_h)
 {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   bool can_use_ppa = true;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
   int16_t max_X = framebuffer_w - 1;
   int16_t max_Y = framebuffer_h - 1;
@@ -2566,9 +2566,9 @@ void Arduino_GFX::drawBitmapToFramebufferRotate1(
   if ((y + bitmap_h - 1) > max_Y)
   {
     bitmap_h -= (y + bitmap_h - 1) - max_Y;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if (y < 0)
@@ -2576,18 +2576,18 @@ void Arduino_GFX::drawBitmapToFramebufferRotate1(
     from_bitmap -= y * bitmap_w;
     bitmap_h += y;
     y = 0;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if ((x + bitmap_w - 1) > max_X)
   {
     x_skip = (x + bitmap_w - 1) - max_X;
     bitmap_w -= x_skip;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if (x < 0)
@@ -2596,12 +2596,12 @@ void Arduino_GFX::drawBitmapToFramebufferRotate1(
     x_skip -= x;
     bitmap_w += x;
     x = 0;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   if (_ppa_enabled && can_use_ppa)
   {
     uint16_t target_x = WIDTH - y - bitmap_h;
@@ -2610,7 +2610,7 @@ void Arduino_GFX::drawBitmapToFramebufferRotate1(
     ppaRotate(from_bitmap, bitmap_w, bitmap_h, target_x, target_y, _framebuffer, WIDTH, HEIGHT, PPA_SRM_ROTATION_ANGLE_270);
   }
   else
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   {
     uint16_t* p;
     int16_t i;
@@ -2641,9 +2641,9 @@ void Arduino_GFX::drawBitmapToFramebufferRotate2(
     int16_t framebuffer_w,
     int16_t framebuffer_h)
 {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   bool can_use_ppa = true;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
   int16_t max_X = framebuffer_w - 1;
   int16_t max_Y = framebuffer_h - 1;
@@ -2652,9 +2652,9 @@ void Arduino_GFX::drawBitmapToFramebufferRotate2(
   if ((y + bitmap_h - 1) > max_Y)
   {
     bitmap_h -= (y + bitmap_h - 1) - max_Y;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if (y < 0)
@@ -2662,18 +2662,18 @@ void Arduino_GFX::drawBitmapToFramebufferRotate2(
     from_bitmap -= y * bitmap_w;
     bitmap_h += y;
     y = 0;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if ((x + bitmap_w - 1) > max_X)
   {
     x_skip = (x + bitmap_w - 1) - max_X;
     bitmap_w -= x_skip;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if (x < 0)
@@ -2682,12 +2682,12 @@ void Arduino_GFX::drawBitmapToFramebufferRotate2(
     x_skip -= x;
     bitmap_w += x;
     x = 0;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   if (_ppa_enabled && can_use_ppa)
   {
     uint16_t target_x = WIDTH - x - bitmap_w;
@@ -2696,7 +2696,7 @@ void Arduino_GFX::drawBitmapToFramebufferRotate2(
     ppaRotate(from_bitmap, bitmap_w, bitmap_h, target_x, target_y, _framebuffer, WIDTH, HEIGHT, PPA_SRM_ROTATION_ANGLE_180);
   }
   else
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   {
     uint16_t* row = framebuffer;
     row += (max_Y - y) * framebuffer_w;   // shift framebuffer to y offset
@@ -2726,9 +2726,9 @@ void Arduino_GFX::drawBitmapToFramebufferRotate3(
     int16_t framebuffer_w,
     int16_t framebuffer_h)
 {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   bool can_use_ppa = true;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
   int16_t max_X = framebuffer_w - 1;
   int16_t max_Y = framebuffer_h - 1;
@@ -2737,9 +2737,9 @@ void Arduino_GFX::drawBitmapToFramebufferRotate3(
   if ((y + bitmap_h - 1) > max_Y)
   {
     bitmap_h -= (y + bitmap_h - 1) - max_Y;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if (y < 0)
@@ -2747,18 +2747,18 @@ void Arduino_GFX::drawBitmapToFramebufferRotate3(
     from_bitmap -= y * bitmap_w;
     bitmap_h += y;
     y = 0;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if ((x + bitmap_w - 1) > max_X)
   {
     x_skip = (x + bitmap_w - 1) - max_X;
     bitmap_w -= x_skip;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   if (x < 0)
@@ -2767,12 +2767,12 @@ void Arduino_GFX::drawBitmapToFramebufferRotate3(
     x_skip -= x;
     bitmap_w += x;
     x = 0;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     can_use_ppa = false;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   if (_ppa_enabled && can_use_ppa)
   {
     uint16_t target_x = y;
@@ -2781,7 +2781,7 @@ void Arduino_GFX::drawBitmapToFramebufferRotate3(
     ppaRotate(from_bitmap, bitmap_w, bitmap_h, target_x, target_y, _framebuffer, WIDTH, HEIGHT, PPA_SRM_ROTATION_ANGLE_90);
   }
   else
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   {
     uint16_t* p;
     int16_t i;

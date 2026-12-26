@@ -16,12 +16,12 @@ namespace pixeler
       esp_restart();
     }
 
-    uint32_t bat_mv = 0;
+    int32_t bat_mv = 0;
 
     for (uint8_t i = 0; i < samples_num; ++i)
       bat_mv += analogReadMilliVolts(pin);
 
-    float avg_mv = (float)bat_mv / samples_num;
+    float avg_mv = static_cast<float>(bat_mv) / samples_num;
     return (avg_mv / 1000.0f) / r_div_k;
   }
 }  // namespace pixeler

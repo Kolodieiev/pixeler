@@ -7,7 +7,7 @@
 #include "../Arduino_GFX.h"
 #include "graphics_config.h"
 
-#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)
 static constexpr uint32_t COPY_BURST_SIZE{64};
 #endif
 
@@ -32,13 +32,13 @@ Arduino_Canvas::Arduino_Canvas(
 
 Arduino_Canvas::~Arduino_Canvas()
 {
-#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)
   releaseCopyDma();
 #endif
   free(_framebuffer2);
 }
 
-#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)
 /**
  * @brief Звільняє канали GDMA та семафор копіювання кадру.
  */
@@ -76,7 +76,7 @@ bool Arduino_Canvas::begin(int32_t speed)
   if (buf_align < 4)
     buf_align = 4;
 
-#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)
   if (buf_align < COPY_BURST_SIZE)
     buf_align = COPY_BURST_SIZE;
 #endif
@@ -109,7 +109,7 @@ bool Arduino_Canvas::begin(int32_t speed)
     esp_restart();
   }
 
-#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   if (!_copy_driver)
   {
     _copy_done = xSemaphoreCreateBinary();
@@ -126,7 +126,7 @@ bool Arduino_Canvas::begin(int32_t speed)
 #endif
 #endif  // DOUBLE_BUFFERRING
 
-#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)
   log_i("Canvas ініціалізовано: %s", _copy_done ? "GDMA 64" : "memcpy");
 #else
   log_i("Canvas ініціалізовано");
@@ -394,13 +394,13 @@ void Arduino_Canvas::writeFillRectPreclipped(int16_t x, int16_t y, int16_t w, in
     }
   }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   if (_ppa_enabled)
   {
     ppaFill(x, y, w, h, color);
   }
   else
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   {
     uint16_t* start = _framebuffer + y * WIDTH + x;
     if (w < MIN_PAIR_FILL_WIDTH)
@@ -552,7 +552,7 @@ void Arduino_Canvas::flushMainBuff()
   _output->draw16bitRGBBitmap(_output_x, _output_y, _framebuffer, WIDTH, HEIGHT);
 }
 
-#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)
 /**
  * @brief Сигналізує про завершення копіювання GDMA.
  *
@@ -572,7 +572,7 @@ static bool IRAM_ATTR copyDone(async_memcpy_handle_t driver, async_memcpy_event_
 void Arduino_Canvas::duplicateMainBuff()
 {
 #ifdef DOUBLE_BUFFERRING
-#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   if (_copy_done)
   {
     const esp_err_t err = esp_async_memcpy(_copy_driver, _framebuffer2, _framebuffer, FRAMEBUFF_SIZE, copyDone, _copy_done);

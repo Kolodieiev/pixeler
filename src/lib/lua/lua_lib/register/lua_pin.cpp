@@ -51,7 +51,11 @@ int lua_pin_read(lua_State* L)
 int lua_pin_aread(lua_State* L)
 {
   int pin = luaL_checkinteger(L, 1);
+#if CONFIG_IDF_TARGET_ESP32S31
+  lua_pushinteger(L, analogReadComparator(pin));
+#else
   lua_pushinteger(L, analogRead(pin));
+#endif
   return 1;
 }
 

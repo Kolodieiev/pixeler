@@ -148,7 +148,7 @@ namespace pixeler
   {
     if (_has_back_color)
     {
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
       if (VIEW_W * VIEW_H > PPA_FILL_SIZE_TRIGG)
       {
         const bool old_ppa_state = _display.isPPAEnabled();
@@ -157,7 +157,7 @@ namespace pixeler
         _display.setPPA(old_ppa_state);
       }
       else
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
       {
         _display.fillRect(0, 0, VIEW_W, VIEW_H, _back_color);
       }
@@ -187,10 +187,10 @@ namespace pixeler
 
       int32_t temp_x_draw_pos = x_draw_pos;
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
       const bool old_ppa_state = _display.isPPAEnabled();
       _display.setPPA(_tile_side_len * _tile_side_len > PPA_IMG_SIZE_TRIGG);
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
       for (uint16_t h = first_tile_y_pos; h < last_tile_y_pos; ++h)
       {
@@ -211,9 +211,9 @@ namespace pixeler
         y_draw_pos += _tile_side_len;
       }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
       _display.setPPA(old_ppa_state);
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     }
   }
 
@@ -222,9 +222,9 @@ namespace pixeler
     if (_parallax_layers.empty())
       return;
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     const bool old_ppa_state = _display.isPPAEnabled();
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
     for (auto& layer : _parallax_layers)
     {
@@ -243,12 +243,12 @@ namespace pixeler
       if (draw_y + layer.height <= 0 || draw_y >= VIEW_H)
         continue;  // Шар повністю вище або нижче екрана
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
       // Обчислюємо один раз кількість видимих пікселів по висоті
       const int32_t vis_y1 = draw_y < 0 ? 0 : draw_y;
       const int32_t vis_y2 = draw_y + layer.height > VIEW_H ? VIEW_H : draw_y + layer.height;
       const uint32_t vis_h = static_cast<uint32_t>(vis_y2 - vis_y1);
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
       // Обчислюємо координати по X
       int32_t raw_x = layer.offset_x - static_cast<int32_t>(_view_x * layer.scroll_ratio) + static_cast<int32_t>(layer.accum_x);
@@ -270,19 +270,19 @@ namespace pixeler
         if (draw_x + layer.width <= 0 || draw_x >= VIEW_W)
           continue;
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
         int32_t vis_x1 = draw_x < 0 ? 0 : draw_x;
         int32_t vis_x2 = draw_x + layer.width > VIEW_W ? VIEW_W : draw_x + layer.width;
         _display.setPPA((static_cast<uint32_t>(vis_x2 - vis_x1) * vis_h) > PPA_IMG_SIZE_TRIGG);
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
         _display.drawBitmap(draw_x, draw_y, layer.img_data, layer.width, layer.height);
       }
     }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     _display.setPPA(old_ppa_state);
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   }
 
   void Terrain2D::build(uint16_t tiles_w_num, uint16_t tiles_h_num, uint8_t tile_side_len, const uint16_t* tiles_pos_tmpl)

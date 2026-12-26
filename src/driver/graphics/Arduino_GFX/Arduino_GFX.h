@@ -6,9 +6,9 @@
 
 #include <Print.h>
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 #include <driver/ppa.h>
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
 #include "Arduino_DataBus.h"
 #include "graphics_config.h"
@@ -349,10 +349,10 @@ public:
     return ((red & 0xF8) << 8) | ((green & 0xFC) << 3) | (blue >> 3);
   }
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   // void pushPPAImg();// TODO
 
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
   void drawBitmapToFramebufferRotate1(
       const uint16_t* from_bitmap,
@@ -412,7 +412,7 @@ protected:
       int16_t framebuffer_w,
       int16_t framebuffer_h);
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   void ppaFill(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color);
   void ppaRotate(const void* buff_from,
                  uint16_t buff_f_w,
@@ -426,21 +426,21 @@ protected:
 
   uint32_t color16RGBTo24RGB(uint16_t color565);
 
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
 protected:
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   void initPPA();
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
 protected:
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   ppa_client_handle_t _ppa_fill{nullptr};
   ppa_client_handle_t _ppa_srm{nullptr};
 
   ppa_fill_oper_config_t _fill_oper;
   ppa_srm_oper_config_t _srm_oper;
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 
   const uint8_t* u8g2Font{nullptr};
   const uint8_t* _u8g2_decode_ptr{nullptr};
@@ -505,7 +505,7 @@ protected:
   bool _text_write_active{false};
 #endif
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
   bool _ppa_enabled{false};
-#endif  // #if CONFIG_IDF_TARGET_ESP32P4
+#endif  // #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
 };

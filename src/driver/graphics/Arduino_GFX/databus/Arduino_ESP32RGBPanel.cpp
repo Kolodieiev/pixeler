@@ -3,7 +3,7 @@
 #include "Arduino_ESP32RGBPanel.h"
 
 // #if defined(ESP32) && (CONFIG_IDF_TARGET_ESP32S3)
-#if defined(ESP32) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)  // Modify
+#if defined(ESP32) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)  // Modify
 Arduino_ESP32RGBPanel::Arduino_ESP32RGBPanel(
     int8_t de,
     int8_t vsync,

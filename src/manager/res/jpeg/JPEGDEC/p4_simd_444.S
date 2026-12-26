@@ -16,7 +16,9 @@
 // A0-A7 = X10-X17 parameters and return value (A0)
 // S2-S11 = X18-X27
 // T3-T6 = X28-X31
-#if defined( ARDUINO_ESP32P4_DEV ) || defined ( ARDUINO_ESP32S31_DEV )
+#ifdef ARDUINO_ARCH_ESP32
+#include "sdkconfig.h"
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32S31) || defined(ARDUINO_ESP32P4_DEV) || defined(ARDUINO_ESP32S31_DEV)
 	.text
 	.align 4
 
@@ -110,3 +112,4 @@ s3_ycbcr_convert_444:
   esp.vst.128.ip q2,a3,0
   ret              # done
 #endif // ESP32-P4/S31
+#endif // ARDUINO_ARCH_ESP32

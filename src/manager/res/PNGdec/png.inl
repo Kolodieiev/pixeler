@@ -255,7 +255,7 @@ PNG_STATIC uint8_t PNGMakeMask(PNGDRAW* pDraw, uint8_t* pMask, uint8_t ucThresho
   }  // switch on pixel type
   return cHasOpaque;  // let the caller know if any pixels are opaque
 } /* PNGMakeMask() */
-#if defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_IDF_TARGET_ESP32S3)
+#if defined(ARDUINO_ARCH_ESP32) && (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32S31))
 #ifdef __cplusplus
 extern "C"
 {
@@ -645,7 +645,7 @@ PNG_STATIC void PNGRGB565(PNGDRAW* pDraw, uint16_t* pPixels, int iEndiannes, uin
       }
       else
       {  // ignore alpha
-#if defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_IDF_TARGET_ESP32S3)
+#if defined(ARDUINO_ARCH_ESP32) && (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32S31))
         if (!(pDraw->iWidth & 7) && !(((uintptr_t)s | (uintptr_t)pDest) & 15))
         {
           s3_rgb565(s, (uint8_t*)pDest, pDraw->iWidth, (iEndiannes == PNG_RGB565_BIG_ENDIAN));

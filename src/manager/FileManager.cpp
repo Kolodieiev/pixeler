@@ -1387,7 +1387,8 @@ namespace pixeler
     slot.width = 4;
 #endif
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || (SDMMC_SLOT == SDMMC_HOST_SLOT_1 && defined(CONFIG_IDF_TARGET_ESP32P4))
+#if SOC_SDMMC_USE_GPIO_MATRIX
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || (SDMMC_SLOT == SDMMC_HOST_SLOT_1 && (defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32S31)))
     slot.clk = static_cast<gpio_num_t>(SDMMC_PIN_CLK);
     slot.cmd = static_cast<gpio_num_t>(SDMMC_PIN_CMD);
     slot.d0 = static_cast<gpio_num_t>(SDMMC_PIN_D0);
@@ -1412,6 +1413,7 @@ namespace pixeler
     slot.d5 = GPIO_NUM_0;
     slot.d6 = GPIO_NUM_0;
     slot.d7 = GPIO_NUM_0;
+#endif  // SOC_SDMMC_USE_GPIO_MATRIX
     return slot;
   }
 
@@ -1427,7 +1429,7 @@ namespace pixeler
     host.flags = SDMMC_HOST_FLAG_4BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
 #endif
 
-#if defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+#if SOC_SDMMC_IO_POWER_EXTERNAL && defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
     const sd_pwr_ctrl_ldo_config_t ldo_config = {.ldo_chan_id = SDMMC_POWER_CHANNEL};
     const esp_err_t power_result = sd_pwr_ctrl_new_on_chip_ldo(&ldo_config, &host.pwr_ctrl_handle);
     if (power_result != ESP_OK)
@@ -1453,7 +1455,7 @@ namespace pixeler
       else
         log_e("%s: %s", SD_INIT_ERROR, esp_err_to_name(result));
 
-#if defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+#if SOC_SDMMC_IO_POWER_EXTERNAL && defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
       if (sd_pwr_ctrl_del_on_chip_ldo(host.pwr_ctrl_handle) != ESP_OK)
         log_e("%s", POWER_RELEASE_ERROR);
 #endif
@@ -1467,7 +1469,7 @@ namespace pixeler
 
   void FileManager::unmountCardUnlocked()
   {
-#if defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+#if SOC_SDMMC_IO_POWER_EXTERNAL && defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
     sd_pwr_ctrl_handle_t power = _card->host.pwr_ctrl_handle;
 #endif
     const esp_err_t result = esp_vfs_fat_sdcard_unmount(SD_MOUNTPOINT, _card);
@@ -1476,7 +1478,7 @@ namespace pixeler
     else
       log_i("%s", UNMOUNT_DONE);
 
-#if defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+#if SOC_SDMMC_IO_POWER_EXTERNAL && defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
     if (sd_pwr_ctrl_del_on_chip_ldo(power) != ESP_OK)
       log_e("%s", POWER_RELEASE_ERROR);
 #endif

@@ -3,7 +3,7 @@
 #include "../Arduino_DataBus.h"
 #include "../Arduino_GFX.h"
 
-#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)
 #include <esp_async_memcpy.h>
 #endif
 
@@ -38,7 +38,7 @@ protected:
   const uint16_t MAX_Y{0};
 
 private:
-#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#if defined(DOUBLE_BUFFERRING) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31)
   void releaseCopyDma();
 
   async_memcpy_handle_t _copy_driver{nullptr};

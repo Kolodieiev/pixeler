@@ -31,7 +31,7 @@
 //#define HAS_SIMD
 #endif
 
-#if defined (ARDUINO_ESP32S31_DEV) || defined (ARDUINO_ESP32P4_DEV)
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32S31) || defined(ARDUINO_ESP32S31_DEV) || defined(ARDUINO_ESP32P4_DEV)
 #define ESP32S3_SIMD
 extern "C" {
 void s3_ycbcr_convert_444(uint8_t *pY, uint8_t *pCB, uint8_t *pCR, uint16_t *pOut, int16_t *pConsts, uint8_t ucPixelType);
