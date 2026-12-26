@@ -58,11 +58,19 @@ namespace pixeler
           timings.blit_us / frames,
           timings.ui_us / frames);
 
+    if (timings.water_us > 0 || timings.anim_us > 0 || timings.audio_us > 0 || geometry.sound_sources_active > 0)
+      log_i("    water: %u | anim: %u | audio: %u (%u srcs)",
+            timings.water_us / frames,
+            timings.anim_us / frames,
+            timings.audio_us / frames,
+            geometry.sound_sources_active / frames);
+
     log_i("  geometry (avg/frame):");
-    log_i("    meshes: %u submitted, %u frustum-culled, %u dist-culled, %u tex-lod | billboards: %u",
+    log_i("    meshes: %u submitted, %u frustum-culled, %u dist-culled, %u occl, %u lod | billboards: %u",
           geometry.meshes_submitted / frames,
           geometry.meshes_frustum_culled / frames,
           geometry.meshes_distance_culled / frames,
+          geometry.meshes_occluded / frames,
           geometry.meshes_lod_downgraded / frames,
           geometry.billboards_submitted / frames);
     log_i("    tris: %u in -> %u rendered (near-cull: %u, clip: %u, back-cull: %u, screen-cull: %u)",
@@ -91,12 +99,13 @@ namespace pixeler
           raster.tiles_active / frames,
           raster.tiles_total / frames,
           raster.bins_used / frames);
-    log_i("    pixels: %u tested, %u z-passed (overdraw %.2fx) | flat: %u, tex: %u",
+    log_i("    pixels: %u tested, %u z-passed (overdraw %.2fx) | flat: %u, tex: %u, trans: %u",
           raster.pixels_tested / frames,
           raster.pixels_z_passed / frames,
           overdraw,
           raster.pixels_flat / frames,
-          raster.pixels_textured / frames);
+          raster.pixels_textured / frames,
+          raster.pixels_translucent / frames);
 
     log_i("  memory: SRAM %u B | pools %u B | objects %u",
           memory.sram_bytes,

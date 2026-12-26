@@ -218,6 +218,15 @@ namespace pixeler
     void lookAt(const Vec3& target);
 
     /**
+     * @brief Перевіряє, чи може об'єкт піднятися в точку (target_x, target_z) на рельєфі сцени з урахуванням _physics.max_slope_deg.
+     *
+     * @param target_x Цільова координата X.
+     * @param target_z Цільова координата Z.
+     * @return true - Якщо підйом дозволено (або рельєф/обмеження не задано). false - Якщо схил занадто крутий.
+     */
+    bool canMoveToOnTerrain(float target_x, float target_z) const;
+
+    /**
      * @brief Встановлює варіант мешу із зареєстрованого MeshTemplate.
      *
      * @param mesh_variant_id Індекс варіанта мешу.

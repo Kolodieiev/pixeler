@@ -113,8 +113,19 @@ namespace pixeler
 #endif
 
     onPreRender();
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    const uint32_t t_audio = diagnostic3DMicros();
+#endif
+    _audio3d.update(_camera);
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    _diagnostics.timings.audio_us += diagnostic3DMicros() - t_audio;
+    _diagnostics.geometry.sound_sources_active += _audio3d.getActiveCount();
+#endif
 
     _renderer.beginFrame(_camera, _light);
+
+    if (_terrain.getWorldWidth() > 0.0f)
+      _renderer.setShadowTerrain(&_terrain);
 
     if (_renderer.hasShadowCastingLights())
     {
@@ -300,6 +311,11 @@ namespace pixeler
   Terrain3D& IGameScene3D::getTerrain()
   {
     return _terrain;
+  }
+
+  Audio3D& IGameScene3D::getAudio3D()
+  {
+    return _audio3d;
   }
 
   float IGameScene3D::getDeltaTime() const

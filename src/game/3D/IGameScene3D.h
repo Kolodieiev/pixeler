@@ -19,6 +19,7 @@
 #include "render/Camera3D.h"
 #include "render/Light3D.h"
 #include "render/Renderer3D.h"
+#include "sound/Audio3D.h"
 #include "terrain/Terrain3D.h"
 
 namespace pixeler
@@ -245,6 +246,13 @@ namespace pixeler
      */
     Terrain3D& getTerrain();
 
+    /**
+     * @brief Повертає посилання на менеджер просторового 3D-звуку сцени.
+     *
+     * @return Audio3D& Менеджер 3D-звуку.
+     */
+    Audio3D& getAudio3D();
+
 #if ENGINE3D_DIAGNOSTICS_ENABLED
     /**
      * @brief Повертає посилання на об'єкт діагностики та профілювання сцени.
@@ -303,6 +311,7 @@ namespace pixeler
     Camera3D _camera;
     Light3D _light;
     SfxPlayer _sfx_player;
+    Audio3D _audio3d{_sfx_player};
 
   private:
 #if ENGINE3D_DIAGNOSTICS_ENABLED

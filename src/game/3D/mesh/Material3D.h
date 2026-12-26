@@ -15,7 +15,8 @@ namespace pixeler
     RENDER_UNLIT_COLOR,     // Суцільний колір без освітлення
     RENDER_FLAT_SHADED,     // Плоске затінення граней від джерела світла
     RENDER_TEXTURED_UNLIT,  // Текстура без освітлення
-    RENDER_TEXTURED_FLAT    // Текстура з плоским затіненням граней
+    RENDER_TEXTURED_FLAT,   // Текстура з плоским затіненням граней
+    RENDER_GOURAUD_SHADED   // Плавне затінення Гуро (інтерполяція світла й туману між вершинами)
   };
 
   /**
@@ -31,5 +32,6 @@ namespace pixeler
     RenderMode mode{RENDER_FLAT_SHADED};
     bool double_sided{false};      // Якщо true, відсікання задніх граней вимкнено
     bool has_transparency{false};  // Якщо true, пікселі COLOR_TRANSPARENT пропускаються
+    bool is_translucent{false};    // Якщо true, пікселі змішуються 50/50 із фоном (вода, скло)
   };
 }  // namespace pixeler

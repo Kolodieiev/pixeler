@@ -51,6 +51,9 @@ namespace pixeler
       uint32_t blit_us{0};
       uint32_t ui_us{0};
       uint32_t point_light_us{0};
+      uint32_t water_us{0};
+      uint32_t anim_us{0};
+      uint32_t audio_us{0};
     };
 
     /**
@@ -61,6 +64,7 @@ namespace pixeler
       uint32_t meshes_submitted{0};
       uint32_t meshes_frustum_culled{0};
       uint32_t meshes_distance_culled{0};
+      uint32_t meshes_occluded{0};
       uint32_t meshes_lod_downgraded{0};
       uint32_t billboards_submitted{0};
       uint32_t tris_input{0};
@@ -72,6 +76,7 @@ namespace pixeler
       uint32_t tris_overflow{0};
       uint32_t point_light_tris{0};
       uint32_t point_lights_active{0};
+      uint32_t sound_sources_active{0};
     };
 
     /**
@@ -87,6 +92,7 @@ namespace pixeler
       uint32_t pixels_z_passed{0};
       uint32_t pixels_textured{0};
       uint32_t pixels_flat{0};
+      uint32_t pixels_translucent{0};
     };
 
     /**

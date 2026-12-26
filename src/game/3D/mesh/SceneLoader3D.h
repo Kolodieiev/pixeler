@@ -24,6 +24,20 @@ namespace pixeler
     float inner_deg;     // Внутрішній кут конуса в градусах
     float outer_deg;     // Зовнішній кут конуса в градусах (<= 0 — кругове 360° світло)
     uint16_t color_565;  // Колір світла RGB565
+    uint8_t flags;       // bit0: cast_shadows
+  };
+
+  /**
+   * @brief Бінарний опис просторового 3D-джерела звуку у файлі .p3s.
+   */
+  struct P3SSoundSource
+  {
+    float pos[3];         // Позиція джерела звуку у світі
+    float min_dist;       // Радіус повної гучності
+    float max_dist;       // Максимальна дальність чутності
+    uint16_t sound_idx;   // Індекс аудіофайлу в таблиці звуків (0xFFFF = немає)
+    uint8_t max_volume;   // Гучність [0..100]
+    uint8_t flags;        // bit0: loop, bit1: enable_pan
   };
 
   /**
@@ -31,26 +45,28 @@ namespace pixeler
    */
   struct P3SHeader
   {
-    char magic[4];           // "P3S3"
-    uint16_t mesh_count;     // Кількість унікальних файлів мешів у таблиці
-    uint16_t tex_count;      // Кількість унікальних файлів текстур у таблиці
-    uint16_t object_count;   // Кількість об'єктів на сцені
-    uint8_t point_light_cnt; // Кількість точкових джерел світла (0..MAX_POINT_LIGHTS)
-    uint8_t reserved;        // Зарезервовано (0)
-    float cam_pos[3];        // Початкова позиція камери
-    float cam_rot[3];        // Початкові кути камери (pitch, yaw, roll)
-    float cam_fov;           // Вертикальний FOV камери
-    float light_dir[3];      // Напрямок променів сонця
-    float light_ambient;     // Фонове освітлення
-    float light_diffuse;     // Пряме освітлення
-    uint16_t sky_top_color;  // Верхній колір неба RGB565
-    uint16_t sky_bot_color;  // Нижній колір неба RGB565
-    uint16_t fog_color;      // Колір туману RGB565
-    float fog_start;         // Початок туману
-    float fog_end;           // Кінець туману
-    uint8_t enable_fog;      // 1 = туман увімкнено
-    uint8_t enable_sky_grad; // 1 = градієнт неба увімкнено
+    char magic[4];                // "P3S4"
+    uint16_t mesh_count;          // Кількість унікальних файлів мешів у таблиці
+    uint16_t tex_count;           // Кількість унікальних файлів текстур у таблиці
+    uint16_t sound_file_count;    // Кількість унікальних аудіофайлів у таблиці
+    uint16_t object_count;        // Кількість об'єктів на сцені
+    uint8_t point_light_cnt;      // Кількість точкових джерел світла (0..MAX_POINT_LIGHTS)
+    uint8_t sound_src_cnt;        // Кількість 3D-джерел звуку (0..MAX_SOUND_SOURCES)
+    float cam_pos[3];             // Початкова позиція камери
+    float cam_rot[3];             // Початкові кути камери (pitch, yaw, roll)
+    float cam_fov;                // Вертикальний FOV камери
+    float light_dir[3];           // Напрямок променів сонця
+    float light_ambient;          // Фонове освітлення
+    float light_diffuse;          // Пряме освітлення
+    uint16_t sky_top_color;       // Верхній колір неба RGB565
+    uint16_t sky_bot_color;       // Нижній колір неба RGB565
+    uint16_t fog_color;           // Колір туману RGB565
+    float fog_start;              // Початок туману
+    float fog_end;                // Кінець туману
+    uint8_t enable_fog;           // 1 = туман увімкнено
+    uint8_t enable_sky_grad;      // 1 = градієнт неба увімкнено
     P3SPointLight point_lights[config3d::MAX_POINT_LIGHTS];
+    P3SSoundSource sound_sources[config3d::MAX_SOUND_SOURCES];
   };
 
   /**
@@ -64,10 +80,11 @@ namespace pixeler
     uint16_t color_565;    // Базовий колір матеріалу RGB565
     uint16_t trigger_id;   // Ідентифікатор тригера (0 = немає)
     uint8_t render_mode;   // Значення RenderMode
-    uint8_t flags;         // bit0: is_rigid, bit1: double_sided, bit2: has_transparency
+    uint8_t flags;         // bit0: is_rigid, bit1: double_sided, bit2: has_transparency, bit3: is_translucent
     float pos[3];          // Позиція у світі
     float rot[3];          // Поворот (градуси: pitch, yaw, roll)
     float scale[3];        // Масштаб по осях
+    float collider_radius; // Радіус сферичного колайдера (> 0 — сфера, 0 — AABB)
   };
 #pragma pack(pop)
 
@@ -87,7 +104,7 @@ namespace pixeler
      * @param material Копія матеріалу об'єкта.
      * @param is_rigid Чи є об'єкт твердим тілом.
      */
-    void configure(const Mesh3D* mesh, const Material3D& material, bool is_rigid);
+    void configure(const Mesh3D* mesh, const Material3D& material, bool is_rigid, float collider_radius = 0.0f);
 
     size_t getDataSize() const override;
     void serialize(DataStream& ds) const override;
@@ -146,7 +163,15 @@ namespace pixeler
       uint16_t height{0};
     };
 
+    struct LoadedSound
+    {
+      const uint8_t* data{nullptr};
+      uint32_t length{0};
+      uint32_t res_id{0};
+    };
+
     std::vector<Mesh3D> _meshes;
     std::vector<LoadedTexture> _textures;
+    std::vector<LoadedSound> _sounds;
   };
 }  // namespace pixeler

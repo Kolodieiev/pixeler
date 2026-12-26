@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "../terrain/Terrain3D.h"
 #include "defines.h"
 #include "driver/graphics/DisplayWrapper.h"
 #include "graphics_config.h"
@@ -47,6 +48,11 @@ namespace pixeler
     const uint32_t b = ((color & 0x1F) * intensity) >> 8;
 
     return static_cast<uint16_t>((r << 11) | (g << 5) | b);
+  }
+
+  static inline uint16_t blend50RGB565(uint16_t dst, uint16_t src)
+  {
+    return static_cast<uint16_t>(((dst & 0xF7DEu) + (src & 0xF7DEu)) >> 1);
   }
 
   static inline uint16_t blendRGB565(uint16_t c1, uint16_t c2, uint8_t alpha)
@@ -165,13 +171,14 @@ namespace pixeler
     _tile_color_buf = static_cast<uint16_t*>(allocInternalSram(sizeof(uint16_t) * TILE_PIXELS));
     _tile_z_buf = static_cast<uint16_t*>(allocInternalSram(sizeof(uint16_t) * TILE_PIXELS));
     _tile_heads = static_cast<int16_t*>(allocInternalSram(sizeof(int16_t) * _TILE_COUNT));
+    _tile_trans_heads = static_cast<int16_t*>(allocInternalSram(sizeof(int16_t) * _TILE_COUNT));
 
     // Великі пули — у PSRAM з fallback на SRAM
     _tri_pool = static_cast<ScreenTri*>(allocPoolBuffer(sizeof(ScreenTri) * _max_tris));
     _bin_pool = static_cast<BinEntry*>(allocPoolBuffer(sizeof(BinEntry) * _max_bins));
     _line_pool = static_cast<DebugLine*>(allocPoolBuffer(sizeof(DebugLine) * config3d::MAX_DEBUG_LINES));
 
-    if (!_tile_color_buf || !_tile_z_buf || !_tile_heads || !_tri_pool || !_bin_pool || !_line_pool)
+    if (!_tile_color_buf || !_tile_z_buf || !_tile_heads || !_tile_trans_heads || !_tri_pool || !_bin_pool || !_line_pool)
     {
       log_e("Renderer3D: не вдалося виділити буфери рендерера");
       deinit();
@@ -187,17 +194,21 @@ namespace pixeler
     free(_tile_color_buf);
     free(_tile_z_buf);
     free(_tile_heads);
+    free(_tile_trans_heads);
     free(_tri_pool);
     free(_bin_pool);
     free(_clip_cache);
+    free(_color_cache);
     free(_line_pool);
 
     _tile_color_buf = nullptr;
     _tile_z_buf = nullptr;
     _tile_heads = nullptr;
+    _tile_trans_heads = nullptr;
     _tri_pool = nullptr;
     _bin_pool = nullptr;
     _clip_cache = nullptr;
+    _color_cache = nullptr;
     _line_pool = nullptr;
 
     _max_tris = 0;
@@ -214,14 +225,209 @@ namespace pixeler
     if (vertex_count <= _clip_cache_cap)
       return true;
 
-    Vec4* new_buf = static_cast<Vec4*>(allocPoolBuffer(sizeof(Vec4) * vertex_count));
-    if (!new_buf)
+    Vec4* new_clip = static_cast<Vec4*>(allocPoolBuffer(sizeof(Vec4) * vertex_count));
+    Vec3* new_col = static_cast<Vec3*>(allocPoolBuffer(sizeof(Vec3) * vertex_count));
+    if (!new_clip || !new_col)
+    {
+      free(new_clip);
+      free(new_col);
       return false;
+    }
 
     free(_clip_cache);
-    _clip_cache = new_buf;
+    free(_color_cache);
+    _clip_cache = new_clip;
+    _color_cache = new_col;
     _clip_cache_cap = vertex_count;
     return true;
+  }
+
+  Vec3 Renderer3D::computeVertexLightRGB(const Vec3& local_pos,
+                                         const Vec3& local_normal,
+                                         const Material3D& mat,
+                                         const Vec3& local_light_dir,
+                                         const Mat4* model_for_point_lights) const
+  {
+    float ndotl = local_normal.dot(local_light_dir);
+    if (mat.double_sided && ndotl < 0.0f)
+      ndotl = -ndotl;
+    if (ndotl < 0.0f)
+      ndotl = 0.0f;
+
+    float base_int = _light->ambient + _light->diffuse * ndotl;
+    float col_add_r = 0.0f;
+    float col_add_g = 0.0f;
+    float col_add_b = 0.0f;
+
+    if (model_for_point_lights && _mesh_pl_count > 0)
+    {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      const uint32_t t_pl = diagnostic3DMicros();
+      if (_diag)
+        ++_diag->geometry.point_light_tris;
+#endif
+      if (_mesh_pl_local)
+      {
+        for (uint8_t k = 0; k < _mesh_pl_count; ++k)
+        {
+          const LocalPointLight& lpl = _mesh_local_pls[k];
+          const Vec3 to_light = lpl.pos - local_pos;
+          const float dist_sq = to_light.lengthSq();
+
+          if (dist_sq < lpl.radius_sq && dist_sq > 1e-6f)
+          {
+            const float dist = sqrtf(dist_sq);
+            const float inv_dist = 1.0f / dist;
+            const float lin_atten = 1.0f - (dist * lpl.inv_radius);
+            float atten = lin_atten * lin_atten;
+
+            if (lpl.spot_cos_outer > -0.99f)
+            {
+              const float spot_dot = -(to_light.dot(lpl.dir)) * inv_dist;
+              if (spot_dot <= lpl.spot_cos_outer)
+                continue;
+
+              float spot_factor = (spot_dot - lpl.spot_cos_outer) * lpl.spot_inv_range;
+              if (spot_factor > 1.0f)
+                spot_factor = 1.0f;
+
+              atten *= spot_factor;
+            }
+
+            float p_ndotl = local_normal.dot(to_light) * inv_dist;
+            if (mat.double_sided && p_ndotl < 0.0f)
+              p_ndotl = -p_ndotl;
+
+            if (p_ndotl > 0.0f)
+            {
+              if (lpl.cast_shadows && (_shadow_caster_count > 0 || _shadow_terrain))
+              {
+                const uint8_t pl_idx = _mesh_pl_indices[k];
+                const PointLight3D& pl = _light->point_lights[pl_idx];
+                const Vec3 world_pos = model_for_point_lights->transformPoint(local_pos);
+                if (isPointOccluded(pl_idx, pl.position, world_pos, _cur_mesh_owner_id, pl.ignore_owner_id))
+                  continue;
+              }
+
+              const float soft_ndotl = 0.35f + 0.65f * p_ndotl;
+              const float contrib = lpl.intensity * soft_ndotl * atten;
+
+              if (lpl.is_white)
+              {
+                base_int += contrib;
+              }
+              else
+              {
+                col_add_r += contrib * lpl.r;
+                col_add_g += contrib * lpl.g;
+                col_add_b += contrib * lpl.b;
+              }
+            }
+          }
+        }
+      }
+      else
+      {
+        const Vec3 world_pos = model_for_point_lights->transformPoint(local_pos);
+        const Vec3 world_normal = model_for_point_lights->transformDir(local_normal).normalized();
+
+        for (uint8_t k = 0; k < _mesh_pl_count; ++k)
+        {
+          const uint8_t pl_idx = _mesh_pl_indices[k];
+          const PointLight3D& pl = _light->point_lights[pl_idx];
+          const Vec3 to_light = pl.position - world_pos;
+          const float dist_sq = to_light.lengthSq();
+          const float r_sq = pl.radius * pl.radius;
+
+          if (dist_sq < r_sq && dist_sq > 1e-6f)
+          {
+            const float dist = sqrtf(dist_sq);
+            const float inv_dist = 1.0f / dist;
+            const float lin_atten = 1.0f - (dist / pl.radius);
+            float atten = lin_atten * lin_atten;
+
+            if (pl.spot_cos_outer > -0.99f)
+            {
+              const float spot_dot = -(to_light.dot(pl.direction)) * inv_dist;
+              if (spot_dot <= pl.spot_cos_outer)
+                continue;
+
+              float spot_factor = (spot_dot - pl.spot_cos_outer) * pl.spot_inv_range;
+              if (spot_factor > 1.0f)
+                spot_factor = 1.0f;
+
+              atten *= spot_factor;
+            }
+
+            float p_ndotl = world_normal.dot(to_light) * inv_dist;
+            if (mat.double_sided && p_ndotl < 0.0f)
+              p_ndotl = -p_ndotl;
+
+            if (p_ndotl > 0.0f)
+            {
+              if (pl.cast_shadows && (_shadow_caster_count > 0 || _shadow_terrain) &&
+                  isPointOccluded(pl_idx, pl.position, world_pos, _cur_mesh_owner_id, pl.ignore_owner_id))
+                continue;
+
+              const float soft_ndotl = 0.35f + 0.65f * p_ndotl;
+              const float contrib = pl.intensity * soft_ndotl * atten;
+
+              if (pl.color != COLOR_WHITE)
+              {
+                col_add_r += contrib * (static_cast<float>((pl.color >> 11) & 0x1Fu) * (1.0f / 31.0f));
+                col_add_g += contrib * (static_cast<float>((pl.color >> 5) & 0x3Fu) * (1.0f / 63.0f));
+                col_add_b += contrib * (static_cast<float>(pl.color & 0x1Fu) * (1.0f / 31.0f));
+              }
+              else
+              {
+                base_int += contrib;
+              }
+            }
+          }
+        }
+      }
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      if (_diag)
+        _diag->timings.point_light_us += diagnostic3DMicros() - t_pl;
+#endif
+    }
+
+    if (base_int > 1.0f)
+      base_int = 1.0f;
+
+    const float br = static_cast<float>((mat.color >> 11) & 0x1Fu);
+    const float bg = static_cast<float>((mat.color >> 5) & 0x3Fu);
+    const float bb = static_cast<float>(mat.color & 0x1Fu);
+
+    float r = br * (base_int + col_add_r) + col_add_r * 9.0f;
+    float g = bg * (base_int + col_add_g) + col_add_g * 18.0f;
+    float b = bb * (base_int + col_add_b) + col_add_b * 9.0f;
+
+    if (r > 31.0f)
+      r = 31.0f;
+    if (g > 63.0f)
+      g = 63.0f;
+    if (b > 31.0f)
+      b = 31.0f;
+
+    return {r, g, b};
+  }
+
+  Vec3 Renderer3D::getOrComputeVertColor(uint16_t vert_idx,
+                                         const Vertex3D* verts,
+                                         bool use_cache,
+                                         const Material3D& mat,
+                                         const Vec3& local_light_dir,
+                                         const Mat4* model_for_point_lights)
+  {
+    if (use_cache && _color_cache[vert_idx].x >= 0.0f)
+      return _color_cache[vert_idx];
+
+    const Vec3 col = computeVertexLightRGB(verts[vert_idx].pos, verts[vert_idx].normal, mat, local_light_dir, model_for_point_lights);
+    if (use_cache)
+      _color_cache[vert_idx] = col;
+
+    return col;
   }
 
   void Renderer3D::beginFrame(const Camera3D& camera, const Light3D& light)
@@ -239,6 +445,7 @@ namespace pixeler
     _active_pl_count = 0;
     _has_shadow_lights = false;
     _shadow_caster_count = 0;
+    _shadow_terrain = nullptr;
     for (uint8_t i = 0; i < config3d::MAX_POINT_LIGHTS; ++i)
     {
       const PointLight3D& pl = light.point_lights[i];
@@ -278,7 +485,10 @@ namespace pixeler
     _line_count = 0;
 
     for (uint16_t i = 0; i < _TILE_COUNT; ++i)
+    {
       _tile_heads[i] = -1;
+      _tile_trans_heads[i] = -1;
+    }
   }
 
   bool Renderer3D::hasShadowCastingLights() const
@@ -293,7 +503,9 @@ namespace pixeler
 
     const Vec3 center = world_box.getCenter();
     const Vec3 half = world_box.getExtents() * 0.5f;
-    const float rad = half.length();
+    // Злегка звужуємо тіньове ядро AABB, щоб обертові фігури не кидали надто широку тінь, але стіни й платформи не пропускали світло по краях
+    const Vec3 core_half{half.x * 0.88f, half.y * 0.95f, half.z * 0.88f};
+    const float rad = core_half.length();
 
     uint8_t light_mask = 0;
     for (uint8_t i = 0; i < config3d::MAX_POINT_LIGHTS; ++i)
@@ -313,7 +525,7 @@ namespace pixeler
       return;
 
     ShadowCaster& sc = _shadow_casters[_shadow_caster_count++];
-    sc.box = world_box;
+    sc.box = {center - core_half, center + core_half};
     sc.center = center;
     sc.radius = rad;
     sc.radius_sq = rad * rad;
@@ -327,6 +539,9 @@ namespace pixeler
     if (!_has_shadow_lights || !_light || radius <= 0.01f || _shadow_caster_count >= config3d::MAX_SHADOW_CASTERS)
       return;
 
+    // Пріоритет світла на дотичних променях по силуету сфери
+    const float core_r = radius * 0.82f;
+
     uint8_t light_mask = 0;
     for (uint8_t i = 0; i < config3d::MAX_POINT_LIGHTS; ++i)
     {
@@ -337,7 +552,7 @@ namespace pixeler
       if (pl.ignore_owner_id != 0 && pl.ignore_owner_id == owner_id)
         continue;
 
-      if (isSphereInLightVolume(pl, center, radius))
+      if (isSphereInLightVolume(pl, center, core_r))
         light_mask |= static_cast<uint8_t>(1u << i);
     }
 
@@ -346,16 +561,21 @@ namespace pixeler
 
     ShadowCaster& sc = _shadow_casters[_shadow_caster_count++];
     sc.center = center;
-    sc.radius = radius;
-    sc.radius_sq = radius * radius;
+    sc.radius = core_r;
+    sc.radius_sq = core_r * core_r;
     sc.owner_id = owner_id;
     sc.light_mask = light_mask;
     sc.is_sphere = true;
   }
 
+  void Renderer3D::setShadowTerrain(const Terrain3D* terrain)
+  {
+    _shadow_terrain = terrain;
+  }
+
   bool Renderer3D::isPointOccluded(uint8_t light_idx, const Vec3& light_pos, const Vec3& target_pos, uint32_t target_owner_id, uint32_t light_owner_id) const
   {
-    if (_shadow_caster_count == 0)
+    if (_shadow_caster_count == 0 && !_shadow_terrain)
       return false;
 
     const Vec3 delta = target_pos - light_pos;
@@ -402,10 +622,14 @@ namespace pixeler
       else
       {
         float t_hit = 0.0f;
-        if (sc.box.intersectsRay(light_pos, ray_dir, max_t, t_hit) && t_hit > 0.02f)
+        if (sc.box.intersectsRay(light_pos, ray_dir, max_t, t_hit))
           return true;
       }
     }
+
+    // Швидкий heightmap ray-march у координатах сітки з фіксованим світовим кроком, щоб пагорби й береги не просвічувалися
+    if (_shadow_terrain && _shadow_terrain->isRayOccluded(light_pos, delta, dist))
+      return true;
 
     return false;
   }
@@ -463,23 +687,63 @@ namespace pixeler
       return;
     }
 
-    // Спрощення текстурованого матеріалу на дальній відстані (Texture LOD) або глобальний wireframe
+    // Консервативне відсікання об'єктів та чанків, повністю схованих за пагорбами рельєфу відносно камери
+    if (_shadow_terrain)
+    {
+      const float min_occl_dist = world_radius * 2.5f + 6.0f;
+      if (dist_sq > min_occl_dist * min_occl_dist)
+      {
+        const Vec3 cam_pos = _camera->getPosition();
+        const Vec3 top_center{world_center.x, world_center.y + world_radius + 0.35f, world_center.z};
+
+        auto isBlockedByTerrain = [&](const Vec3& target) -> bool
+        {
+          const Vec3 delta = target - cam_pos;
+          const float d = delta.length();
+          return _shadow_terrain->isRayOccluded(cam_pos, delta, d, 0.30f);
+        };
+
+        if (isBlockedByTerrain(top_center))
+        {
+          const Vec3 side_off = _camera->getRight() * (world_radius * 0.85f);
+          if (isBlockedByTerrain(top_center - side_off) && isBlockedByTerrain(top_center + side_off))
+          {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+            if (_diag)
+              ++_diag->geometry.meshes_occluded;
+#endif
+            return;
+          }
+        }
+      }
+    }
+
+    // Спрощення матеріалу на дальній відстані (Texture/Gouraud LOD) або глобальний wireframe
     Material3D active_mat = material;
     if (_force_wireframe)
     {
       active_mat.mode = RENDER_WIREFRAME;
       active_mat.texture = nullptr;
     }
-    else if (_tex_lod_dist_sq > 0.0f &&
-             (active_mat.mode == RENDER_TEXTURED_FLAT || active_mat.mode == RENDER_TEXTURED_UNLIT) &&
-             dist_sq > _tex_lod_dist_sq)
+    else if (_tex_lod_dist_sq > 0.0f && dist_sq > _tex_lod_dist_sq)
     {
-      active_mat.mode = (active_mat.mode == RENDER_TEXTURED_FLAT) ? RENDER_FLAT_SHADED : RENDER_UNLIT_COLOR;
-      active_mat.texture = nullptr;
+      if (active_mat.mode == RENDER_TEXTURED_FLAT || active_mat.mode == RENDER_TEXTURED_UNLIT)
+      {
+        active_mat.mode = (active_mat.mode == RENDER_TEXTURED_FLAT) ? RENDER_FLAT_SHADED : RENDER_UNLIT_COLOR;
+        active_mat.texture = nullptr;
 #if ENGINE3D_DIAGNOSTICS_ENABLED
-      if (_diag)
-        ++_diag->geometry.meshes_lod_downgraded;
+        if (_diag)
+          ++_diag->geometry.meshes_lod_downgraded;
 #endif
+      }
+      else if (active_mat.mode == RENDER_GOURAUD_SHADED)
+      {
+        active_mat.mode = RENDER_FLAT_SHADED;
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+        if (_diag)
+          ++_diag->geometry.meshes_lod_downgraded;
+#endif
+      }
     }
 
 #if ENGINE3D_DIAGNOSTICS_ENABLED
@@ -503,15 +767,22 @@ namespace pixeler
     const Mat4 mvp = _camera->getViewProjMatrix() * model_matrix;
 
     // Кешуємо трансформацію кожної унікальної вершини (у 4-6 разів менше множень для сіток/сфер)
+    const bool is_gouraud = (active_mat.mode == RENDER_GOURAUD_SHADED);
     const bool use_cache = ensureClipCache(vert_count);
     if (use_cache)
     {
       for (uint16_t v = 0; v < vert_count; ++v)
         _clip_cache[v] = mvp.transformToClip(verts[v].pos);
+
+      if (is_gouraud)
+      {
+        for (uint16_t v = 0; v < vert_count; ++v)
+          _color_cache[v].x = -1.0f;
+      }
     }
 
     // Переводимо вектор сонця у локальний простір об'єкта один раз на меш (замість 3x матриць на трикутник)
-    const bool needs_shading = (active_mat.mode == RENDER_FLAT_SHADED || active_mat.mode == RENDER_TEXTURED_FLAT);
+    const bool needs_shading = (active_mat.mode == RENDER_FLAT_SHADED || active_mat.mode == RENDER_TEXTURED_FLAT || is_gouraud);
     Vec3 local_light_dir{};
     _mesh_pl_count = 0;
     if (needs_shading)
@@ -634,20 +905,40 @@ namespace pixeler
         }
       }
 
-      clipAndPushTriangle({c0, verts[i0].uv},
-                          {c1, verts[i1].uv},
-                          {c2, verts[i2].uv},
-                          active_mat,
-                          verts[i0].pos,
-                          verts[i1].pos,
-                          verts[i2].pos,
-                          local_light_dir,
-                          pl_model_ptr,
-                          needs_shading);
+      if (is_gouraud)
+      {
+        const Vec3 col0 = getOrComputeVertColor(i0, verts, use_cache, active_mat, local_light_dir, pl_model_ptr);
+        const Vec3 col1 = getOrComputeVertColor(i1, verts, use_cache, active_mat, local_light_dir, pl_model_ptr);
+        const Vec3 col2 = getOrComputeVertColor(i2, verts, use_cache, active_mat, local_light_dir, pl_model_ptr);
+
+        clipAndPushTriangle({c0, verts[i0].uv, col0},
+                            {c1, verts[i1].uv, col1},
+                            {c2, verts[i2].uv, col2},
+                            active_mat,
+                            verts[i0].pos,
+                            verts[i1].pos,
+                            verts[i2].pos,
+                            local_light_dir,
+                            pl_model_ptr,
+                            false);
+      }
+      else
+      {
+        clipAndPushTriangle({c0, verts[i0].uv, {}},
+                            {c1, verts[i1].uv, {}},
+                            {c2, verts[i2].uv, {}},
+                            active_mat,
+                            verts[i0].pos,
+                            verts[i1].pos,
+                            verts[i2].pos,
+                            local_light_dir,
+                            pl_model_ptr,
+                            needs_shading);
+      }
     }
 
 #if ENGINE3D_DIAGNOSTICS_ENABLED
-    if (_highlight_heavy)
+    if (_highlight_heavy && !_highlight_heavy_suspended)
     {
       const uint16_t mesh_tris = _tri_count - tris_before;
       if (mesh_tris >= _heavy_min_tris)
@@ -697,10 +988,10 @@ namespace pixeler
     const Vec3 up = _camera->getUp() * (height * 0.5f);
 
     const Mat4& vp = _camera->getViewProjMatrix();
-    const ClipVert bl{vp.transformToClip(world_pos - right - up), {0.0f, 1.0f}};
-    const ClipVert br{vp.transformToClip(world_pos + right - up), {1.0f, 1.0f}};
-    const ClipVert tr{vp.transformToClip(world_pos + right + up), {1.0f, 0.0f}};
-    const ClipVert tl{vp.transformToClip(world_pos - right + up), {0.0f, 0.0f}};
+    const ClipVert bl{vp.transformToClip(world_pos - right - up), {0.0f, 1.0f}, {}};
+    const ClipVert br{vp.transformToClip(world_pos + right - up), {1.0f, 1.0f}, {}};
+    const ClipVert tr{vp.transformToClip(world_pos + right + up), {1.0f, 0.0f}, {}};
+    const ClipVert tl{vp.transformToClip(world_pos - right + up), {0.0f, 0.0f}, {}};
 
     Material3D active_mat = material;
     if (_force_wireframe)
@@ -767,9 +1058,9 @@ namespace pixeler
     else
     {
       const Vec3 zero{};
-      clipAndPushTriangle(bl, br, tr, active_mat, zero, zero, zero, zero, nullptr, false);
+      clipAndPushTriangle(bl, br, tr, active_mat, zero, zero, zero, zero, nullptr, false, bb_shade);
       if (_tri_count < _max_tris)
-        clipAndPushTriangle(bl, tr, tl, active_mat, zero, zero, zero, zero, nullptr, false);
+        clipAndPushTriangle(bl, tr, tl, active_mat, zero, zero, zero, zero, nullptr, false, bb_shade);
     }
   }
 
@@ -852,7 +1143,8 @@ namespace pixeler
                                        const Vec3& local_v2,
                                        const Vec3& local_light_dir,
                                        const Mat4* model_for_point_lights,
-                                       bool compute_shade)
+                                       bool compute_shade,
+                                       uint8_t precomputed_shade)
   {
     const bool in0 = cv0.clip.w >= _near_z;
     const bool in1 = cv1.clip.w >= _near_z;
@@ -865,7 +1157,7 @@ namespace pixeler
 
     if (in0 && in1 && in2)
     {
-      pushClippedTriangle(cv0, cv1, cv2, mat, 255, lv0, lv1, lv2, ldir, model_for_point_lights);
+      pushClippedTriangle(cv0, cv1, cv2, mat, precomputed_shade, lv0, lv1, lv2, ldir, model_for_point_lights);
       return;
     }
 
@@ -897,15 +1189,16 @@ namespace pixeler
         inter.clip.z = cur.clip.z + (nxt.clip.z - cur.clip.z) * t;
         inter.clip.w = _near_z;
         inter.uv = Vec2::lerp(cur.uv, nxt.uv, t);
+        inter.color = Vec3::lerp(cur.color, nxt.color, t);
         poly_out[out_cnt++] = inter;
       }
     }
 
     if (out_cnt >= 3)
-      pushClippedTriangle(poly_out[0], poly_out[1], poly_out[2], mat, 255, lv0, lv1, lv2, ldir, model_for_point_lights);
+      pushClippedTriangle(poly_out[0], poly_out[1], poly_out[2], mat, precomputed_shade, lv0, lv1, lv2, ldir, model_for_point_lights);
 
     if (out_cnt == 4 && _tri_count < _max_tris)
-      pushClippedTriangle(poly_out[0], poly_out[2], poly_out[3], mat, 255, lv0, lv1, lv2, ldir, model_for_point_lights);
+      pushClippedTriangle(poly_out[0], poly_out[2], poly_out[3], mat, precomputed_shade, lv0, lv1, lv2, ldir, model_for_point_lights);
   }
 
   void Renderer3D::pushClippedTriangle(const ClipVert& a,
@@ -931,21 +1224,24 @@ namespace pixeler
         (1.0f - a.clip.y * inv_w0) * half_h,
         inv_w0,
         a.uv.x * inv_w0,
-        a.uv.y * inv_w0};
+        a.uv.y * inv_w0,
+        a.color};
 
     ScreenVert sv1{
         (b.clip.x * inv_w1 + 1.0f) * half_w,
         (1.0f - b.clip.y * inv_w1) * half_h,
         inv_w1,
         b.uv.x * inv_w1,
-        b.uv.y * inv_w1};
+        b.uv.y * inv_w1,
+        b.color};
 
     ScreenVert sv2{
         (c.clip.x * inv_w2 + 1.0f) * half_w,
         (1.0f - c.clip.y * inv_w2) * half_h,
         inv_w2,
         c.uv.x * inv_w2,
-        c.uv.y * inv_w2};
+        c.uv.y * inv_w2,
+        c.color};
 
     float area = (sv1.x - sv0.x) * (sv2.y - sv0.y) - (sv1.y - sv0.y) * (sv2.x - sv0.x);
 
@@ -1082,7 +1378,7 @@ namespace pixeler
 
               if (p_ndotl > 0.0f)
               {
-                if (lpl.cast_shadows && _shadow_caster_count > 0)
+                if (lpl.cast_shadows && (_shadow_caster_count > 0 || _shadow_terrain))
                 {
                   const uint8_t pl_idx = _mesh_pl_indices[k];
                   const PointLight3D& pl = _light->point_lights[pl_idx];
@@ -1151,7 +1447,7 @@ namespace pixeler
 
               if (p_ndotl > 0.0f)
               {
-                if (pl.cast_shadows && _shadow_caster_count > 0 && isPointOccluded(_mesh_pl_indices[k], pl.position, world_center, _cur_mesh_owner_id, pl.ignore_owner_id))
+                if (pl.cast_shadows && (_shadow_caster_count > 0 || _shadow_terrain) && isPointOccluded(_mesh_pl_indices[k], pl.position, world_center, _cur_mesh_owner_id, pl.ignore_owner_id))
                   continue;
 
                 const float soft_ndotl = 0.35f + 0.65f * p_ndotl;
@@ -1217,6 +1513,7 @@ namespace pixeler
     tri.shade_u8 = shade_u8;
     tri.mode = mat.mode;
     tri.has_transparency = mat.has_transparency;
+    tri.is_translucent = mat.is_translucent && (mat.mode != RENDER_WIREFRAME);
     tri.color = final_color;
 
     if (mat.mode != RENDER_WIREFRAME)
@@ -1249,9 +1546,76 @@ namespace pixeler
       const float min_tri_z = fminf(z0_v, fminf(z1_v, z2_v));
       tri.is_textured = (mat.mode == RENDER_TEXTURED_UNLIT || mat.mode == RENDER_TEXTURED_FLAT) &&
           mat.texture != nullptr && mat.tex_w > 0 && mat.tex_h > 0;
-
+      tri.is_gouraud = false;
       tri.use_fog = false;
-      if (_fog_z_scale_fp > 0u && min_tri_z < static_cast<float>(_fog_z_start_u16))
+
+      if (mat.mode == RENDER_GOURAUD_SHADED)
+      {
+        // Для Gouraud туман змішуємо прямо в кольори вершин — він плавно інтерполюється по пікселях безкоштовно
+        if (_fog_z_scale_fp > 0u && min_tri_z < static_cast<float>(_fog_z_start_u16))
+        {
+          const uint16_t fc = _light->fog_color;
+          const float fr = static_cast<float>((fc >> 11) & 0x1Fu);
+          const float fg = static_cast<float>((fc >> 5) & 0x3Fu);
+          const float fb = static_cast<float>(fc & 0x1Fu);
+
+          auto applyVertFog = [&](Vec3& vc, float zv)
+          {
+            const uint16_t zu = static_cast<uint16_t>(zv);
+            if (zu < _fog_z_start_u16)
+            {
+              uint32_t a_u32 = (static_cast<uint32_t>(_fog_z_start_u16 - zu) * _fog_z_scale_fp) >> 16;
+              if (a_u32 > 255u)
+                a_u32 = 255u;
+
+              const float af = static_cast<float>(a_u32) * (1.0f / 255.0f);
+              vc.x += (fr - vc.x) * af;
+              vc.y += (fg - vc.y) * af;
+              vc.z += (fb - vc.z) * af;
+            }
+          };
+
+          applyVertFog(sv0.color, z0_v);
+          applyVertFog(sv1.color, z1_v);
+          applyVertFog(sv2.color, z2_v);
+        }
+
+        auto packVertRGB565 = [](const Vec3& vc) -> uint16_t
+        {
+          const uint32_t r = static_cast<uint32_t>(vc.x + 0.5f);
+          const uint32_t g = static_cast<uint32_t>(vc.y + 0.5f);
+          const uint32_t b = static_cast<uint32_t>(vc.z + 0.5f);
+          return static_cast<uint16_t>(((r > 31u ? 31u : r) << 11) |
+                                       ((g > 63u ? 63u : g) << 5) |
+                                       (b > 31u ? 31u : b));
+        };
+
+        const uint16_t c0_565 = packVertRGB565(sv0.color);
+        const uint16_t c1_565 = packVertRGB565(sv1.color);
+        const uint16_t c2_565 = packVertRGB565(sv2.color);
+
+        // Якщо всі 3 вершини дають однаковий RGB565 — автоматично йдемо по швидкому flat-циклу!
+        if (c0_565 == c1_565 && c0_565 == c2_565)
+        {
+          tri.color = c0_565;
+        }
+        else
+        {
+          tri.is_gouraud = true;
+          tri.gouraud.r0 = p0->color.x;
+          tri.gouraud.r_dx = b0_dx * sv0.color.x + b1_dx * sv1.color.x + b2_dx * sv2.color.x;
+          tri.gouraud.r_dy = b0_dy * sv0.color.x + b1_dy * sv1.color.x + b2_dy * sv2.color.x;
+
+          tri.gouraud.g0 = p0->color.y;
+          tri.gouraud.g_dx = b0_dx * sv0.color.y + b1_dx * sv1.color.y + b2_dx * sv2.color.y;
+          tri.gouraud.g_dy = b0_dy * sv0.color.y + b1_dy * sv1.color.y + b2_dy * sv2.color.y;
+
+          tri.gouraud.b0 = p0->color.z;
+          tri.gouraud.b_dx = b0_dx * sv0.color.z + b1_dx * sv1.color.z + b2_dx * sv2.color.z;
+          tri.gouraud.b_dy = b0_dy * sv0.color.z + b1_dy * sv1.color.z + b2_dy * sv2.color.z;
+        }
+      }
+      else if (_fog_z_scale_fp > 0u && min_tri_z < static_cast<float>(_fog_z_start_u16))
       {
         if (!tri.is_textured)
         {
@@ -1285,26 +1649,26 @@ namespace pixeler
 
       if (tri.is_textured)
       {
-        tri.inv_w0 = p0->inv_w;
-        tri.inv_w_dx = b0_dx * sv0.inv_w + b1_dx * sv1.inv_w + b2_dx * sv2.inv_w;
-        tri.inv_w_dy = b0_dy * sv0.inv_w + b1_dy * sv1.inv_w + b2_dy * sv2.inv_w;
+        tri.tex.inv_w0 = p0->inv_w;
+        tri.tex.inv_w_dx = b0_dx * sv0.inv_w + b1_dx * sv1.inv_w + b2_dx * sv2.inv_w;
+        tri.tex.inv_w_dy = b0_dy * sv0.inv_w + b1_dy * sv1.inv_w + b2_dy * sv2.inv_w;
 
-        tri.uow0 = p0->u_over_w;
-        tri.uow_dx = b0_dx * sv0.u_over_w + b1_dx * sv1.u_over_w + b2_dx * sv2.u_over_w;
-        tri.uow_dy = b0_dy * sv0.u_over_w + b1_dy * sv1.u_over_w + b2_dy * sv2.u_over_w;
+        tri.tex.uow0 = p0->u_over_w;
+        tri.tex.uow_dx = b0_dx * sv0.u_over_w + b1_dx * sv1.u_over_w + b2_dx * sv2.u_over_w;
+        tri.tex.uow_dy = b0_dy * sv0.u_over_w + b1_dy * sv1.u_over_w + b2_dy * sv2.u_over_w;
 
-        tri.vow0 = p0->v_over_w;
-        tri.vow_dx = b0_dx * sv0.v_over_w + b1_dx * sv1.v_over_w + b2_dx * sv2.v_over_w;
-        tri.vow_dy = b0_dy * sv0.v_over_w + b1_dy * sv1.v_over_w + b2_dy * sv2.v_over_w;
+        tri.tex.vow0 = p0->v_over_w;
+        tri.tex.vow_dx = b0_dx * sv0.v_over_w + b1_dx * sv1.v_over_w + b2_dx * sv2.v_over_w;
+        tri.tex.vow_dy = b0_dy * sv0.v_over_w + b1_dy * sv1.v_over_w + b2_dy * sv2.v_over_w;
 
         tri.pow2_tex = ((mat.tex_w & (mat.tex_w - 1)) == 0) && ((mat.tex_h & (mat.tex_h - 1)) == 0);
       }
     }
 
-    binTriangle(tri_idx, min_x, max_x, min_y, max_y);
+    binTriangle(tri_idx, tri.is_translucent, min_x, max_x, min_y, max_y);
   }
 
-  void Renderer3D::binTriangle(uint16_t tri_idx, float min_x_f, float max_x_f, float min_y_f, float max_y_f)
+  void Renderer3D::binTriangle(uint16_t tri_idx, bool is_translucent, float min_x_f, float max_x_f, float min_y_f, float max_y_f)
   {
     int32_t min_x = fastFloor(min_x_f);
     int32_t max_x = fastCeil(max_x_f);
@@ -1320,10 +1684,11 @@ namespace pixeler
     if (max_y >= _VIEW_H)
       max_y = _VIEW_H - 1;
 
-    const uint16_t tx0 = static_cast<uint16_t>(min_x / TILE_SIZE);
-    const uint16_t tx1 = static_cast<uint16_t>(max_x / TILE_SIZE);
-    const uint16_t ty0 = static_cast<uint16_t>(min_y / TILE_SIZE);
-    const uint16_t ty1 = static_cast<uint16_t>(max_y / TILE_SIZE);
+    const uint16_t tx0 = static_cast<uint16_t>(static_cast<uint32_t>(min_x) / TILE_SIZE);
+    const uint16_t tx1 = static_cast<uint16_t>(static_cast<uint32_t>(max_x) / TILE_SIZE);
+    const uint16_t ty0 = static_cast<uint16_t>(static_cast<uint32_t>(min_y) / TILE_SIZE);
+    const uint16_t ty1 = static_cast<uint16_t>(static_cast<uint32_t>(max_y) / TILE_SIZE);
+    int16_t* heads = is_translucent ? _tile_trans_heads : _tile_heads;
 
     for (uint16_t ty = ty0; ty <= ty1; ++ty)
     {
@@ -1343,8 +1708,8 @@ namespace pixeler
         const uint16_t tile_idx = row_off + tx;
         const int16_t entry_idx = static_cast<int16_t>(_bin_count++);
         _bin_pool[entry_idx].tri_idx = tri_idx;
-        _bin_pool[entry_idx].next = _tile_heads[tile_idx];
-        _tile_heads[tile_idx] = entry_idx;
+        _bin_pool[entry_idx].next = heads[tile_idx];
+        heads[tile_idx] = entry_idx;
       }
     }
   }
@@ -1392,24 +1757,28 @@ namespace pixeler
       {
         const int16_t tile_x = static_cast<int16_t>(tx * TILE_SIZE);
         const int16_t tile_w = static_cast<int16_t>((tile_x + TILE_SIZE > _VIEW_W) ? (_VIEW_W - tile_x) : TILE_SIZE);
-        int16_t bin_idx = _tile_heads[ty * _TILES_X + tx];
+        const uint16_t tile_idx = ty * _TILES_X + tx;
+        int16_t bin_idx = _tile_heads[tile_idx];
+        int16_t trans_idx = _tile_trans_heads[tile_idx];
+        const bool has_geo = (bin_idx >= 0) || (trans_idx >= 0);
 
 #if ENGINE3D_DIAGNOSTICS_ENABLED
         const uint32_t t_clear = diagnostic3DMicros();
 #endif
-        clearTileBuffers(sky_row_pairs, tile_w, tile_h, bin_idx >= 0);
+        clearTileBuffers(sky_row_pairs, tile_w, tile_h, has_geo);
 #if ENGINE3D_DIAGNOSTICS_ENABLED
         if (_diag)
           _diag->timings.tile_clear_us += diagnostic3DMicros() - t_clear;
 #endif
 
-        if (bin_idx >= 0)
+        if (has_geo)
         {
 #if ENGINE3D_DIAGNOSTICS_ENABLED
           const uint32_t t_raster = diagnostic3DMicros();
           if (_diag)
             ++_diag->raster.tiles_active;
 #endif
+          // 1. Спочатку всі непрозорі трикутники (заповнюють Z-буфер і фон)
           while (bin_idx >= 0)
           {
             const ScreenTri& tri = _tri_pool[_bin_pool[bin_idx].tri_idx];
@@ -1420,6 +1789,14 @@ namespace pixeler
               rasterizeTriangleInTile(tri, tile_x, tile_y, tile_w, tile_h);
 
             bin_idx = _bin_pool[bin_idx].next;
+          }
+
+          // 2. Потім напівпрозорі (вода, скло) — змішуються 50/50 із уже намальованим фоном
+          while (trans_idx >= 0)
+          {
+            const ScreenTri& tri = _tri_pool[_bin_pool[trans_idx].tri_idx];
+            rasterizeTriangleInTile(tri, tile_x, tile_y, tile_w, tile_h);
+            trans_idx = _bin_pool[trans_idx].next;
           }
 #if ENGINE3D_DIAGNOSTICS_ENABLED
           if (_diag)
@@ -1523,6 +1900,148 @@ namespace pixeler
 
     if (!tri.is_textured)
     {
+      if (tri.is_gouraud)
+      {
+        const float r_dx = tri.gouraud.r_dx;
+        const float r_dy = tri.gouraud.r_dy;
+        const float g_dx = tri.gouraud.g_dx;
+        const float g_dy = tri.gouraud.g_dy;
+        const float b_dx = tri.gouraud.b_dx;
+        const float b_dy = tri.gouraud.b_dy;
+        const int32_t dr_dx_fp = static_cast<int32_t>(r_dx * 65536.0f);
+        const int32_t dg_dx_fp = static_cast<int32_t>(g_dx * 65536.0f);
+        const int32_t db_dx_fp = static_cast<int32_t>(b_dx * 65536.0f);
+
+        float r_row = tri.gouraud.r0 + dy_first * r_dy;
+        float g_row = tri.gouraud.g0 + dy_first * g_dy;
+        float b_row = tri.gouraud.b0 + dy_first * b_dy;
+
+        for (int32_t y = y_start; y <= y_end; ++y, xa += dx_02, xb += dx_b, z_row_base += z_dy, r_row += r_dy, g_row += g_dy, b_row += b_dy)
+        {
+          if (y == y_switch)
+          {
+            xb = tri.x1 + (static_cast<float>(y) + 0.5f - y1) * dx_12;
+            dx_b = dx_12;
+          }
+
+          const float xl = (xa < xb) ? xa : xb;
+          const float xr = (xa < xb) ? xb : xa;
+
+          int32_t x_start = fastCeil(xl - 0.5f);
+          int32_t x_end = fastFloor(xr - 0.5f);
+
+          if (x_start < tile_x)
+            x_start = tile_x;
+          if (x_end > tile_max_x)
+            x_end = tile_max_x;
+
+          if (x_start > x_end)
+            continue;
+
+          const float px = static_cast<float>(x_start) + 0.5f;
+          const float dx_from_v0 = px - x0;
+          int32_t z_fp = static_cast<int32_t>((z_row_base + dx_from_v0 * z_dx) * 32768.0f);
+          int32_t r_fp = static_cast<int32_t>((r_row + dx_from_v0 * r_dx) * 65536.0f) + 32768;
+          int32_t g_fp = static_cast<int32_t>((g_row + dx_from_v0 * g_dx) * 65536.0f) + 32768;
+          int32_t b_fp = static_cast<int32_t>((b_row + dx_from_v0 * b_dx) * 65536.0f) + 32768;
+
+          const uint32_t pix_off = static_cast<uint32_t>(y - tile_y) * static_cast<uint32_t>(tile_w) +
+              static_cast<uint32_t>(x_start - tile_x);
+          uint16_t* z_ptr = _tile_z_buf + pix_off;
+          uint16_t* c_ptr = _tile_color_buf + pix_off;
+          const int32_t count = x_end - x_start + 1;
+
+          // Затискаємо R/G/B один раз на кінцях рядка — усередині піксельного циклу перевірки clamp не потрібні
+          const int32_t steps = count - 1;
+          int32_t row_dr = dr_dx_fp;
+          int32_t row_dg = dg_dx_fp;
+          int32_t row_db = db_dx_fp;
+
+          auto clampSpan = [steps](int32_t& c_fp, int32_t& dc_fp, int32_t max_fp)
+          {
+            if (c_fp < 0)
+              c_fp = 0;
+            else if (c_fp > max_fp)
+              c_fp = max_fp;
+
+            if (steps > 0)
+            {
+              const int32_t end_fp = c_fp + dc_fp * steps;
+              if (end_fp < 0)
+                dc_fp = -c_fp / steps;
+              else if (end_fp > max_fp)
+                dc_fp = (max_fp - c_fp) / steps;
+            }
+          };
+
+          clampSpan(r_fp, row_dr, (31 << 16) | 0xFFFF);
+          clampSpan(g_fp, row_dg, (63 << 16) | 0xFFFF);
+          clampSpan(b_fp, row_db, (31 << 16) | 0xFFFF);
+
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+          uint32_t row_passed = 0;
+          if (_diag)
+            _diag->raster.pixels_tested += static_cast<uint32_t>(count);
+#endif
+          if (!tri.is_translucent)
+          {
+            for (int32_t n = count; n > 0; --n)
+            {
+              const int32_t z_i = z_fp >> 15;
+              if (z_i > static_cast<int32_t>(*z_ptr))
+              {
+                *z_ptr = static_cast<uint16_t>(z_i);
+                *c_ptr = static_cast<uint16_t>(((r_fp >> 16) << 11) | ((g_fp >> 16) << 5) | (b_fp >> 16));
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+                ++row_passed;
+#endif
+              }
+              ++z_ptr;
+              ++c_ptr;
+              z_fp += dz_dx_fp;
+              r_fp += row_dr;
+              g_fp += row_dg;
+              b_fp += row_db;
+            }
+          }
+          else
+          {
+            for (int32_t n = count; n > 0; --n)
+            {
+              const int32_t z_i = z_fp >> 15;
+              if (z_i > static_cast<int32_t>(*z_ptr))
+              {
+                *z_ptr = static_cast<uint16_t>(z_i);
+                const uint16_t pix = static_cast<uint16_t>(((r_fp >> 16) << 11) | ((g_fp >> 16) << 5) | (b_fp >> 16));
+                *c_ptr = blend50RGB565(*c_ptr, pix);
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+                ++row_passed;
+#endif
+              }
+              ++z_ptr;
+              ++c_ptr;
+              z_fp += dz_dx_fp;
+              r_fp += row_dr;
+              g_fp += row_dg;
+              b_fp += row_db;
+            }
+          }
+
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+          if (_diag)
+          {
+            _diag->raster.pixels_z_passed += row_passed;
+            if (tri.is_translucent)
+              _diag->raster.pixels_translucent += row_passed;
+            else
+              _diag->raster.pixels_flat += row_passed;
+          }
+#endif
+        }
+
+        return;
+      }
+
       const uint16_t tri_col = tri.color;
 
       for (int32_t y = y_start; y <= y_end; ++y, xa += dx_02, xb += dx_b, z_row_base += z_dy)
@@ -1565,20 +2084,41 @@ namespace pixeler
 
         if (!tri.use_fog)
         {
-          for (int32_t n = count; n > 0; --n)
+          if (!tri.is_translucent)
           {
-            const int32_t z_i = z_fp >> 15;
-            if (z_i > static_cast<int32_t>(*z_ptr))
+            for (int32_t n = count; n > 0; --n)
             {
-              *z_ptr = static_cast<uint16_t>(z_i);
-              *c_ptr = tri_col;
+              const int32_t z_i = z_fp >> 15;
+              if (z_i > static_cast<int32_t>(*z_ptr))
+              {
+                *z_ptr = static_cast<uint16_t>(z_i);
+                *c_ptr = tri_col;
 #if ENGINE3D_DIAGNOSTICS_ENABLED
-              ++row_passed;
+                ++row_passed;
 #endif
+              }
+              ++z_ptr;
+              ++c_ptr;
+              z_fp += dz_dx_fp;
             }
-            ++z_ptr;
-            ++c_ptr;
-            z_fp += dz_dx_fp;
+          }
+          else
+          {
+            for (int32_t n = count; n > 0; --n)
+            {
+              const int32_t z_i = z_fp >> 15;
+              if (z_i > static_cast<int32_t>(*z_ptr))
+              {
+                *z_ptr = static_cast<uint16_t>(z_i);
+                *c_ptr = blend50RGB565(*c_ptr, tri_col);
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+                ++row_passed;
+#endif
+              }
+              ++z_ptr;
+              ++c_ptr;
+              z_fp += dz_dx_fp;
+            }
           }
         }
         else
@@ -1601,7 +2141,7 @@ namespace pixeler
               }
 
               *z_ptr = z_u16;
-              *c_ptr = pixel_color;
+              *c_ptr = tri.is_translucent ? blend50RGB565(*c_ptr, pixel_color) : pixel_color;
 #if ENGINE3D_DIAGNOSTICS_ENABLED
               ++row_passed;
 #endif
@@ -1616,7 +2156,10 @@ namespace pixeler
         if (_diag)
         {
           _diag->raster.pixels_z_passed += row_passed;
-          _diag->raster.pixels_flat += row_passed;
+          if (tri.is_translucent)
+            _diag->raster.pixels_translucent += row_passed;
+          else
+            _diag->raster.pixels_flat += row_passed;
         }
 #endif
       }
@@ -1625,24 +2168,30 @@ namespace pixeler
     }
 
     // Текстурований scanline-шлях із 16.15 fixed-point Z та субдивізією перспективи (1 ділення на 8 пікселів)
-    const float inv_w_dx = tri.inv_w_dx;
-    const float inv_w_dy = tri.inv_w_dy;
-    const float uow_dx = tri.uow_dx;
-    const float uow_dy = tri.uow_dy;
-    const float vow_dx = tri.vow_dx;
-    const float vow_dy = tri.vow_dy;
+    const float inv_w_dx = tri.tex.inv_w_dx;
+    const float inv_w_dy = tri.tex.inv_w_dy;
+    const float uow_dx = tri.tex.uow_dx;
+    const float uow_dy = tri.tex.uow_dy;
+    const float vow_dx = tri.tex.vow_dx;
+    const float vow_dy = tri.tex.vow_dy;
 
-    float inv_w_row = tri.inv_w0 + dy_first * inv_w_dy;
-    float uow_row = tri.uow0 + dy_first * uow_dy;
-    float vow_row = tri.vow0 + dy_first * vow_dy;
+    float inv_w_row = tri.tex.inv_w0 + dy_first * inv_w_dy;
+    float uow_row = tri.tex.uow0 + dy_first * uow_dy;
+    float vow_row = tri.tex.vow0 + dy_first * vow_dy;
 
-    const bool shade_tex = (tri.mode == RENDER_TEXTURED_FLAT);
+    const bool shade_tex = (tri.mode == RENDER_TEXTURED_FLAT) && (tri.shade_u8 < 255);
+    const uint8_t tri_shade = tri.shade_u8;
     const bool pow2_tex = tri.pow2_tex;
     const bool use_fog = tri.use_fog;
-    const uint16_t tex_w_mask = tri.tex_w - 1;
-    const uint16_t tex_h_mask = tri.tex_h - 1;
-    const float tex_w_f = static_cast<float>(tri.tex_w);
-    const float tex_h_f = static_cast<float>(tri.tex_h);
+    const bool has_trans = tri.has_transparency;
+    const bool is_translucent = tri.is_translucent;
+    const uint16_t* tex_ptr = tri.texture;
+    const int32_t tex_w = tri.tex_w;
+    const int32_t tex_h = tri.tex_h;
+    const int32_t tex_w_mask = tex_w - 1;
+    const int32_t tex_h_mask = tex_h - 1;
+    const float tex_w_f = static_cast<float>(tex_w);
+    const float tex_h_f = static_cast<float>(tex_h);
 
     for (int32_t y = y_start; y <= y_end; ++y, xa += dx_02, xb += dx_b, z_row_base += z_dy, inv_w_row += inv_w_dy, uow_row += uow_dy, vow_row += vow_dy)
     {
@@ -1709,59 +2258,92 @@ namespace pixeler
         const int32_t du_fp = static_cast<int32_t>((u_end - u_start) * inv_span * 65536.0f);
         const int32_t dv_fp = static_cast<int32_t>((v_end - v_start) * inv_span * 65536.0f);
 
-        for (int32_t s = span; s > 0; --s)
+        if (pow2_tex)
         {
-          const int32_t z_i = z_fp >> 15;
-          if (z_i > static_cast<int32_t>(*z_ptr))
+          for (int32_t s = span; s > 0; --s)
           {
-            int32_t tx = u_fp >> 16;
-            int32_t ty = v_fp >> 16;
-
-            if (pow2_tex)
+            const int32_t z_i = z_fp >> 15;
+            if (z_i > static_cast<int32_t>(*z_ptr))
             {
-              tx &= tex_w_mask;
-              ty &= tex_h_mask;
-            }
-            else
-            {
-              tx %= tri.tex_w;
-              if (tx < 0)
-                tx += tri.tex_w;
+              const int32_t tx = (u_fp >> 16) & tex_w_mask;
+              const int32_t ty = (v_fp >> 16) & tex_h_mask;
+              uint16_t pixel_color = tex_ptr[ty * tex_w + tx];
 
-              ty %= tri.tex_h;
-              if (ty < 0)
-                ty += tri.tex_h;
-            }
-
-            uint16_t pixel_color = tri.texture[ty * tri.tex_w + tx];
-            if (!tri.has_transparency || pixel_color != COLOR_TRANSPARENT)
-            {
-              if (shade_tex)
-                pixel_color = scaleRGB565(pixel_color, tri.shade_u8);
-
-              const uint16_t z_u16 = static_cast<uint16_t>(z_i);
-              if (use_fog && z_u16 < _fog_z_start_u16)
+              if (!has_trans || pixel_color != COLOR_TRANSPARENT)
               {
-                uint32_t alpha = (static_cast<uint32_t>(_fog_z_start_u16 - z_u16) * _fog_z_scale_fp) >> 16;
-                if (alpha > 255u)
-                  alpha = 255u;
+                if (shade_tex)
+                  pixel_color = scaleRGB565(pixel_color, tri_shade);
 
-                pixel_color = blendRGB565(pixel_color, fog_col, static_cast<uint8_t>(alpha));
-              }
+                const uint16_t z_u16 = static_cast<uint16_t>(z_i);
+                if (use_fog && z_u16 < _fog_z_start_u16)
+                {
+                  uint32_t alpha = (static_cast<uint32_t>(_fog_z_start_u16 - z_u16) * _fog_z_scale_fp) >> 16;
+                  if (alpha > 255u)
+                    alpha = 255u;
 
-              *z_ptr = z_u16;
-              *c_ptr = pixel_color;
+                  pixel_color = blendRGB565(pixel_color, fog_col, static_cast<uint8_t>(alpha));
+                }
+
+                *z_ptr = z_u16;
+                *c_ptr = is_translucent ? blend50RGB565(*c_ptr, pixel_color) : pixel_color;
 #if ENGINE3D_DIAGNOSTICS_ENABLED
-              ++row_passed;
+                ++row_passed;
 #endif
+              }
             }
-          }
 
-          ++z_ptr;
-          ++c_ptr;
-          z_fp += dz_dx_fp;
-          u_fp += du_fp;
-          v_fp += dv_fp;
+            ++z_ptr;
+            ++c_ptr;
+            z_fp += dz_dx_fp;
+            u_fp += du_fp;
+            v_fp += dv_fp;
+          }
+        }
+        else
+        {
+          for (int32_t s = span; s > 0; --s)
+          {
+            const int32_t z_i = z_fp >> 15;
+            if (z_i > static_cast<int32_t>(*z_ptr))
+            {
+              int32_t tx = (u_fp >> 16) % tex_w;
+              if (tx < 0)
+                tx += tex_w;
+
+              int32_t ty = (v_fp >> 16) % tex_h;
+              if (ty < 0)
+                ty += tex_h;
+
+              uint16_t pixel_color = tex_ptr[ty * tex_w + tx];
+              if (!has_trans || pixel_color != COLOR_TRANSPARENT)
+              {
+                if (shade_tex)
+                  pixel_color = scaleRGB565(pixel_color, tri_shade);
+
+                const uint16_t z_u16 = static_cast<uint16_t>(z_i);
+                if (use_fog && z_u16 < _fog_z_start_u16)
+                {
+                  uint32_t alpha = (static_cast<uint32_t>(_fog_z_start_u16 - z_u16) * _fog_z_scale_fp) >> 16;
+                  if (alpha > 255u)
+                    alpha = 255u;
+
+                  pixel_color = blendRGB565(pixel_color, fog_col, static_cast<uint8_t>(alpha));
+                }
+
+                *z_ptr = z_u16;
+                *c_ptr = is_translucent ? blend50RGB565(*c_ptr, pixel_color) : pixel_color;
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+                ++row_passed;
+#endif
+              }
+            }
+
+            ++z_ptr;
+            ++c_ptr;
+            z_fp += dz_dx_fp;
+            u_fp += du_fp;
+            v_fp += dv_fp;
+          }
         }
 
         inv_w = next_inv_w;
@@ -1777,7 +2359,10 @@ namespace pixeler
       if (_diag)
       {
         _diag->raster.pixels_z_passed += row_passed;
-        _diag->raster.pixels_textured += row_passed;
+        if (tri.is_translucent)
+          _diag->raster.pixels_translucent += row_passed;
+        else
+          _diag->raster.pixels_textured += row_passed;
       }
 #endif
     }
@@ -1864,7 +2449,7 @@ namespace pixeler
     if (!_is_initialized)
       return 0;
 
-    return static_cast<uint32_t>(sizeof(uint16_t) * TILE_PIXELS * 2 + sizeof(int16_t) * _TILE_COUNT);
+    return static_cast<uint32_t>(sizeof(uint16_t) * TILE_PIXELS * 2 + sizeof(int16_t) * _TILE_COUNT * 2);
   }
 
   uint32_t Renderer3D::getPoolUsageBytes() const
@@ -1875,7 +2460,7 @@ namespace pixeler
     return static_cast<uint32_t>(
         sizeof(ScreenTri) * _max_tris +
         sizeof(BinEntry) * _max_bins +
-        sizeof(Vec4) * _clip_cache_cap +
+        (sizeof(Vec4) + sizeof(Vec3)) * _clip_cache_cap +
         sizeof(DebugLine) * config3d::MAX_DEBUG_LINES);
   }
 
@@ -1918,6 +2503,11 @@ namespace pixeler
   bool Renderer3D::isHighlightHeavy() const
   {
     return _highlight_heavy;
+  }
+
+  void Renderer3D::setHighlightHeavySuspended(bool suspended)
+  {
+    _highlight_heavy_suspended = suspended;
   }
 #endif
 }  // namespace pixeler

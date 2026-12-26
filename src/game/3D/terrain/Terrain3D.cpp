@@ -8,6 +8,8 @@
 
 namespace pixeler
 {
+  static constexpr float DEG_TO_RAD_F{0.0174532925f};
+
   static void* allocTerrainBuf(size_t bytes)
   {
     if (psramInit())
@@ -28,8 +30,10 @@ namespace pixeler
     _heights = nullptr;
     _grid_w = 0;
     _grid_d = 0;
+    _inv_cell_size = 1.0f;
     _origin_x = 0.0f;
     _origin_z = 0.0f;
+    _max_height = 0.0f;
   }
 
   bool Terrain3D::allocateGrid(uint16_t grid_w, uint16_t grid_d, float cell_size)
@@ -50,8 +54,10 @@ namespace pixeler
     _grid_w = grid_w;
     _grid_d = grid_d;
     _cell_size = cell_size;
+    _inv_cell_size = 1.0f / cell_size;
     _origin_x = -static_cast<float>(grid_w - 1) * cell_size * 0.5f;
     _origin_z = -static_cast<float>(grid_d - 1) * cell_size * 0.5f;
+    _max_height = 0.0f;
     return true;
   }
 
@@ -105,6 +111,14 @@ namespace pixeler
     if (chunk_cells == 0)
       chunk_cells = 8;
 
+    const size_t total_verts = static_cast<size_t>(_grid_w) * static_cast<size_t>(_grid_d);
+    float max_h = _heights[0];
+    for (size_t i = 1; i < total_verts; ++i)
+      if (_heights[i] > max_h)
+        max_h = _heights[i];
+
+    _max_height = max_h;
+
     const uint16_t cells_x = _grid_w - 1;
     const uint16_t cells_z = _grid_d - 1;
     const uint16_t chunks_x = (cells_x + chunk_cells - 1) / chunk_cells;
@@ -152,8 +166,18 @@ namespace pixeler
             const float wx = _origin_x + static_cast<float>(gx) * _cell_size;
             const float wy = getGridHeight(gx, gz);
 
+            // Безшовна нормаль по повній карті висот (без видимих швів на межах чанків при Gouraud-освітленні)
+            const uint16_t gx_l = (gx > 0) ? (gx - 1) : gx;
+            const uint16_t gx_r = (gx + 1 < _grid_w) ? (gx + 1) : gx;
+            const uint16_t gz_d = (gz > 0) ? (gz - 1) : gz;
+            const uint16_t gz_u = (gz + 1 < _grid_d) ? (gz + 1) : gz;
+            const float dx = static_cast<float>(gx_r - gx_l) * _cell_size;
+            const float dz = static_cast<float>(gz_u - gz_d) * _cell_size;
+            const float nx = (getGridHeight(gx_l, gz) - getGridHeight(gx_r, gz)) / dx;
+            const float nz = (getGridHeight(gx, gz_d) - getGridHeight(gx, gz_u)) / dz;
+
             verts[v_idx].pos = {wx, wy, wz};
-            verts[v_idx].normal = {0.0f, 1.0f, 0.0f};
+            verts[v_idx].normal = Vec3{nx, 1.0f, nz}.normalized();
             verts[v_idx].uv = {static_cast<float>(gx), static_cast<float>(gz)};
             ++v_idx;
           }
@@ -179,7 +203,6 @@ namespace pixeler
           }
         }
 
-        chunk.recalculateNormals();
         chunk.recalculateBounds();
         _chunks.push_back(std::move(chunk));
       }
@@ -205,8 +228,14 @@ namespace pixeler
 
   void Terrain3D::render(Renderer3D& renderer) const
   {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    renderer.setHighlightHeavySuspended(true);
+#endif
     for (const Mesh3D& chunk : _chunks)
       renderer.submitMesh(chunk, _material, _identity_mat);
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    renderer.setHighlightHeavySuspended(false);
+#endif
   }
 
   float Terrain3D::getHeightAt(float world_x, float world_z) const
@@ -214,8 +243,8 @@ namespace pixeler
     if (!_heights || _grid_w < 2 || _grid_d < 2)
       return 0.0f;
 
-    const float fx = (world_x - _origin_x) / _cell_size;
-    const float fz = (world_z - _origin_z) / _cell_size;
+    const float fx = (world_x - _origin_x) * _inv_cell_size;
+    const float fz = (world_z - _origin_z) * _inv_cell_size;
 
     if (fx < 0.0f || fz < 0.0f || fx >= static_cast<float>(_grid_w - 1) || fz >= static_cast<float>(_grid_d - 1))
       return 0.0f;
@@ -235,6 +264,76 @@ namespace pixeler
       return h_tl + (h_br - h_bl) * u + (h_bl - h_tl) * v;
 
     return h_tl + (h_tr - h_tl) * u + (h_br - h_tr) * v;
+  }
+
+  bool Terrain3D::isRayOccluded(const Vec3& origin, const Vec3& delta, float dist, float height_bias) const
+  {
+    if (!_heights || _grid_w < 2 || _grid_d < 2 || dist <= 1.2f)
+      return false;
+
+    const float end_y = origin.y + delta.y;
+    if (origin.y > _max_height && end_y > _max_height)
+      return false;
+
+    constexpr float END_MARGIN{0.45f};
+    constexpr uint8_t MAX_STEPS{18};
+
+    // Фіксований світовий крок (< половини клітинки сітки), щоб довгі промені не перестрибували вузькі береги й пагорби
+    const float t_start = fminf(_cell_size * 0.35f, dist * 0.2f);
+    const float t_end = dist - END_MARGIN;
+    if (t_end <= t_start)
+      return false;
+
+    const float march_len = t_end - t_start;
+    const float desired_step = _cell_size * 0.45f;
+    uint8_t steps = static_cast<uint8_t>(march_len / desired_step) + 1u;
+    if (steps > MAX_STEPS)
+      steps = MAX_STEPS;
+
+    const float inv_dist = 1.0f / dist;
+    const float start_frac = t_start * inv_dist;
+    const float step_frac = (steps > 1) ? ((march_len * inv_dist) / static_cast<float>(steps - 1)) : 0.0f;
+
+    float fx = (origin.x + delta.x * start_frac - _origin_x) * _inv_cell_size;
+    float fz = (origin.z + delta.z * start_frac - _origin_z) * _inv_cell_size;
+    float sy = origin.y + delta.y * start_frac;
+
+    const float dfx = delta.x * step_frac * _inv_cell_size;
+    const float dfz = delta.z * step_frac * _inv_cell_size;
+    const float dsy = delta.y * step_frac;
+
+    const float max_fx = static_cast<float>(_grid_w - 1);
+    const float max_fz = static_cast<float>(_grid_d - 1);
+
+    for (uint8_t s = 0; s < steps; ++s)
+    {
+      if (fx >= 0.0f && fz >= 0.0f && fx < max_fx && fz < max_fz)
+      {
+        const uint16_t gx = static_cast<uint16_t>(fx);
+        const uint16_t gz = static_cast<uint16_t>(fz);
+        const float u = fx - static_cast<float>(gx);
+        const float v = fz - static_cast<float>(gz);
+
+        const size_t row = static_cast<size_t>(gz) * _grid_w + gx;
+        const float h_tl = _heights[row];
+        const float h_tr = _heights[row + 1];
+        const float h_bl = _heights[row + _grid_w];
+        const float h_br = _heights[row + _grid_w + 1];
+
+        const float h = (u <= v)
+                            ? (h_tl + (h_br - h_bl) * u + (h_bl - h_tl) * v)
+                            : (h_tl + (h_tr - h_tl) * u + (h_br - h_tr) * v);
+
+        if (h > sy + height_bias)
+          return true;
+      }
+
+      fx += dfx;
+      fz += dfz;
+      sy += dsy;
+    }
+
+    return false;
   }
 
   Vec3 Terrain3D::getNormalAt(float world_x, float world_z) const
@@ -257,6 +356,38 @@ namespace pixeler
     const float h_u = getHeightAt(world_x, zu);
 
     return Vec3{h_l - h_r, xr - xl, h_d - h_u}.normalized();
+  }
+
+  bool Terrain3D::isWalkable(float world_x, float world_z, float max_slope_deg) const
+  {
+    if (max_slope_deg <= 0.0f || max_slope_deg >= 89.5f)
+      return true;
+
+    const float min_ny = cosf(max_slope_deg * DEG_TO_RAD_F);
+    return getNormalAt(world_x, world_z).y >= min_ny;
+  }
+
+  bool Terrain3D::canClimb(const Vec3& from_pos, float to_x, float to_z, float max_slope_deg) const
+  {
+    if (!_heights || max_slope_deg <= 0.0f || max_slope_deg >= 89.5f)
+      return true;
+
+    const float from_h = getHeightAt(from_pos.x, from_pos.z);
+    const float to_h = getHeightAt(to_x, to_z);
+
+    // Спуск униз або рівна поверхня дозволені завжди, щоб об'єкт не міг застрягнути
+    const float dy = to_h - from_h;
+    if (dy <= 0.02f)
+      return true;
+
+    const float rad = max_slope_deg * DEG_TO_RAD_F;
+    const float dx = to_x - from_pos.x;
+    const float dz = to_z - from_pos.z;
+    const float horiz = sqrtf(dx * dx + dz * dz);
+    if (horiz > 1e-4f && dy > horiz * tanf(rad))
+      return false;
+
+    return getNormalAt(to_x, to_z).y >= cosf(rad);
   }
 
   bool Terrain3D::isInside(float world_x, float world_z) const

@@ -1,10 +1,15 @@
 #pragma once
 
+#include "../config.hpp"
+
+#if ENGINE3D_DEMO_ENABLED
+
 #include <cstdint>
 #include <vector>
 
 #include "../IGameObject3D.h"
 #include "../IGameScene3D.h"
+#include "../terrain/Water3D.h"
 
 namespace pixeler
 {
@@ -24,6 +29,7 @@ namespace pixeler
      *  - BTN_OK + BTN_LEFT / RIGHT  : зменшити / збільшити інтенсивність туману
      *  - BTN_BACK (клік)            : увімкнути / вимкнути фару машинки
      *  - BTN_BACK + BTN_UP          : увімкнути / вимкнути тіні від фар
+     *  - BTN_BACK + BTN_LEFT / RIGHT: зменшити / збільшити загальну гучність звуку
      *  - BTN_BACK (утримання)       : завершення демо-сцени (_is_finished = true)
      */
     class DemoScene3D : public IGameScene3D
@@ -50,6 +56,7 @@ namespace pixeler
 
     private:
       void generateTextures();
+      void generateWaterSound();
       void registerTemplates();
       void buildHillsTerrain();
       void spawnObjects();
@@ -58,17 +65,23 @@ namespace pixeler
       void handleTuningInput();
 
     private:
+      Water3D _lake{};
+      Water3D _river{};
+      Water3D _waterfall{};
       std::vector<Vec3> _billboard_pos;
       std::vector<DemoCarLightObj*> _car_lights;
       Material3D _tree_billboard_mat{};
       uint16_t* _crate_tex{nullptr};
       uint16_t* _tree_tex{nullptr};
+      uint8_t* _water_pcm{nullptr};
       IGameObject3D* _car{nullptr};
       uint32_t _back_down_ms{0};
       float _draw_dist{0.0f};
       float _fog_level{0.0f};
+      float _master_vol{100.0f};
       int8_t _headlight_idx{-1};
       int8_t _taillight_idx{-1};
+      int8_t _streetlamp_idx{-1};
       uint8_t _debug_view_mode{0};
       bool _headlight_on{true};
       bool _shadows_on{true};
@@ -81,3 +94,5 @@ namespace pixeler
     };
   }  // namespace demo3d
 }  // namespace pixeler
+
+#endif  // ENGINE3D_DEMO_ENABLED

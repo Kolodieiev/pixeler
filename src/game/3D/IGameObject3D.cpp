@@ -107,16 +107,19 @@ namespace pixeler
 
   void IGameObject3D::getWorldSphere(Vec3& out_center, float& out_radius) const
   {
+    const Vec3 local_center = (_mesh.mesh && _mesh.mesh->isValid()) ? _mesh.mesh->getLocalBounds().getCenter() : Vec3{};
+
     if (!_parent)
     {
-      out_center = _transform.getPosition();
       const Vec3& s = _transform.getScale();
+      const Mat4& mat = _transform.getMatrix();
+      out_center = mat.transformPoint(local_center);
       out_radius = _physics.collider_radius * fmaxf(fabsf(s.x), fmaxf(fabsf(s.y), fabsf(s.z)));
       return;
     }
 
     const Mat4 mat = getWorldMatrix();
-    out_center = mat.transformPoint({0.0f, 0.0f, 0.0f});
+    out_center = mat.transformPoint(local_center);
     const float sx_sq = mat.m[0] * mat.m[0] + mat.m[1] * mat.m[1] + mat.m[2] * mat.m[2];
     const float sy_sq = mat.m[4] * mat.m[4] + mat.m[5] * mat.m[5] + mat.m[6] * mat.m[6];
     const float sz_sq = mat.m[8] * mat.m[8] + mat.m[9] * mat.m[9] + mat.m[10] * mat.m[10];
@@ -256,6 +259,18 @@ namespace pixeler
   void IGameObject3D::lookAt(const Vec3& target)
   {
     _transform.lookAt(target);
+  }
+
+  bool IGameObject3D::canMoveToOnTerrain(float target_x, float target_z) const
+  {
+    if (_physics.max_slope_deg <= 0.0f)
+      return true;
+
+    const Terrain3D& terrain = _scene.getTerrain();
+    if (terrain.getWorldWidth() <= 0.0f)
+      return true;
+
+    return terrain.canClimb(_transform.getPosition(), target_x, target_z, _physics.max_slope_deg);
   }
 
   void IGameObject3D::setMeshVariant(uint8_t mesh_variant_id)

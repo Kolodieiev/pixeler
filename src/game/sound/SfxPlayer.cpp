@@ -68,6 +68,29 @@ namespace pixeler
     xSemaphoreGive(_mutex);
   }
 
+  bool SfxPlayer::setTrackSpatial(uint16_t id, uint8_t volume, int8_t pan)
+  {
+    if (id == 0)
+      return false;
+
+    bool found = false;
+    xSemaphoreTake(_mutex, portMAX_DELAY);
+
+    for (size_t i = 0; i < _mix.size(); ++i)
+    {
+      if (_mix[i].id == id)
+      {
+        _mix[i].sfx->setVolume(volume);
+        _mix[i].sfx->setPan(pan);
+        found = true;
+        break;
+      }
+    }
+
+    xSemaphoreGive(_mutex);
+    return found;
+  }
+
   void SfxPlayer::clear()
   {
     xSemaphoreTake(_mutex, portMAX_DELAY);
@@ -131,14 +154,17 @@ namespace pixeler
 
           for (uint32_t i{0}; i < 256u; i += 2u)
           {
-            int32_t mixed_sample = 0;
+            int32_t mixed_l = 0;
+            int32_t mixed_r = 0;
 
             for (size_t k = 0; k < self->_mix.size();)
             {
               SFX* sfx = self->_mix[k].sfx;
               if (sfx->isPlaying())
               {
-                mixed_sample += sfx->getNextSample();
+                const int32_t sample = sfx->getNextSample();
+                mixed_l += (sample * sfx->getLeftPanScale()) >> 8;
+                mixed_r += (sample * sfx->getRightPanScale()) >> 8;
                 ++k;
               }
               else
@@ -149,12 +175,11 @@ namespace pixeler
               }
             }
 
-            mixed_sample = (mixed_sample * master_scale) >> 8;
-            int16_t final_sample = static_cast<int16_t>(
-                std::clamp<int32_t>(mixed_sample, -32768, 32767));
+            mixed_l = (mixed_l * master_scale) >> 8;
+            mixed_r = (mixed_r * master_scale) >> 8;
 
-            _samples_buf[i] = final_sample;
-            _samples_buf[i + 1] = final_sample;
+            _samples_buf[i] = static_cast<int16_t>(std::clamp<int32_t>(mixed_l, -32768, 32767));
+            _samples_buf[i + 1] = static_cast<int16_t>(std::clamp<int32_t>(mixed_r, -32768, 32767));
           }
         }
         else

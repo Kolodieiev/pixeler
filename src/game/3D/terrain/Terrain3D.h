@@ -130,6 +130,28 @@ namespace pixeler
     Vec3 getNormalAt(float world_x, float world_z) const;
 
     /**
+     * @brief Перевіряє, чи не перевищує крутизна схилу в точці (x, z) допустимий кут max_slope_deg.
+     *
+     * @param world_x Світова координата X.
+     * @param world_z Світова координата Z.
+     * @param max_slope_deg Максимально допустимий кут нахилу в градусах (0..89).
+     * @return true - Якщо поверхня прохідна. false - Якщо схил занадто крутий.
+     */
+    bool isWalkable(float world_x, float world_z, float max_slope_deg) const;
+
+    /**
+     * @brief Перевіряє, чи може об'єкт перейти з from_pos у точку (to_x, to_z) з урахуванням обмеження підйому.
+     * Спуск униз дозволяється завжди, щоб об'єкт не застрягав на крутих схилах.
+     *
+     * @param from_pos Поточна світова позиція об'єкта.
+     * @param to_x Цільова координата X.
+     * @param to_z Цільова координата Z.
+     * @param max_slope_deg Максимальний кут підйому в градусах (<= 0 — без обмеження).
+     * @return true - Якщо перехід дозволено. false - Якщо підйом занадто крутий.
+     */
+    bool canClimb(const Vec3& from_pos, float to_x, float to_z, float max_slope_deg) const;
+
+    /**
      * @brief Перевіряє, чи знаходиться точка (x, z) у межах ландшафту.
      *
      * @param world_x Світова координата X.
@@ -145,6 +167,17 @@ namespace pixeler
      * @param margin Відступ від краю ландшафту (>= 0).
      */
     void clampToBounds(Vec3& pos, float margin = 0.0f) const;
+
+    /**
+     * @brief Перевіряє швидким покроковим обходом сітки (heightmap ray-march), чи перекриває рельєф промінь від origin до origin + delta.
+     *
+     * @param origin Початкова точка променя у світових координатах (позиція джерела світла або камери).
+     * @param delta Вектор від origin до цільової точки (target - origin).
+     * @param dist Довжина вектора delta.
+     * @param height_bias Допуск по висоті (більший допуск — консервативніша перевірка без хибних перекриттів).
+     * @return true - Якщо рельєф перекриває промінь. false - Інакше.
+     */
+    bool isRayOccluded(const Vec3& origin, const Vec3& delta, float dist, float height_bias = 0.08f) const;
 
     /**
      * @brief Повертає загальну ширину ландшафту по осі X у світових одиницях.
@@ -170,8 +203,10 @@ namespace pixeler
     Mat4 _identity_mat{};
     float* _heights{nullptr};
     float _cell_size{1.0f};
+    float _inv_cell_size{1.0f};
     float _origin_x{0.0f};
     float _origin_z{0.0f};
+    float _max_height{0.0f};
     uint16_t _grid_w{0};
     uint16_t _grid_d{0};
   };

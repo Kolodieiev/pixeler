@@ -12,7 +12,10 @@
 4. **[scene_and_objects.md](scene_and_objects.md)** — `IGameScene3D`, `IGameObject3D`, ієрархія `setParent`, колізії та `raycast`.
 5. **[blender_pipeline.md](blender_pipeline.md)** — Як робити моделі, текстури й цілі 3D-сцени в Blender / Blockbench, конвертувати їх скриптом і завантажувати на ESP32-S3.
 6. **[terrain.md](terrain.md)** — Створення 3D-ландшафту по карті висот (`Terrain3D`) для гонок та відкритих світів.
-7. **[profiling.md](profiling.md)** — Профілювання та діагностика 3D-рушія (`config.hpp`, `Diagnostics3D`): таймінги етапів кадру, overdraw, відсікання та контроль пам'яті на ESP32-S3.
+7. **[water.md](water.md)** — Анімована напівпрозора вода в стилі Tomb Raider (`Water3D` та `is_translucent`).
+8. **[animation.md](animation.md)** — Анімація 3D-персонажів із Blender (`AnimatedMesh3D`, формат `.p3a` та запікання скелета).
+9. **[audio.md](audio.md)** — Просторовий 3D-звук (`Audio3D`, стереопанорама, затухання за відстанню та імпорт із Blender).
+10. **[profiling.md](profiling.md)** — Профілювання та діагностика 3D-рушія (`config.hpp`, `Diagnostics3D`): таймінги етапів кадру, overdraw, відсікання та контроль пам'яті на ESP32-S3.
 
 ---
 

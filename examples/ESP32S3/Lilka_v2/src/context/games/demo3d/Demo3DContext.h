@@ -1,5 +1,9 @@
 #pragma once
 
+#include "game/3D/config.hpp"
+
+#if ENGINE3D_DEMO_ENABLED
+
 #include "context/IContext.h"
 #include "game/3D/IGameScene3D.h"
 #include "game/DataStream.h"
@@ -24,3 +28,5 @@ namespace demo3d_ctx
     pixeler::IGameScene3D* _scene{nullptr};
   };
 }  // namespace demo3d_ctx
+
+#endif  // ENGINE3D_DEMO_ENABLED

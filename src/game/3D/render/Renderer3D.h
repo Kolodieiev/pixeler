@@ -13,6 +13,8 @@
 
 namespace pixeler
 {
+  class Terrain3D;
+
   /**
    * @brief Налаштування відсікання та спрощення якості (LOD) за відстанню від камери.
    * Значення 0.0f вимикає відповідну оптимізацію.
@@ -95,6 +97,13 @@ namespace pixeler
      * @param owner_id Ідентифікатор об'єкта (щоб не затіняв сам себе).
      */
     void addShadowSphere(const Vec3& center, float radius, uint32_t owner_id);
+
+    /**
+     * @brief Прив'язує ландшафт для швидкої перевірки перекриття світла пагорбами та скелями.
+     *
+     * @param terrain Вказівник на активний Terrain3D або nullptr.
+     */
+    void setShadowTerrain(const Terrain3D* terrain);
 
     /**
      * @brief Подає 3D-білборд (спрайт, завжди повернутий до камери) з повноцінним Z-буфером.
@@ -225,6 +234,13 @@ namespace pixeler
      * @return true - Якщо підсвітка увімкнена. false - Інакше.
      */
     bool isHighlightHeavy() const;
+
+    /**
+     * @brief Тимчасово призупиняє підсвітку важких об'єктів без скидання її налаштувань (наприклад, для чанків ландшафту).
+     *
+     * @param suspended true — призупинити підсвітку, false — відновити.
+     */
+    void setHighlightHeavySuspended(bool suspended);
 #endif
 
   private:
@@ -235,6 +251,7 @@ namespace pixeler
       float inv_w;
       float u_over_w;
       float v_over_w;
+      Vec3 color;
     };
 
     struct ScreenTri
@@ -253,23 +270,43 @@ namespace pixeler
       float z_dx;
       float z_dy;
       int32_t dz_dx_fp;
-      float inv_w0;
-      float inv_w_dx;
-      float inv_w_dy;
-      float uow0;
-      float uow_dx;
-      float uow_dy;
-      float vow0;
-      float vow_dx;
-      float vow_dy;
+      union
+      {
+        struct
+        {
+          float inv_w0;
+          float inv_w_dx;
+          float inv_w_dy;
+          float uow0;
+          float uow_dx;
+          float uow_dy;
+          float vow0;
+          float vow_dx;
+          float vow_dy;
+        } tex;
+        struct
+        {
+          float r0;
+          float r_dx;
+          float r_dy;
+          float g0;
+          float g_dx;
+          float g_dy;
+          float b0;
+          float b_dx;
+          float b_dy;
+        } gouraud;
+      };
       uint16_t color;
       uint16_t tex_w;
       uint16_t tex_h;
       uint8_t shade_u8;
       RenderMode mode;
       bool has_transparency;
+      bool is_translucent;
       bool use_fog;
       bool is_textured;
+      bool is_gouraud;
       bool pow2_tex;
     };
 
@@ -319,9 +356,21 @@ namespace pixeler
     {
       Vec4 clip;
       Vec2 uv;
+      Vec3 color;
     };
 
     bool ensureClipCache(uint16_t vertex_count);
+    Vec3 computeVertexLightRGB(const Vec3& local_pos,
+                               const Vec3& local_normal,
+                               const Material3D& mat,
+                               const Vec3& local_light_dir,
+                               const Mat4* model_for_point_lights) const;
+    Vec3 getOrComputeVertColor(uint16_t vert_idx,
+                               const Vertex3D* verts,
+                               bool use_cache,
+                               const Material3D& mat,
+                               const Vec3& local_light_dir,
+                               const Mat4* model_for_point_lights);
 
     void clipAndPushTriangle(const ClipVert& cv0,
                              const ClipVert& cv1,
@@ -332,7 +381,8 @@ namespace pixeler
                              const Vec3& local_v2,
                              const Vec3& local_light_dir,
                              const Mat4* model_for_point_lights,
-                             bool compute_shade);
+                             bool compute_shade,
+                             uint8_t precomputed_shade = 255);
 
     void pushClippedTriangle(const ClipVert& a,
                              const ClipVert& b,
@@ -346,7 +396,7 @@ namespace pixeler
                              const Mat4* model_for_point_lights);
 
     bool isPointOccluded(uint8_t light_idx, const Vec3& light_pos, const Vec3& target_pos, uint32_t target_owner_id, uint32_t light_owner_id) const;
-    void binTriangle(uint16_t tri_idx, float min_x_f, float max_x_f, float min_y_f, float max_y_f);
+    void binTriangle(uint16_t tri_idx, bool is_translucent, float min_x_f, float max_x_f, float min_y_f, float max_y_f);
     void clearTileBuffers(const uint32_t* sky_row_pairs, int16_t tile_w, int16_t tile_h, bool clear_z);
     void rasterizeTriangleInTile(const ScreenTri& tri, int16_t tile_x, int16_t tile_y, int16_t tile_w, int16_t tile_h);
     void rasterizeWireframeInTile(const ScreenTri& tri, int16_t tile_x, int16_t tile_y, int16_t tile_w, int16_t tile_h);
@@ -355,6 +405,7 @@ namespace pixeler
   private:
     const Camera3D* _camera{nullptr};
     const Light3D* _light{nullptr};
+    const Terrain3D* _shadow_terrain{nullptr};
 #if ENGINE3D_DIAGNOSTICS_ENABLED
     Diagnostics3D* _diag{nullptr};
 #endif
@@ -363,11 +414,13 @@ namespace pixeler
     uint16_t* _tile_color_buf{nullptr};
     uint16_t* _tile_z_buf{nullptr};
     int16_t* _tile_heads{nullptr};
+    int16_t* _tile_trans_heads{nullptr};
 
     // Пули кадру (PSRAM з fallback на SRAM)
     ScreenTri* _tri_pool{nullptr};
     BinEntry* _bin_pool{nullptr};
     Vec4* _clip_cache{nullptr};
+    Vec3* _color_cache{nullptr};
     DebugLine* _line_pool{nullptr};
 
     RenderLod3D _lod{};
@@ -397,6 +450,7 @@ namespace pixeler
     uint16_t _heavy_crit_bins{200};
     uint16_t _heavy_min_tris{24};
     bool _highlight_heavy{false};
+    bool _highlight_heavy_suspended{false};
 #endif
 
     ShadowCaster _shadow_casters[config3d::MAX_SHADOW_CASTERS]{};

@@ -243,7 +243,7 @@ namespace pixeler
         const float roll = _rotation.z * DEG_TO_RAD_F;
         const Vec3 base_right = forward.cross(up).normalized();
         const Vec3 base_up = base_right.cross(forward);
-        up = base_up * cosf(roll) + base_right * sinf(roll);
+        up = base_up * cosf(roll) - base_right * sinf(roll);
       }
 
       _view_matrix = Mat4::lookAt(_position, _position + forward, up);

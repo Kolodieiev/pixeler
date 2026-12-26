@@ -4,6 +4,9 @@
 
 #define ENGINE3D_DIAGNOSTICS_ENABLED 0  // 1 — збирати профілювання часу, геометрії, тайлів та пам'яті; 0 — повністю виключити з компіляції.
 #define ENGINE3D_IRAM_ENABLED 0         // 1 — розміщувати гарячі функції растеризатора в IRAM (ESP32); 0 — звичайна компіляція у Flash.
+#ifndef ENGINE3D_DEMO_ENABLED
+#define ENGINE3D_DEMO_ENABLED 0         // 1 — включати демо-сцену 3D у збірку та список ігор; 0 — повністю виключити з Flash.
+#endif
 
 #if ENGINE3D_IRAM_ENABLED && defined(ESP_PLATFORM)
 #include <esp_attr.h>
@@ -23,6 +26,7 @@ namespace pixeler::config3d
   static constexpr uint16_t MAX_DEBUG_LINES{128};        // Максимум відлагоджувальних 3D-ліній на кадр.
   static constexpr uint8_t MAX_POINT_LIGHTS{4};          // Максимум динамічних точкових джерел світла на сцені.
   static constexpr uint8_t MAX_SHADOW_CASTERS{24};       // Максимум перешкод у радіусі джерел світла, що відкидають тінь.
+  static constexpr uint8_t MAX_SOUND_SOURCES{8};         // Максимум просторових 3D-джерел звуку на сцені.
   static constexpr int32_t TEX_SPAN_SHIFT{3};            // Крок субдивізії перспективи текстур (1 << 3 = 8 пікселів на ділення).
   static constexpr uint32_t DIAGNOSTICS_PERIOD_MS{2000}; // Інтервал виводу звіту профілювання в журнал, мс.
 

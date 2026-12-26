@@ -2,7 +2,10 @@
 
 #include "../WidgetCreator.h"
 #include "context/games/chess/ChessContext.h"
+#include "game/3D/config.hpp"
+#if ENGINE3D_DEMO_ENABLED
 #include "context/games/demo3d/Demo3DContext.h"
+#endif
 #include "context/games/jme/JmeLauncherContext.h"
 #include "context/games/sokoban/SokobanContext.h"
 #include "context/menu/MenuContext.h"
@@ -17,7 +20,9 @@ static constexpr uint16_t ID_SCROLLBAR{2};
 static constexpr uint16_t ID_ITEM_SOKOBAN{1};
 static constexpr uint16_t ID_ITEM_CHESS{2};
 static constexpr uint16_t ID_ITEM_JME{3};
+#if ENGINE3D_DEMO_ENABLED
 static constexpr uint16_t ID_ITEM_DEMO_3D{4};
+#endif
 static constexpr uint16_t ID_ICON{1};
 static constexpr uint16_t ICON_SIZE{32};
 static constexpr uint8_t ICON_RADIUS{5};
@@ -27,7 +32,9 @@ static constexpr uint8_t VISIBLE_ROWS{4};
 static constexpr char STR_SOKOBAN_ITEM[] = "Комірник";
 static constexpr char STR_CHESS_ITEM[] = "Шахи";
 static constexpr char STR_JME_ITEM[] = "Java ME";
+#if ENGINE3D_DEMO_ENABLED
 static constexpr char STR_DEMO_3D_ITEM[] = "3D Демо";
+#endif
 static constexpr char STR_UNKNOWN_CONTEXT[] = "Невідомий ідентифікатор контексту";
 
 GameListContext::GameListContext()
@@ -54,7 +61,9 @@ GameListContext::GameListContext()
   addGame(ID_ITEM_JME, STR_JME_ITEM, ICO_JME.data());
   addGame(ID_ITEM_SOKOBAN, STR_SOKOBAN_ITEM, ICO_SOKOBAN);
   addGame(ID_ITEM_CHESS, STR_CHESS_ITEM, ICO_CHESS);
+#if ENGINE3D_DEMO_ENABLED
   addGame(ID_ITEM_DEMO_3D, STR_DEMO_3D_ITEM, nullptr);
+#endif
 
   _scrollbar->setMax(_menu->getSize());
 }
@@ -115,9 +124,11 @@ void GameListContext::update()
         openContext(new JmeLauncherContext());
         break;
 
+#if ENGINE3D_DEMO_ENABLED
       case ID_ITEM_DEMO_3D:
         openContext(new demo3d_ctx::Demo3DContext());
         break;
+#endif
 
       default:
         log_e("%s", STR_UNKNOWN_CONTEXT);

@@ -7,6 +7,7 @@
 #include "defines.h"
 #include "manager/FileManager.h"
 #include "manager/ResManager.h"
+#include "manager/res/AudioResource.h"
 #include "manager/res/ImageResource.h"
 
 namespace pixeler
@@ -15,6 +16,10 @@ namespace pixeler
   static constexpr uint8_t FLAG_IS_RIGID{1u << 0};
   static constexpr uint8_t FLAG_DOUBLE_SIDED{1u << 1};
   static constexpr uint8_t FLAG_TRANSPARENT{1u << 2};
+  static constexpr uint8_t FLAG_TRANSLUCENT{1u << 3};
+  static constexpr uint8_t SOUND_FLAG_LOOP{1u << 0};
+  static constexpr uint8_t SOUND_FLAG_PAN{1u << 1};
+  static constexpr uint8_t LIGHT_FLAG_SHADOWS{1u << 0};
 
   static void* allocSceneTemp(size_t bytes)
   {
@@ -39,13 +44,14 @@ namespace pixeler
   {
   }
 
-  void StaticObject3D::configure(const Mesh3D* mesh, const Material3D& material, bool is_rigid)
+  void StaticObject3D::configure(const Mesh3D* mesh, const Material3D& material, bool is_rigid, float collider_radius)
   {
     _owned_material = material;
     _mesh.mesh = mesh;
     _mesh.material = &_owned_material;
     _mesh.is_visible = (mesh != nullptr);
     _physics.is_rigid = is_rigid;
+    _physics.collider_radius = collider_radius;
   }
 
   size_t StaticObject3D::getDataSize() const
@@ -80,7 +86,14 @@ namespace pixeler
         _res.deleteResByID(tex.res_id);
     }
 
+    for (const LoadedSound& snd : _sounds)
+    {
+      if (snd.res_id != 0)
+        _res.deleteResByID(snd.res_id);
+    }
+
     _textures.clear();
+    _sounds.clear();
   }
 
   bool SceneLoader3D::loadScene(const char* p3s_path,
@@ -118,10 +131,10 @@ namespace pixeler
     memcpy(&hdr, raw, sizeof(P3SHeader));
     offset += sizeof(P3SHeader);
 
-    if (memcmp(hdr.magic, "P3S3", 4) != 0)
+    if (memcmp(hdr.magic, "P3S4", 4) != 0)
     {
       free(raw);
-      log_e("SceneLoader3D: невірна сигнатура .p3s (очікується P3S3) у файлі %s", p3s_path);
+      log_e("SceneLoader3D: невірна сигнатура .p3s (очікується P3S4) у файлі %s", p3s_path);
       return false;
     }
 
@@ -200,6 +213,36 @@ namespace pixeler
       }
     }
 
+    // Завантажуємо унікальні 3D-аудіофайли (.wav) через ResManager
+    _sounds.resize(hdr.sound_file_count);
+    for (uint16_t i = 0; i < hdr.sound_file_count; ++i)
+    {
+      String rel_path;
+      if (!readString(rel_path))
+      {
+        free(raw);
+        clear();
+        return false;
+      }
+
+      const String full_path = joinPath(assets_dir, rel_path.c_str());
+      const uint32_t res_id = _res.load(full_path.c_str());
+      if (res_id == 0)
+      {
+        log_e("SceneLoader3D: не вдалося завантажити звук %s", full_path.c_str());
+        continue;
+      }
+
+      _sounds[i].res_id = res_id;
+      const IResource* res = _res.getResByID(res_id);
+      if (res && res->getType() == IResource::TYPE_AUDIO)
+      {
+        const auto* audio_res = static_cast<const AudioResource*>(res);
+        _sounds[i].data = static_cast<const uint8_t*>(audio_res->getData());
+        _sounds[i].length = static_cast<uint32_t>(audio_res->getDataSize());
+      }
+    }
+
     // Налаштовуємо камеру та світло сцени
     Camera3D& cam = scene.getCamera();
     cam.setPosition(hdr.cam_pos[0], hdr.cam_pos[1], hdr.cam_pos[2]);
@@ -225,20 +268,45 @@ namespace pixeler
     for (uint8_t i = 0; i < pl_cnt; ++i)
     {
       const P3SPointLight& pl = hdr.point_lights[i];
+      int8_t slot = -1;
       if (pl.outer_deg > 0.0f)
       {
-        light.addSpotLight({pl.pos[0], pl.pos[1], pl.pos[2]},
-                           {pl.dir[0], pl.dir[1], pl.dir[2]},
-                           pl.radius,
-                           pl.inner_deg,
-                           pl.outer_deg,
-                           pl.intensity,
-                           pl.color_565);
+        slot = light.addSpotLight({pl.pos[0], pl.pos[1], pl.pos[2]},
+                                  {pl.dir[0], pl.dir[1], pl.dir[2]},
+                                  pl.radius,
+                                  pl.inner_deg,
+                                  pl.outer_deg,
+                                  pl.intensity,
+                                  pl.color_565);
       }
       else
       {
-        light.addPointLight({pl.pos[0], pl.pos[1], pl.pos[2]}, pl.radius, pl.intensity, pl.color_565);
+        slot = light.addPointLight({pl.pos[0], pl.pos[1], pl.pos[2]}, pl.radius, pl.intensity, pl.color_565);
       }
+
+      if (slot >= 0)
+        light.point_lights[slot].cast_shadows = (pl.flags & LIGHT_FLAG_SHADOWS) != 0;
+    }
+
+    // Реєструємо просторові 3D-джерела звуку зі сцени
+    Audio3D& audio3d = scene.getAudio3D();
+    audio3d.clear();
+    const uint8_t snd_cnt = (hdr.sound_src_cnt <= config3d::MAX_SOUND_SOURCES) ? hdr.sound_src_cnt : config3d::MAX_SOUND_SOURCES;
+    for (uint8_t i = 0; i < snd_cnt; ++i)
+    {
+      const P3SSoundSource& ss = hdr.sound_sources[i];
+      if (ss.sound_idx >= _sounds.size() || !_sounds[ss.sound_idx].data || _sounds[ss.sound_idx].length < 2)
+        continue;
+
+      const LoadedSound& snd = _sounds[ss.sound_idx];
+      SFX* sfx = new SFX(snd.data, snd.length);
+      audio3d.addSource(sfx,
+                        {ss.pos[0], ss.pos[1], ss.pos[2]},
+                        ss.max_dist,
+                        ss.min_dist,
+                        ss.max_volume,
+                        (ss.flags & SOUND_FLAG_LOOP) != 0,
+                        (ss.flags & SOUND_FLAG_PAN) != 0);
     }
 
     // Створюємо об'єкти сцени
@@ -265,6 +333,7 @@ namespace pixeler
       mat.mode = static_cast<RenderMode>(desc.render_mode);
       mat.double_sided = (desc.flags & FLAG_DOUBLE_SIDED) != 0;
       mat.has_transparency = (desc.flags & FLAG_TRANSPARENT) != 0;
+      mat.is_translucent = (desc.flags & FLAG_TRANSLUCENT) != 0;
 
       if (desc.tex_idx != INVALID_ASSET_IDX && desc.tex_idx < _textures.size())
       {
@@ -281,7 +350,7 @@ namespace pixeler
       if (!obj && mesh_ptr)
       {
         StaticObject3D* static_obj = scene.createObject<StaticObject3D>(desc.type_id);
-        static_obj->configure(mesh_ptr, mat, (desc.flags & FLAG_IS_RIGID) != 0);
+        static_obj->configure(mesh_ptr, mat, (desc.flags & FLAG_IS_RIGID) != 0, desc.collider_radius);
         obj = static_obj;
       }
 
