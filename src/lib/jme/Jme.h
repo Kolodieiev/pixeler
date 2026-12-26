@@ -1,5 +1,9 @@
 #pragma once
 
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include "Machine.h"
 #include "defines.h"
 
@@ -90,3 +94,5 @@ namespace pixeler
     std::unique_ptr<jme::Machine> _machine;
   };
 }  // namespace pixeler
+
+#endif  // JME_ENABLED

@@ -1,5 +1,9 @@
 #pragma once
 
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -74,3 +78,5 @@ namespace pixeler::jme
     uint32_t _end{0};
   };
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

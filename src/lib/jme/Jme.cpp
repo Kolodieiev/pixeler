@@ -1,3 +1,7 @@
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include "Jme.h"
 
 #include <cstring>
@@ -117,3 +121,5 @@ namespace pixeler
     return _main_class;
   }
 }  // namespace pixeler
+
+#endif  // JME_ENABLED

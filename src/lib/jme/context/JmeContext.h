@@ -1,5 +1,9 @@
 #pragma once
 
+#include "../config/config.hpp"
+
+#if JME_ENABLED
+
 #include "../Jme.h"
 #include "../config/config.hpp"
 #include "JmeInput.h"
@@ -67,3 +71,5 @@ namespace pixeler
     bool _stopping{false};
   };
 }  // namespace pixeler
+
+#endif  // JME_ENABLED

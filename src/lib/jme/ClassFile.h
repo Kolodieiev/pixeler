@@ -1,5 +1,9 @@
 #pragma once
 
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include <string_view>
 
 #include "JarArchive.h"
@@ -208,3 +212,5 @@ namespace pixeler::jme
     uint16_t _parent{0};
   };
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

@@ -2,6 +2,10 @@
 
 #include "config/config.hpp"
 
+#if JME_ENABLED
+
+#include "config/config.hpp"
+
 #if JME_DIAGNOSTICS_ENABLED
 #include <string_view>
 #ifdef ARDUINO
@@ -267,3 +271,5 @@ namespace pixeler::jme
   }
 }  // namespace pixeler::jme
 #endif
+
+#endif  // JME_ENABLED

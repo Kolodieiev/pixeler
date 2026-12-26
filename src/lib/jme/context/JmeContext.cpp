@@ -1,3 +1,7 @@
+#include "../config/config.hpp"
+
+#if JME_ENABLED
+
 #include "JmeContext.h"
 
 #include "../Diagnostics.h"
@@ -57,6 +61,8 @@ namespace pixeler
 
     if (_status == Status::IDLE)
     {
+      if (_frame_pending && !_vm.isPainting() && millis() - _last_present > UI_UPDATE_DELAY)
+        presentFrame();
       delay(1);
       _yield_time = millis();
       _status = Status::RUNNING;
@@ -83,8 +89,6 @@ namespace pixeler
 
       _frame_pending = true;
       _status = Status::RUNNING;
-      if (!_vm.isPainting() && millis() - _last_present > UI_UPDATE_DELAY)
-        presentFrame();
     }
 
 #if JME_DIAGNOSTICS_ENABLED
@@ -162,3 +166,5 @@ namespace pixeler
 #endif
   }
 }  // namespace pixeler
+
+#endif  // JME_ENABLED

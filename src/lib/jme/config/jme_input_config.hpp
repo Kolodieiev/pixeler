@@ -1,5 +1,9 @@
 #pragma once
 
+#include "config.hpp"
+
+#if JME_ENABLED
+
 #include "input_config.h"
 
 namespace pixeler::jme
@@ -75,3 +79,5 @@ namespace pixeler::jme
       {BTN_RIGHT, BTN_UP, BTN_DOWN, JME_KEY_HASH},
   };
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

@@ -3,7 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 
-#define JME_DIAGNOSTICS_ENABLED 0  // 1 — вимірювати виконання, графіку та виділення пам'яті, 0 — виключити діагностику.
+#ifndef JME_ENABLED
+#define JME_ENABLED 0              // 1 — включати емулятор Java ME у збірку; 0 — повністю виключити з компіляції та Flash.
+#endif
+#define JME_DIAGNOSTICS_ENABLED 1  // 1 — вимірювати виконання, графіку та виділення пам'яті, 0 — виключити діагностику.
 #define JME_MIDI_LOG_ENABLED 0     // 1 — інформаційний журнал MIDI та AMR-NB, 0 — вимкнути.
 #define JME_IRAM_ENABLED 0         // 1 — розміщувати гарячий цикл інтерпретатора в IRAM (ESP32), 0 — звичайна компіляція у Flash.
 

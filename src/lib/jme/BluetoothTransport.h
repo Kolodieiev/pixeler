@@ -1,5 +1,9 @@
 #pragma once
 
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include <AsyncUDP.h>
 
 #include <memory>
@@ -262,3 +266,5 @@ namespace pixeler::jme
     bool _transmit_required{false};
   };
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

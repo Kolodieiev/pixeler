@@ -1,3 +1,7 @@
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include "Heap.h"
 
 #include <algorithm>
@@ -1139,3 +1143,5 @@ namespace pixeler::jme
     _high_water = high_water;
   }
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

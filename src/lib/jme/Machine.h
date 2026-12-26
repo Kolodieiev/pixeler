@@ -1,5 +1,9 @@
 #pragma once
 
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include <vector>
 
 #include "ClassFile.h"
@@ -1052,3 +1056,5 @@ namespace pixeler::jme
 #endif
   };
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

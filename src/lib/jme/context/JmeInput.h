@@ -1,5 +1,9 @@
 #pragma once
 
+#include "../config/config.hpp"
+
+#if JME_ENABLED
+
 #include <cstdint>
 
 namespace pixeler::jme
@@ -25,3 +29,5 @@ namespace pixeler::jme
     bool _repeating{false};
   };
 }
+
+#endif  // JME_ENABLED

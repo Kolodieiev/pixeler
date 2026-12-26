@@ -1,3 +1,7 @@
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include "JarArchive.h"
 
 #include <strings.h>
@@ -293,3 +297,5 @@ namespace pixeler::jme
     return result;
   }
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

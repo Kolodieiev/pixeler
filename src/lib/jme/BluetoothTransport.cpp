@@ -1,3 +1,7 @@
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include "BluetoothTransport.h"
 
 #include <esp_random.h>
@@ -613,3 +617,5 @@ namespace pixeler::jme
     return _transmit_mtu;
   }
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

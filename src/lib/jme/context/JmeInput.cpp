@@ -1,3 +1,7 @@
+#include "../config/config.hpp"
+
+#if JME_ENABLED
+
 #include "JmeInput.h"
 
 #include <iterator>
@@ -166,3 +170,5 @@ namespace pixeler::jme
     return true;
   }
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

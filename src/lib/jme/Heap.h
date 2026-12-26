@@ -1,5 +1,9 @@
 #pragma once
 
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include <cstring>
 #include <string_view>
 #include <vector>
@@ -702,3 +706,5 @@ namespace pixeler::jme
     return false;
   }
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

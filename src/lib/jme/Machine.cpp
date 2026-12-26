@@ -1,3 +1,7 @@
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include "Machine.h"
 
 #include <sys/time.h>
@@ -9262,3 +9266,5 @@ namespace pixeler::jme
     return enter(*declaring, name, code, args, result);
   }
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

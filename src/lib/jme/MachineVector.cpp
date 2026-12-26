@@ -1,3 +1,7 @@
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include <algorithm>
 
 #include "Machine.h"
@@ -209,3 +213,5 @@ namespace pixeler::jme
     return true;
   }
 }  // namespace pixeler::jme
+
+#endif  // JME_ENABLED

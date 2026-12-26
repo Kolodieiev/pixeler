@@ -1,3 +1,7 @@
+#include "config/config.hpp"
+
+#if JME_ENABLED
+
 #include "Diagnostics.h"
 
 #if JME_DIAGNOSTICS_ENABLED
@@ -307,3 +311,5 @@ namespace pixeler::jme
   }
 }  // namespace pixeler::jme
 #endif
+
+#endif  // JME_ENABLED
