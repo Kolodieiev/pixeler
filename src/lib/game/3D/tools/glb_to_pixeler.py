@@ -4,7 +4,7 @@
   - .p3m  : компактний бінарний меш (Pixeler 3D Mesh)
   - .p3a  : компактна бінарна анімація вершин (Pixeler 3D Animation, запечена зі скелета/ключів Blender)
   - .p3s  : компактна бінарна сцена (Pixeler 3D Scene)
-  - .bmp  : 16-бітні RGB565 текстури (потрібен Pillow: pip install pillow)
+  - .bmp  : 16-бітні RGB565 текстури (потрібен Pillow: sudo apt install python3-pil)
   - .h    : (опціонально --header) C++ масиви вершин/індексів для Flash
 
 Приклад запуску:
@@ -155,7 +155,7 @@ def read_accessor(gltf, bin_data, acc_idx):
 
 def save_rgb565_bmp(img_bytes, out_path, tex_size):
     if not HAS_PIL:
-        print(f"[WARN] Pillow не встановлено, текстуру {out_path} пропущено (pip install pillow)")
+        print(f"[WARN] Pillow не встановлено, текстуру {out_path} пропущено (sudo apt install python3-pil)")
         return False
 
     img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
