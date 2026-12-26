@@ -1,7 +1,7 @@
 #pragma once
 
-#include "game/2D/IGameObject2D.h"
-#include "game/ui/IGameUI.h"
+#include "lib/game/2D/IGameObject2D.h"
+#include "lib/game/ui/IGameUI.h"
 
 using namespace pixeler;
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../obj/Board.h"
-#include "game/ui/IGameUI.h"
+#include "lib/game/ui/IGameUI.h"
 #include "widget/text/Label.h"
 
 namespace chess

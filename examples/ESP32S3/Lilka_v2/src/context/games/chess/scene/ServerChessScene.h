@@ -3,7 +3,7 @@
 #include <atomic>
 
 #include "IChessScene.h"
-#include "game/online/GameServer.h"
+#include "lib/game/online/GameServer.h"
 
 namespace chess
 {

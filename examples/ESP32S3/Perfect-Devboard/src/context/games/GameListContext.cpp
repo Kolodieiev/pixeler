@@ -2,7 +2,7 @@
 
 #include "../WidgetCreator.h"
 #include "context/games/chess/ChessContext.h"
-#include "game/3D/config.hpp"
+#include "lib/game/3D/config.hpp"
 #if ENGINE3D_DEMO_ENABLED
 #include "context/games/demo3d/Demo3DContext.h"
 #endif

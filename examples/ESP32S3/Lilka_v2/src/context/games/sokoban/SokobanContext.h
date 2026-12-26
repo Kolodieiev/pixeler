@@ -1,9 +1,9 @@
 #pragma once
 //
-#include "game/DataStream.h"
+#include "lib/game/DataStream.h"
 //
 #include "context/IContext.h"
-#include "game/2D/IGameScene2D.h"
+#include "lib/game/2D/IGameScene2D.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/scrollbar/ScrollBar.h"
 

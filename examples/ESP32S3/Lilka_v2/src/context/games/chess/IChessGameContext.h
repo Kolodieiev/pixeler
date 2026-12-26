@@ -1,8 +1,8 @@
 #pragma once
 
 #include "context/IContext.h"
-#include "game/2D/IGameScene2D.h"
-#include "game/DataStream.h"
+#include "lib/game/2D/IGameScene2D.h"
+#include "lib/game/DataStream.h"
 
 namespace chess
 {

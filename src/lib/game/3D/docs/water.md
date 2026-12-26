@@ -25,7 +25,7 @@ water_mat.double_sided = true;            // Видно і зверху, і з-�
 ## 2. Швидке додавання водойми (`Water3D`)
 
 ```cpp
-#include "game/3D/terrain/Water3D.h"
+#include "lib/game/3D/terrain/Water3D.h"
 
 // У класі сцени:
 Water3D _lake;

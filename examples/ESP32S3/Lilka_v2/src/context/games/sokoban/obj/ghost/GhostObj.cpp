@@ -1,7 +1,7 @@
 #include "GhostObj.h"
 
 #include "../TypeID.h"
-#include "game/2D/IGameScene2D.h"
+#include "lib/game/2D/IGameScene2D.h"
 
 namespace sokoban
 {

@@ -5,7 +5,7 @@
 #include "../../WidgetCreator.h"
 #include "bus/I2S_Out_Bus.h"
 #include "context/games/GameListContext.h"
-#include "game/3D/demo/DemoScene3D.h"
+#include "lib/game/3D/demo/DemoScene3D.h"
 
 namespace demo3d_ctx
 {

@@ -2,7 +2,7 @@
 
 #include "../obj/ghost/GhostObj.h"
 #include "../obj/sokoban/SokobanObj.h"
-#include "game/2D/IGameScene2D.h"
+#include "lib/game/2D/IGameScene2D.h"
 
 using namespace pixeler;
 

@@ -2,7 +2,7 @@
 
 #include "../../InputKeyboard.h"
 #include "IChessGameContext.h"
-#include "game/online/GameClient.h"
+#include "lib/game/online/GameClient.h"
 #include "manager/WiFiManager.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/text/Label.h"

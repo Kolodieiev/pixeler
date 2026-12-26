@@ -2,7 +2,7 @@
 
 #include "../obj/Board.h"
 #include "../ui/SceneUI.h"
-#include "game/2D/IGameScene2D.h"
+#include "lib/game/2D/IGameScene2D.h"
 
 namespace chess
 {

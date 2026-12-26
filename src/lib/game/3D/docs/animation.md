@@ -20,7 +20,7 @@
 ## 2. Використання `AnimatedMesh3D` у C++
 
 ```cpp
-#include "game/3D/mesh/AnimatedMesh3D.h"
+#include "lib/game/3D/mesh/AnimatedMesh3D.h"
 
 class FoxObj : public pixeler::IGameObject3D
 {

@@ -22,8 +22,8 @@
 ## Швидкий старт (мінімальна 3D-сцена за 30 рядків)
 
 ```cpp
-#include "game/3D/IGameScene3D.h"
-#include "game/3D/mesh/MeshPrimitives.h"
+#include "lib/game/3D/IGameScene3D.h"
+#include "lib/game/3D/mesh/MeshPrimitives.h"
 
 using namespace pixeler;
 

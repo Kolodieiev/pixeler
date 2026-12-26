@@ -1,7 +1,7 @@
 #pragma once
 
 #include "IChessGameContext.h"
-#include "game/online/GameServer.h"
+#include "lib/game/online/GameServer.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/text/Label.h"
 
