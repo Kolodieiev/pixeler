@@ -7,7 +7,6 @@
 #pragma once
 #include <stdint.h>
 
-#define SD_MOUNTPOINT "/sd"  // Точка монтування. Не рекомендуєтсья міняти.
 #define SD_MAX_FILES 10      // Максимальна кількість одночасно відкритих файлів.
 // #define SD_PIN_PWR_ON 45     // Пін вмикання карти пам'яті. Якщо визначено. Інакше закоментуй.
 #define SD_PWR_ON_LVL LOW    // Рівень, що потрібно подати на SD_PIN_PWR_ON для вмикання карти.
