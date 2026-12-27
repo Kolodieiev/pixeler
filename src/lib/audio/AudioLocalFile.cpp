@@ -1,5 +1,4 @@
 #include "Audio.h"
-
 #include "manager/FileManager.h"
 #include "manager/res/JpegLoader.h"
 #include "manager/res/PngLoader.h"
@@ -101,7 +100,6 @@ exit:
   xSemaphoreGiveRecursive(mutex_playAudioData);
   return res;
 }
-
 
 void Audio::processLocalFile()
 {
@@ -313,7 +311,7 @@ void Audio::processLocalFile()
   // end of file reached? - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   if (m_f_eof)
   {  // m_f_eof and m_f_ID3v1TagFound will be set in playAudioData()
-    if (InBuff.bufferFilled())
+    if (m_validSamples)
     {  // something to play before stopSong()
       playChunk();
       return;
@@ -333,4 +331,3 @@ void Audio::processLocalFile()
       log_i("End of file \"%s\"", _file_name.c_str());
   }
 }
-

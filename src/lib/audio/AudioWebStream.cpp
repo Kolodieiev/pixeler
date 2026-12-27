@@ -1,5 +1,4 @@
 #include "Audio.h"
-
 #include "manager/WiFiManager.h"
 #include "util/string_util.h"
 
@@ -26,7 +25,6 @@ void Audio::setConnectionTimeout(uint16_t timeout_ms, uint16_t timeout_ms_ssl)
   if (timeout_ms_ssl)
     m_timeout_ms_ssl = timeout_ms_ssl;
 }
-
 
 bool Audio::connecttohost(const char* host, const char* user, const char* pwd)
 {  // user and pwd for authentification only, can be empty
@@ -269,7 +267,6 @@ exit:
   return res;
 }
 
-
 bool Audio::httpPrint(const char* host)
 {
   // user and pwd for authentification only, can be empty
@@ -432,7 +429,6 @@ bool Audio::httpPrint(const char* host)
 
   return true;
 }
-
 
 bool Audio::parseHttpResponseHeader()
 {  // this is the response to a GET / request
@@ -721,7 +717,6 @@ lastToDo:
   return true;
 }
 
-
 bool Audio::parseContentType(char* ct)
 {
   enum : int
@@ -910,7 +905,6 @@ bool Audio::parseContentType(char* ct)
   return true;
 }
 
-
 void Audio::processWebStream()
 {
   if (m_dataMode != AUDIO_DATA)
@@ -1022,17 +1016,16 @@ void Audio::processWebStream()
 
   if (m_f_eof)
   {
-    log_i("End of webstream: \"%s\"", m_lastHost);
-    if (InBuff.bufferFilled())
+    if (m_validSamples)
     {  // something to play before stopSong()
       playChunk();
       return;
     }
 
+    log_i("End of webstream: \"%s\"", m_lastHost);
     stopSong();
   }
 }
-
 
 void Audio::processWebFile()
 {
@@ -1184,6 +1177,12 @@ void Audio::processWebFile()
   // end of webfile reached? - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   if (m_f_eof)
   {  // m_f_eof and m_f_ID3v1TagFound will be set in playAudioData()
+    if (m_validSamples)
+    {  // something to play before stopSong()
+      playChunk();
+      return;
+    }
+
     if (m_f_ID3v1TagFound)
       readID3V1Tag();
 
@@ -1196,7 +1195,6 @@ void Audio::processWebFile()
   return;
 }
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-
 
 bool Audio::readChunkSizeNonBlocking(uint32_t& size, uint16_t* budget)
 {
@@ -1299,7 +1297,6 @@ invalid:
   return false;
 }
 
-
 uint16_t Audio::readMetadata(uint16_t maxBytes, bool first)
 {
   uint16_t res = 0;
@@ -1396,7 +1393,6 @@ uint16_t Audio::readMetadata(uint16_t maxBytes, bool first)
   }
   return res;
 }
-
 
 void Audio::showstreamtitle(char* ml)
 {
@@ -1553,4 +1549,3 @@ void Audio::showstreamtitle(char* ml)
     }
   }
 }
-
