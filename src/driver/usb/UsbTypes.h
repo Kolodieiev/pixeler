@@ -5,6 +5,7 @@
 #ifndef CONFIG_IDF_TARGET_ESP32
 
 #include <Arduino.h>
+#include <class/hid/hid.h>
 #include <usb/usb_host.h>
 
 #include <cstddef>

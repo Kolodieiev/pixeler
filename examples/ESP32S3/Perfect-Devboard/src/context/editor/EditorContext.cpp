@@ -46,25 +46,6 @@ static constexpr char TEMP_REMOVE_ERROR[]{"Не вдалося видалити 
 static constexpr char BACKUP_RESTORE_ERROR[]{"Не вдалося відновити файл з "};
 static constexpr char BACKUP_REMOVE_ERROR[]{"Не вдалося видалити резервний файл "};
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
-static constexpr uint8_t HID_KEY_C{0x06};
-static constexpr uint8_t HID_KEY_D{0x07};
-static constexpr uint8_t HID_KEY_S{0x16};
-static constexpr uint8_t HID_KEY_V{0x19};
-static constexpr uint8_t HID_KEY_X{0x1B};
-static constexpr uint8_t HID_KEY_Z{0x1D};
-static constexpr uint8_t HID_KEY_ENTER{0x28};
-static constexpr uint8_t HID_KEY_ESCAPE{0x29};
-static constexpr uint8_t HID_KEY_BACKSPACE{0x2A};
-static constexpr uint8_t HID_KEY_TAB{0x2B};
-static constexpr uint8_t HID_KEY_SPACE{0x2C};
-static constexpr uint8_t HID_KEY_HOME{0x4A};
-static constexpr uint8_t HID_KEY_DELETE{0x4C};
-static constexpr uint8_t HID_KEY_END{0x4D};
-static constexpr uint8_t HID_KEY_RIGHT{0x4F};
-static constexpr uint8_t HID_KEY_LEFT{0x50};
-static constexpr uint8_t HID_KEY_DOWN{0x51};
-static constexpr uint8_t HID_KEY_UP{0x52};
-static constexpr uint8_t HID_KEY_KP_ENTER{0x58};
 static constexpr uint8_t HID_MOD_CTRL_MASK{0x11};
 static constexpr uint8_t HID_MOD_SHIFT_MASK{0x22};
 static constexpr uint8_t HID_MOD_LEFT_ALT{0x04};
@@ -429,7 +410,7 @@ void EditorContext::processUsbKeyboard()
     switch (key.keycode)
     {
       case HID_KEY_ENTER:
-      case HID_KEY_KP_ENTER:
+      case HID_KEY_KEYPAD_ENTER:
         if (_editor->addChar('\n'))
           _dirty = true;
         else
@@ -451,10 +432,10 @@ void EditorContext::processUsbKeyboard()
           showToast(STR_FAIL);
         break;
 
-      case HID_KEY_LEFT:
-      case HID_KEY_RIGHT:
-      case HID_KEY_UP:
-      case HID_KEY_DOWN:
+      case HID_KEY_ARROW_LEFT:
+      case HID_KEY_ARROW_RIGHT:
+      case HID_KEY_ARROW_UP:
+      case HID_KEY_ARROW_DOWN:
       case HID_KEY_HOME:
       case HID_KEY_END:
         if (shift && !_editor->isSelectionMode())
@@ -462,13 +443,13 @@ void EditorContext::processUsbKeyboard()
         else if (!shift && _editor->isSelectionMode())
           _editor->clearSelection();
 
-        if (key.keycode == HID_KEY_LEFT)
+        if (key.keycode == HID_KEY_ARROW_LEFT)
           _editor->moveCursorLeft();
-        else if (key.keycode == HID_KEY_RIGHT)
+        else if (key.keycode == HID_KEY_ARROW_RIGHT)
           _editor->moveCursorRight();
-        else if (key.keycode == HID_KEY_UP)
+        else if (key.keycode == HID_KEY_ARROW_UP)
           _editor->moveCursorUp();
-        else if (key.keycode == HID_KEY_DOWN)
+        else if (key.keycode == HID_KEY_ARROW_DOWN)
           _editor->moveCursorDown();
         else if (key.keycode == HID_KEY_HOME)
           _editor->setCursorToStart();
