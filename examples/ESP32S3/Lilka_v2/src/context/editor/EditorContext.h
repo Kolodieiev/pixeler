@@ -4,6 +4,9 @@
 
 #include "../InputKeyboard.h"
 #include "context/IContext.h"
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+#include "driver/usb/UsbTypes.h"
+#endif
 #include "widget/menu/FixedMenu.h"
 #include "widget/text/TextArea.h"
 
@@ -65,6 +68,26 @@ private:
 
   /** @brief Обробляє переміщення курсора, клавіатуру та комбінації редагування. */
   void handleEditingInput();
+
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+  struct PendingKey
+  {
+    char utf8[4];
+    uint8_t keycode;
+    uint8_t modifiers;
+  };
+
+  /**
+   * @brief Потокобезпечно додає подію натискання USB-клавіатури до черги.
+   *
+   * @param event Подія клавіатури від драйвера вводу.
+   * @param arg Вказівник на екземпляр EditorContext.
+   */
+  static void onUsbKeyPressed(const UsbKeyboardEvent& event, void* arg);
+
+  /** @brief Обробляє накопичені події USB-клавіатури у потоці UI. */
+  void processUsbKeyboard();
+#endif
 
   /** @brief Обробляє навігацію сторінками меню. */
   void handleMenuInput();
@@ -176,6 +199,14 @@ private:
   FixedMenu* _menu{nullptr};
   Notification* _shortcuts{nullptr};
   InputKeyboard _input_keyboard;
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+  static constexpr uint8_t USB_KEY_QUEUE_SIZE{16};
+  portMUX_TYPE _kb_lock = portMUX_INITIALIZER_UNLOCKED;
+  PendingKey _kb_queue[USB_KEY_QUEUE_SIZE]{};
+  uint8_t _kb_head{0};
+  uint8_t _kb_tail{0};
+  UsbKeyboardLayout _kb_layout{USB_KEYBOARD_LAYOUT_EN_US};
+#endif
   MenuPage _menu_page{MENU_MAIN};
   uint8_t _color_index{0};
   bool _ready{false};

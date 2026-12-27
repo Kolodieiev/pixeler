@@ -45,6 +45,33 @@ static constexpr char BACKUP_MESSAGE[]{"Резервна копія: "};
 static constexpr char TEMP_REMOVE_ERROR[]{"Не вдалося видалити тимчасовий файл "};
 static constexpr char BACKUP_RESTORE_ERROR[]{"Не вдалося відновити файл з "};
 static constexpr char BACKUP_REMOVE_ERROR[]{"Не вдалося видалити резервний файл "};
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+static constexpr uint8_t HID_KEY_C{0x06};
+static constexpr uint8_t HID_KEY_D{0x07};
+static constexpr uint8_t HID_KEY_S{0x16};
+static constexpr uint8_t HID_KEY_V{0x19};
+static constexpr uint8_t HID_KEY_X{0x1B};
+static constexpr uint8_t HID_KEY_Z{0x1D};
+static constexpr uint8_t HID_KEY_ENTER{0x28};
+static constexpr uint8_t HID_KEY_ESCAPE{0x29};
+static constexpr uint8_t HID_KEY_BACKSPACE{0x2A};
+static constexpr uint8_t HID_KEY_TAB{0x2B};
+static constexpr uint8_t HID_KEY_SPACE{0x2C};
+static constexpr uint8_t HID_KEY_HOME{0x4A};
+static constexpr uint8_t HID_KEY_DELETE{0x4C};
+static constexpr uint8_t HID_KEY_END{0x4D};
+static constexpr uint8_t HID_KEY_RIGHT{0x4F};
+static constexpr uint8_t HID_KEY_LEFT{0x50};
+static constexpr uint8_t HID_KEY_DOWN{0x51};
+static constexpr uint8_t HID_KEY_UP{0x52};
+static constexpr uint8_t HID_KEY_KP_ENTER{0x58};
+static constexpr uint8_t HID_MOD_CTRL_MASK{0x11};
+static constexpr uint8_t HID_MOD_SHIFT_MASK{0x22};
+static constexpr uint8_t HID_MOD_LEFT_ALT{0x04};
+static constexpr uint8_t HID_MOD_GUI_MASK{0x88};
+static constexpr char LAYOUT_EN_LABEL[]{"EN"};
+static constexpr char LAYOUT_UA_LABEL[]{"UA"};
+#endif
 
 struct EditorCommand
 {
@@ -134,6 +161,14 @@ EditorContext::EditorContext(const String& path) : _PATH{path}
   _editor_container->addWidget(_editor);
 
   loadFile();
+
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+  if (_ready)
+  {
+    _input.setKeyboardLayout(_kb_layout);
+    _input.onKeyPressed(onUsbKeyPressed, this);
+  }
+#endif
 }
 
 /**
@@ -204,6 +239,9 @@ void EditorContext::loadFile()
 
 EditorContext::~EditorContext()
 {
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+  _input.onKeyPressed(nullptr, nullptr);
+#endif
   delete _shortcuts;
 }
 
@@ -224,6 +262,12 @@ void EditorContext::update()
 
 void EditorContext::handleEditingInput()
 {
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+  processUsbKeyboard();
+  if (_state_handler != &EditorContext::handleEditingInput)
+    return;
+#endif
+
   using Action = InputKeyboard::Action;
   const Action action = _input_keyboard.readAction(_keyboard);
   switch (action)
@@ -281,6 +325,185 @@ void EditorContext::handleEditingInput()
       break;
   }
 }
+
+#if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
+void EditorContext::onUsbKeyPressed(const UsbKeyboardEvent& event, void* arg)
+{
+  EditorContext* self = static_cast<EditorContext*>(arg);
+  if (!self)
+    return;
+
+  portENTER_CRITICAL(&self->_kb_lock);
+  const uint8_t next_head = static_cast<uint8_t>((self->_kb_head + 1u) % USB_KEY_QUEUE_SIZE);
+  if (next_head != self->_kb_tail)
+  {
+    PendingKey& slot = self->_kb_queue[self->_kb_head];
+    memcpy(slot.utf8, event.utf8, sizeof(slot.utf8));
+    slot.keycode = event.keycode;
+    slot.modifiers = event.modifiers;
+    self->_kb_head = next_head;
+  }
+  portEXIT_CRITICAL(&self->_kb_lock);
+}
+
+void EditorContext::processUsbKeyboard()
+{
+  while (true)
+  {
+    PendingKey key{};
+    bool has_key = false;
+
+    portENTER_CRITICAL(&_kb_lock);
+    if (_kb_tail != _kb_head)
+    {
+      key = _kb_queue[_kb_tail];
+      _kb_tail = static_cast<uint8_t>((_kb_tail + 1u) % USB_KEY_QUEUE_SIZE);
+      has_key = true;
+    }
+    portEXIT_CRITICAL(&_kb_lock);
+
+    if (!has_key)
+      break;
+
+    const bool ctrl = (key.modifiers & HID_MOD_CTRL_MASK) != 0;
+    const bool shift = (key.modifiers & HID_MOD_SHIFT_MASK) != 0;
+    const bool left_alt = (key.modifiers & HID_MOD_LEFT_ALT) != 0;
+    const bool gui = (key.modifiers & HID_MOD_GUI_MASK) != 0;
+
+    if ((ctrl || left_alt) && key.keycode == HID_KEY_SPACE)
+    {
+      _kb_layout = _kb_layout == USB_KEYBOARD_LAYOUT_EN_US ? USB_KEYBOARD_LAYOUT_UK_UA : USB_KEYBOARD_LAYOUT_EN_US;
+      _input.setKeyboardLayout(_kb_layout);
+      showToast(_kb_layout == USB_KEYBOARD_LAYOUT_UK_UA ? LAYOUT_UA_LABEL : LAYOUT_EN_LABEL, TOAST_LENGTH_SHORT);
+      continue;
+    }
+
+    if (ctrl)
+    {
+      if (key.keycode == HID_KEY_S)
+      {
+        save();
+      }
+      else if (key.keycode == HID_KEY_Z)
+      {
+        const bool can_undo = _editor->canUndo();
+        if (_editor->undo())
+          _dirty = true;
+        else if (can_undo)
+          showToast(STR_FAIL);
+      }
+      else if (key.keycode == HID_KEY_C)
+      {
+        if (_editor->hasSelection() && !_editor->copySelected())
+          showToast(STR_FAIL);
+      }
+      else if (key.keycode == HID_KEY_X)
+      {
+        const bool ok = _editor->hasSelection() ? _editor->cutSelected() : _editor->cutLine();
+        if (ok)
+          _dirty = true;
+        else if (!_editor->isEmpty())
+          showToast(STR_FAIL);
+      }
+      else if (key.keycode == HID_KEY_V)
+      {
+        if (_editor->hasClipboard())
+        {
+          if (_editor->paste())
+            _dirty = true;
+          else
+            showToast(STR_FAIL);
+        }
+      }
+      else if (key.keycode == HID_KEY_D)
+      {
+        const bool ok = _editor->hasSelection() ? _editor->duplicateSelected() : _editor->duplicateLine();
+        if (ok)
+          _dirty = true;
+        else
+          showToast(STR_FAIL);
+      }
+      continue;
+    }
+
+    switch (key.keycode)
+    {
+      case HID_KEY_ENTER:
+      case HID_KEY_KP_ENTER:
+        if (_editor->addChar('\n'))
+          _dirty = true;
+        else
+          showToast(STR_FAIL);
+        break;
+
+      case HID_KEY_BACKSPACE:
+        _dirty |= _editor->rmChar();
+        break;
+
+      case HID_KEY_DELETE:
+        _dirty |= _editor->delChar();
+        break;
+
+      case HID_KEY_TAB:
+        if (_editor->addChar('\t'))
+          _dirty = true;
+        else
+          showToast(STR_FAIL);
+        break;
+
+      case HID_KEY_LEFT:
+      case HID_KEY_RIGHT:
+      case HID_KEY_UP:
+      case HID_KEY_DOWN:
+      case HID_KEY_HOME:
+      case HID_KEY_END:
+        if (shift && !_editor->isSelectionMode())
+          _editor->setSelectionMode(true);
+        else if (!shift && _editor->isSelectionMode())
+          _editor->clearSelection();
+
+        if (key.keycode == HID_KEY_LEFT)
+          _editor->moveCursorLeft();
+        else if (key.keycode == HID_KEY_RIGHT)
+          _editor->moveCursorRight();
+        else if (key.keycode == HID_KEY_UP)
+          _editor->moveCursorUp();
+        else if (key.keycode == HID_KEY_DOWN)
+          _editor->moveCursorDown();
+        else if (key.keycode == HID_KEY_HOME)
+          _editor->setCursorToStart();
+        else
+          _editor->setCursorToEnd();
+        break;
+
+      case HID_KEY_ESCAPE:
+        if (_keyboard)
+        {
+          getLayout()->delWidgetByID(ID_KEYBOARD);
+          _keyboard = nullptr;
+          _editor->setHeight(UI_HEIGHT);
+          getLayout()->drawForced();
+        }
+        else
+        {
+          showMenu();
+          return;
+        }
+        break;
+
+      default:
+        if (!ctrl && !left_alt && !gui && key.utf8[0] != '\0')
+        {
+          if (_editor->addChar(key.utf8))
+            _dirty = true;
+          else
+            showToast(STR_FAIL);
+        }
+        break;
+    }
+  }
+}
+#endif
 
 void EditorContext::handleMenuInput()
 {
