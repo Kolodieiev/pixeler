@@ -1514,7 +1514,7 @@ void FilesContext::showUsbStatusTmpl(const char* title, const char* status, cons
   header->setBackColor(THEME_NOTICE_BACK);
   header->setBorderColor(THEME_CONTEXT_BORDER);
   header->setBorder(true);
-  header->setPos(DISPLAY_CUTOUT, DISPLAY_CUTOUT);
+  header->setPos(DISPLAY_CUTOUT, DISPLAY_PADDING);
   header->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   header->setHeight(header->getCharHgt() + USB_HEADER_PADDING);
   layout->addWidget(header);
@@ -1522,8 +1522,9 @@ void FilesContext::showUsbStatusTmpl(const char* title, const char* status, cons
   _usb_hint_lbl = WidgetCreator::getWindowHeader(ID_USB_HINT_LBL, hint);
   _usb_hint_lbl->setFont(font_6x12);
   const uint16_t hint_height = _usb_hint_lbl->getCharHgt() + USB_HINT_PADDING;
+  _usb_hint_lbl->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
   _usb_hint_lbl->setHeight(hint_height);
-  _usb_hint_lbl->setPos(DISPLAY_CUTOUT, UI_HEIGHT - DISPLAY_CUTOUT - hint_height - UI_GAP);
+  _usb_hint_lbl->setPos(DISPLAY_CUTOUT, UI_HEIGHT - hint_height - UI_GAP);
   layout->addWidget(_usb_hint_lbl);
 
   _msg_lbl = new Label(ID_MSG_LBL);
