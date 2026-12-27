@@ -485,6 +485,11 @@ namespace pixeler
     return result;
   }
 
+  bool WiFiManager::setSleepType(wifi_ps_type_t type)
+  {
+    return WiFi.setSleep(type);
+  }
+
   bool WiFiManager::savePower(const WiFiPowerLevel power_lvl)
   {
     if (power_lvl > WIFI_POWER_MAX)

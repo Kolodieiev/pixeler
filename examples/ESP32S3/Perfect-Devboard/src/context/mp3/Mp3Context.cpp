@@ -10,6 +10,7 @@
 #include "./res/speaker.h"
 #include "context/menu/MenuContext.h"
 #include "manager/CoprocessorManager.h"
+#include "manager/WiFiManager.h"
 #include "widget/menu/item/ToggleItem.h"
 
 static constexpr BaseType_t AUDIO_TASK_CORE = 1;
@@ -85,6 +86,8 @@ bool Mp3Context::loop()
 void Mp3Context::updateCpuFrequency(bool radio_mode)
 {
   setCpuFrequency(radio_mode || (_gui_enabled && _visualizer_screen_enabled) ? FREQ_MAX : FREQ_BALANCED);
+  if (_wifi.isEnabled())
+    _wifi.setSleepType(radio_mode ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
 }
 
 void Mp3Context::savePref()
@@ -575,6 +578,9 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
 
 Mp3Context::~Mp3Context()
 {
+  if (_wifi.isEnabled())
+    _wifi.setSleepType(WIFI_PS_MIN_MODEM);
+
   clearCover();
 
   uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_SPK_PWR};

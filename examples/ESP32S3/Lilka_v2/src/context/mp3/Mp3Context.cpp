@@ -82,6 +82,8 @@ bool Mp3Context::loop()
 void Mp3Context::updateCpuFrequency(bool radio_mode)
 {
   setCpuFrequency(radio_mode || _neo_enabled || (_gui_enabled && _visualizer_screen_enabled) ? FREQ_MAX : FREQ_BALANCED);
+  if (_wifi.isEnabled())
+    _wifi.setSleepType(radio_mode ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
 }
 
 void Mp3Context::savePref()
@@ -655,6 +657,9 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
 
 Mp3Context::~Mp3Context()
 {
+  if (_wifi.isEnabled())
+    _wifi.setSleepType(WIFI_PS_MIN_MODEM);
+
   clearCover();
 }
 
