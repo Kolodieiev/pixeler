@@ -31,7 +31,6 @@ Audio::Audio()
   mutex_playAudioData = xSemaphoreCreateRecursiveMutex();
 }
 
-
 bool Audio::begin()
 {
   clientsecure.setInsecure();
@@ -70,7 +69,6 @@ bool Audio::begin()
   return _is_initialized;
 }
 
-
 Audio::~Audio()
 {
   _i2s_out.deinit();
@@ -91,7 +89,6 @@ Audio::~Audio()
   _fs.closeFile(_audio_file);
 }
 
-
 bool Audio::initInBuff()
 {
   if (!InBuff.isInitialized())
@@ -108,13 +105,11 @@ bool Audio::initInBuff()
   return true;
 }
 
-
 void Audio::reconfigI2S()
 {
   const uint32_t sample_rate = m_codec != CODEC_WAV && m_bitsPerSample == 8 && m_channels == 2 ? m_sampleRate * 2 : m_sampleRate;
   _i2s_out.reconfigSampleRate(sample_rate);
 }
-
 
 bool Audio::setDefaults(bool initialize_buffer)
 {
@@ -182,7 +177,7 @@ bool Audio::setDefaults(bool initialize_buffer)
   m_metaint = 0;         // No metaint yet
   m_controlCounter = 0;  // Status within readID3data() and readWaveHeader()
   flac_retvalue = 0;
-  m_channels = 2;        // assume stereo #209
+  m_channels = 2;  // assume stereo #209
   m_streamTitleHash = 0;
   _file_size = 0;
   m_haveNewFilePos = 0;
@@ -203,7 +198,6 @@ bool Audio::setDefaults(bool initialize_buffer)
   return buffer_ready;
 }
 
-
 void Audio::loop()
 {
   if (!m_f_running)
@@ -211,13 +205,16 @@ void Audio::loop()
 
   if (xSemaphoreTakeRecursive(mutex_playAudioData, portMAX_DELAY) != pdTRUE)
     return;
-  while (m_validSamples)
+  if (m_validSamples)
   {
     playChunk();
     if (m_validSamples)
-      delay(10);
-  }  // I2S buffer full
-  playAudioData();
+      delay(1);
+  }
+  else
+  {
+    playAudioData();
+  }
   xSemaphoreGiveRecursive(mutex_playAudioData);
 
   if (m_playlistFormat != FORMAT_M3U8)
@@ -347,7 +344,6 @@ void Audio::loop()
   }
 }
 
-
 uint32_t Audio::stopSong()
 {
   clearCover();
@@ -397,7 +393,6 @@ uint32_t Audio::stopSong()
   return pos;
 }
 
-
 bool Audio::pauseResume()
 {
   bool retVal = false;
@@ -415,12 +410,10 @@ bool Audio::pauseResume()
   return retVal;
 }
 
-
 bool Audio::isRunning() const
 {
   return m_f_running;
 }
-
 
 bool Audio::setAudioPlayPosition(uint16_t sec)
 {
@@ -433,7 +426,6 @@ bool Audio::setAudioPlayPosition(uint16_t sec)
   uint32_t filepos = m_audioDataStart + (m_avr_bitrate * sec / 8);
   return setFilePos(filepos);
 }
-
 
 bool Audio::setFilePos(uint32_t pos)
 {
@@ -452,7 +444,6 @@ bool Audio::setFilePos(uint32_t pos)
   m_resumeFilePos = pos;
   return true;
 }
-
 
 bool Audio::setTimeOffset(int sec)
 {  // fast forward or rewind the current position in seconds
@@ -480,7 +471,6 @@ bool Audio::setTimeOffset(int sec)
   return setFilePos(pos);
 }
 
-
 uint32_t Audio::getFileSize()
 {  // returns the size of webfile or local file
   if (!_audio_file)
@@ -493,7 +483,6 @@ uint32_t Audio::getFileSize()
   }
   return _file_size;
 }
-
 
 uint32_t Audio::getFilePos()
 {
@@ -513,7 +502,6 @@ uint32_t Audio::getFilePos()
   return 0;
 }
 
-
 uint32_t Audio::getAudioDataStartPos()
 {
   if (m_dataMode == AUDIO_LOCALFILE)
@@ -528,7 +516,6 @@ uint32_t Audio::getAudioDataStartPos()
   }
   return 0;
 }
-
 
 uint32_t Audio::getAudioFileDuration()
 {
@@ -549,30 +536,25 @@ uint32_t Audio::getAudioFileDuration()
   return m_audioFileDuration;
 }
 
-
 uint32_t Audio::getAudioCurrentTime()
 {  // return current time in seconds
   return roundf(m_audioCurrentTime);
 }
-
 
 String Audio::getStreamTitle() const
 {
   return _stream_title;
 }
 
-
 bool Audio::hasNewStreamTitle() const
 {
   return _is_stream_title_updated;
 }
 
-
 void Audio::resetStreamTitleState()
 {
   _is_stream_title_updated = false;
 }
-
 
 bool Audio::setSampleRate(uint32_t sampRate)
 {
@@ -582,12 +564,10 @@ bool Audio::setSampleRate(uint32_t sampRate)
   return true;
 }
 
-
 uint32_t Audio::getSampleRate()
 {
   return m_sampleRate;
 }
-
 
 bool Audio::setBitsPerSample(int bits)
 {
@@ -597,19 +577,16 @@ bool Audio::setBitsPerSample(int bits)
   return true;
 }
 
-
 uint8_t Audio::getBitsPerSample()
 {
   return m_bitsPerSample;
 }
-
 
 bool Audio::setChannels(int ch)
 {
   m_channels = ch;
   return true;
 }
-
 
 uint8_t Audio::getChannels()
 {
@@ -620,7 +597,6 @@ uint8_t Audio::getChannels()
   return m_channels;
 }
 
-
 bool Audio::setBitrate(int br)
 {
   m_bitRate = br;
@@ -629,7 +605,6 @@ bool Audio::setBitrate(int br)
   return false;
 }
 
-
 uint32_t Audio::getBitRate(bool avg)
 {
   if (avg)
@@ -637,12 +612,10 @@ uint32_t Audio::getBitRate(bool avg)
   return m_bitRate;
 }
 
-
 const char* Audio::getCodecname() const
 {
   return CODEC_NAMES[m_codec];
 }
-
 
 uint32_t Audio::inBufferFilled()
 {
@@ -650,13 +623,11 @@ uint32_t Audio::inBufferFilled()
   return InBuff.bufferFilled();
 }
 
-
 uint32_t Audio::inBufferFree()
 {
   // current audio input buffer free space in bytes
   return InBuff.freeSpace();
 }
-
 
 uint32_t Audio::inBufferSize()
 {
@@ -664,13 +635,11 @@ uint32_t Audio::inBufferSize()
   return InBuff.getBufsize();
 }
 
-
 void Audio::setBufferSize(size_t mbs)
 {
   // set audio input buffer size in bytes
   return InBuff.setBufsize(mbs);
 }
-
 
 void Audio::printProcessLog(int r, const char* s)
 {
@@ -701,12 +670,7 @@ void Audio::printProcessLog(int r, const char* s)
   }
 
   if (logLevel == 1)
-  {
     log_e("ERROR: %s%s", e, f);
-  }
   else
-  {
     log_i("INFO: %s%s", e, f);
-  }
 }
-

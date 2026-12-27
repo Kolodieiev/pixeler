@@ -928,6 +928,8 @@ void Audio::processWebStream()
     _chunk_header_has_digits = false;
     _chunk_header_waiting = false;
     m_f_allDataReceived = false;
+    tmr_lost = millis();
+    cnt_lost = 0;
     readMetadata(0, true);  // reset all static vars
   }
   if (f_clientIsConnected)
@@ -969,35 +971,51 @@ void Audio::processWebStream()
   }
 
   // if the buffer is often almost empty issue a warning - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  if (m_f_stream)
+  if (!m_f_allDataReceived)
   {
-    if (!m_f_allDataReceived)
-      if (streamDetection(availableBytes))
-        return;
+    if (streamDetection(availableBytes))
+      return;
     if (!f_clientIsConnected)
-    {
-      if (!m_f_allDataReceived)
-        m_f_allDataReceived = true;
-    }  // connection closed
+      m_f_allDataReceived = true;  // connection closed
   }
 
   // buffer fill routine - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   if (availableBytes)
   {
-    availableBytes = min(availableBytes, (uint32_t)InBuff.writeSpace());
-    int32_t bytesAddedToBuffer = _client->read(InBuff.getWritePtr(), availableBytes);
-    if (bytesAddedToBuffer > 0)
+    for (uint8_t pass = 0; pass < 2 && availableBytes > 0; ++pass)
     {
+      const uint32_t to_read = min(availableBytes, static_cast<uint32_t>(InBuff.writeSpace()));
+      if (!to_read)
+        break;
+
+      const int32_t bytesAddedToBuffer = _client->read(InBuff.getWritePtr(), to_read);
+      if (bytesAddedToBuffer <= 0)
+        break;
+
       if (m_f_metadata)
         m_metacount -= bytesAddedToBuffer;
       if (m_f_chunked)
         web_chunkSize -= bytesAddedToBuffer;
       InBuff.bytesWritten(bytesAddedToBuffer);
+      availableBytes -= static_cast<uint32_t>(bytesAddedToBuffer);
+      if (static_cast<uint32_t>(bytesAddedToBuffer) < to_read)
+        break;
     }
   }
 
+  const size_t buf_size = static_cast<size_t>(InBuff.getBufsize());
+  const size_t half_buf = buf_size / 2u;
+  const size_t target_prebuffer = max(static_cast<size_t>(maxFrameSize) * 2u, static_cast<size_t>(32768u));
+  const size_t prebuffer_bytes = (half_buf > maxFrameSize) ? min(target_prebuffer, half_buf) : (static_cast<size_t>(maxFrameSize) + 1u);
+
+  if (m_f_stream && !m_f_allDataReceived && InBuff.bufferFilled() < maxFrameSize)
+  {
+    m_f_stream = false;
+    log_i("webstream underrun, rebuffering...");
+  }
+
   // start audio decoding - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  if (InBuff.bufferFilled() > maxFrameSize && !m_f_stream)
+  if (!m_f_stream && (InBuff.bufferFilled() >= prebuffer_bytes || (m_f_allDataReceived && InBuff.bufferFilled() > 0)))
   {  // waiting for buffer filled
     if (m_codec == CODEC_OGG)
     {  // log_i("determine correct codec here");
