@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/server/FileServer/FileServer.h"
+#include "lib/server/file/FileServer.h"
 #include "context/IContext.h"
 #include "manager/FileManager.h"
 #include "manager/file/FileExplorer.h"

@@ -2,7 +2,7 @@
 
 #include "context/IContext.h"
 #include "lib/camera/ov2640/Ov2640.h"
-#include "lib/server/CameraServer/CameraServer.h"
+#include "lib/server/camera/CameraServer.h"
 
 class CameraContext : public pixeler::IContext
 {

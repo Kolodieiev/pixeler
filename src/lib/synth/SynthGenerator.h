@@ -1115,6 +1115,43 @@ namespace pixeler
     void __renderAndWriteBlock();
 
     /**
+     * @brief Оновлює стан транспорту, секвенсора, арпеджіатора та ударного патерну на блок.
+     *
+     * @param[out] metro_trigger_offset Зміщення запуску метроному в семплах або -1.
+     * @param[out] metro_trigger_accent Чи є удар метроному акцентованим.
+     * @param[out] loop_trigger_offset Зміщення виконання відкладеної команди лупера або -1.
+     */
+    void __advanceClock(int32_t& metro_trigger_offset, bool& metro_trigger_accent, int32_t& loop_trigger_offset);
+
+    /**
+     * @brief Рендерить активні голоси синтезатора, LFO та фільтр у буфер synth_l/synth_r.
+     *
+     * @return Кількість активних голосів у поточному блоці.
+     */
+    uint8_t __renderVoices();
+
+    /**
+     * @brief Застосовує ланцюг ефектів (drive, bitcrush, chorus, delay, reverb) та підмішує ударні.
+     */
+    void __processEffects();
+
+    /**
+     * @brief Обробляє запис, відтворення та овердаб лупера для поточного блоку.
+     *
+     * @param loop_trigger_offset Зміщення виконання квантизованої команди лупера або -1.
+     */
+    void __processLooper(int32_t loop_trigger_offset);
+
+    /**
+     * @brief Додає метроном і PCM-потоки, застосовує DC-фільтр, лімітер і готує I2S-буфер.
+     *
+     * @param metro_trigger_offset Зміщення запуску метроному в семплах або -1.
+     * @param metro_trigger_accent Чи є удар метроному акцентованим.
+     * @param active_voices Кількість активних голосів для телеметрії.
+     */
+    void __processMasterOut(int32_t metro_trigger_offset, bool metro_trigger_accent, uint8_t active_voices);
+
+    /**
      * @brief Обробляє команди, отримані аудіозадачею.
      */
     void __processCommands();

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "context/IContext.h"
-#include "lib/audio/decoder/AudioWorker.h"
-#include "lib/audio/decoder/SpectrumVisualizer.h"
+#include "lib/audio/AudioWorker.h"
+#include "lib/visualizer/SpectrumVisualizer.h"
 #include "manager/SettingsManager.h"
 #include "manager/file/FileExplorer.h"
 #include "widget/image/Image.h"

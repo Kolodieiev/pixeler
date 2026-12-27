@@ -16,7 +16,7 @@
 #include "config/config.hpp"
 #include "config/jme_input_config.hpp"
 #include "driver/graphics/DisplayWrapper.h"
-#include "lib/audio/decoder/amr_decoder/AmrDecoder.h"
+#include "lib/audio/decoder/amr/AmrDecoder.h"
 #include "lib/synth/SynthGenerator.h"
 #include "manager/res/PngLoader.h"
 

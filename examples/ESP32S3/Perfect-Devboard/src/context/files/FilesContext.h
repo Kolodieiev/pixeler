@@ -2,7 +2,7 @@
 
 #include "../InputKeyboard.h"
 #include "lib/lua/context/LuaContext.h"
-#include "lib/server/FileServer/FileServer.h"
+#include "lib/server/file/FileServer.h"
 #include "manager/FileManager.h"
 #include "manager/file/FileExplorer.h"
 #include "manager/res/ImageResource.h"

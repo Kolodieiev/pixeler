@@ -1,6 +1,6 @@
 ### Сервер зображення (`CameraServer`)
 
-`pixeler::CameraServer` (`#include "lib/server/CameraServer/CameraServer.h"`) надає незалежний від камери вебінтерфейс через `HttpServer`. Він не підключається до Wi-Fi, не ініціалізує пристрої, не змінює зображення та не зберігає налаштування у флеш-пам'яті. Джерелом може бути камера, згенерований кадр або статичне зображення.
+`pixeler::CameraServer` (`#include "lib/server/camera/CameraServer.h"`) надає незалежний від камери вебінтерфейс через `HttpServer`. Він не підключається до Wi-Fi, не ініціалізує пристрої, не змінює зображення та не зберігає налаштування у флеш-пам'яті. Джерелом може бути камера, згенерований кадр або статичне зображення.
 
 #### Запуск
 
@@ -11,7 +11,7 @@
 ```cpp
 #include <Arduino.h>
 #include <WiFi.h>
-#include "lib/server/CameraServer/CameraServer.h"
+#include "lib/server/camera/CameraServer.h"
 
 static constexpr char PLACEHOLDER[] =
     "<svg xmlns='http://www.w3.org/2000/svg' width='640' height='480'>"
