@@ -25,7 +25,7 @@
 #error "Клавіатура не може бути підключена до звичайної ESP32"
 #endif  // defined(CONFIG_IDF_TARGET_ESP32)
 
-#include "usb-host/EspUsbHost.h"
+#include "driver/usb/UsbTypes.h"
 #endif  // #if defined(KEYBOARD_SUPPORT)
 
 namespace pixeler
@@ -238,12 +238,12 @@ namespace pixeler
     std::unordered_map<BtnID, Button> _buttons BUTTONS_TMPL;
 
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
-    EspUsbHost* _usb{nullptr};
     SemaphoreHandle_t _key_handler_mtx{nullptr};
     KeyPressedHandler _key_pressed_handler{nullptr};
     void* _key_pressed_arg{nullptr};
     KeyReleasedHandler _key_released_handler{nullptr};
     void* _key_released_arg{nullptr};
+    bool _usb_keyboard_attached{false};
 
     void updateUsbHostState();
 #endif

@@ -16,6 +16,7 @@
 #include "context/reader/ReaderContext.h"
 #include "lib/qr/QR_Gen.h"
 #include "manager/SettingsManager.h"
+#include "manager/UsbManager.h"
 #include "manager/WiFiManager.h"
 #include "manager/res/BmpLoader.h"
 #include "manager/res/JpegLoader.h"
@@ -93,6 +94,39 @@ static const char STR_BMP_EXT[] = ".bmp";
 
 static const char STR_SET_WALLPP[] = "На шпалери";
 static const char STR_BACK_IMPORT[] = "Отримати у фоні";
+static constexpr char STR_USB_STORAGE[] = "USB-диск";
+static constexpr char STR_SD_STORAGE[] = "SD-карта";
+static constexpr char STR_USB_EJECT[] = "Від'єднати USB";
+static constexpr char STR_CARD_READER[] = "Кардрідер";
+static constexpr char STR_USB_WAIT_STATUS[] = "Підключіть накопичувач";
+static constexpr char STR_USB_WAIT_SUB[] = "Вставте USB-флешку або\nкардрідер у порт USB";
+static constexpr char STR_USB_WAIT_HINT[] = "BACK - скасувати";
+static constexpr char STR_CARD_READER_STATUS[] = "SD-карта підключена";
+static constexpr char STR_CARD_READER_SUB[] = "Карта доступна як USB-диск.\nПеред виходом виконайте\nбезпечне вилучення.";
+static constexpr char STR_CARD_READER_DIRTY[] = "Перевірте карту на помилки!";
+static constexpr char STR_CARD_READER_DIRTY_SUB[] =
+    "Попередній вихід був аварійним.\n"
+    "Linux: sudo umount /dev/sdX1\n"
+    "sudo fsck.vfat -a /dev/sdX1\n"
+    "Win: chkdsk X: /f";
+static constexpr char STR_CARD_READER_EJECT_WARN[] = "Спочатку відключіть на ПК!";
+static constexpr char STR_CARD_READER_EJECT_SUB[] = "Виконайте безпечне відключення\nв системі ПК, інакше можлива\nвтрата даних.";
+static constexpr char STR_CARD_READER_FORCE_HINT[] = "BACK ще раз - вийти примусово";
+static constexpr char STR_CARD_READER_EJECTED[] = "Диск відключено";
+static constexpr char STR_CARD_READER_EJECTED_SUB[] = "Можна вийти з режиму\nкардрідера.";
+static constexpr char STR_CARD_READER_EJECTED_DIRTY_SUB[] = "Диск відключено, але на карті\nзалишилася позначка помилки.";
+static constexpr char STR_CARD_READER_HINT[] = "Відключіть на ПК, потім BACK";
+static constexpr char STR_CARD_READER_EXIT_HINT[] = "Натисніть BACK для виходу";
+static constexpr char STR_USB_DISCONNECTED[] = "USB від'єднано";
+static constexpr char STR_USB_PREFIX[] = "[USB ";
+static constexpr uint16_t USB_CARD_MARGIN{14};
+static constexpr uint16_t USB_CARD_HEIGHT{64};
+static constexpr uint8_t USB_CARD_TOP_GAP{10};
+static constexpr uint8_t USB_CARD_RADIUS{12};
+static constexpr uint8_t USB_CARD_H_PADDING{10};
+static constexpr uint8_t USB_HEADER_PADDING{8};
+static constexpr uint8_t USB_SUB_GAP{8};
+static constexpr uint8_t USB_HINT_PADDING{6};
 
 /**
  * @brief Перевіряє підтримку текстовим редактором.
@@ -229,6 +263,11 @@ FilesContext::FilesContext()
 
 FilesContext::~FilesContext()
 {
+  if (_usb.isCardReaderActive())
+    _usb.stopCardReader();
+  else if (_usb.isMscHostEnabled())
+    _usb.disableMscHost();
+
   delete _dir_img;
   delete _ico_audio;
   delete _ico_txt;
@@ -480,6 +519,13 @@ void FilesContext::showContextMenu()
   import_back_toggle->setWidth(CONTEXT_TOGGLE_WIDTH);
   import_back_toggle->setHeight(CONTEXT_TOGGLE_HEIGHT);
   import_back_toggle->setCornerRadius(CONTEXT_TOGGLE_RADIUS);
+
+  addContextMenuItem(ID_ITEM_USB_STORAGE, _on_usb ? STR_SD_STORAGE : STR_USB_STORAGE);
+  if (_usb.isMscHostEnabled())
+    addContextMenuItem(ID_ITEM_USB_EJECT, STR_USB_EJECT);
+
+  if (!_server.isWorking() && !_fs.isWorking())
+    addContextMenuItem(ID_ITEM_CARD_READER, STR_CARD_READER);
 
   addContextMenuItem(ID_ITEM_UPDATE, STR_UPDATE);
   addContextMenuItem(ID_ITEM_SETTINGS, STR_PREFERENCES);
@@ -746,6 +792,19 @@ void FilesContext::handleTaskInput()
 
 void FilesContext::handleNavigationInput()
 {
+  if (_on_usb && !_fs.isUsbMounted())
+  {
+    if (FileManager::isUsbPath(_source_path.c_str()))
+    {
+      _source_path = STR_EMPTY;
+      _source_name = STR_EMPTY;
+    }
+
+    openSdStorage();
+    showToast(STR_USB_DISCONNECTED, TOAST_LENGTH_SHORT);
+    return;
+  }
+
   const Action action = readAction();
   switch (action)
   {
@@ -786,9 +845,13 @@ void FilesContext::handleNavigationInput()
         return;
       }
 
-      if (_explorer.openChild(_files[id - 1].getName()) != FileExplorer::OK)
+      const FileExplorer::Result open_res = _explorer.openChild(_files[id - 1].getName());
+      if (open_res != FileExplorer::OK)
       {
-        showResultToast(false);
+        if (_on_usb && (open_res == FileExplorer::READ_ERROR || open_res == FileExplorer::NOT_MOUNTED))
+          ejectUsbStorage();
+        else
+          showResultToast(false);
         return;
       }
 
@@ -894,6 +957,39 @@ void FilesContext::selectMenuItem()
     case ID_ITEM_PLAY_DIR:
       _gui_enabled = false;
       openContext(new Mp3Context(_explorer.getEntryPath(_files_list->getCurrItemText())));
+      break;
+
+    case ID_ITEM_USB_STORAGE:
+      hideContextMenu();
+      if (_on_usb)
+      {
+        openSdStorage();
+      }
+      else if (_fs.isUsbMounted())
+      {
+        openUsbStorage();
+      }
+      else if (_usb.enableMscHost())
+      {
+        if (_fs.isUsbMounted())
+          openUsbStorage();
+        else
+          showUsbWaitTmpl();
+      }
+      else
+      {
+        showResultToast(false);
+      }
+      break;
+
+    case ID_ITEM_USB_EJECT:
+      hideContextMenu();
+      ejectUsbStorage();
+      break;
+
+    case ID_ITEM_CARD_READER:
+      hideContextMenu();
+      startCardReader();
       break;
 
     default:
@@ -1064,7 +1160,7 @@ void FilesContext::updateFileInfo()
   _file_size_lbl->setText(size_text);
   _file_size_lbl->updateWidthToFit();
 
-  String pos = STR_POSITION_START;
+  String pos = _on_usb ? STR_USB_PREFIX : STR_POSITION_START;
   pos += id;
   pos += STR_ROOT;
   pos += _files.size();
@@ -1076,6 +1172,12 @@ void FilesContext::updateFileInfo()
 void FilesContext::openParentDirectory()
 {
   const String& path = _explorer.getPath();
+  if (_on_usb && path == FileManager::USB_MOUNTPOINT)
+  {
+    openSdStorage();
+    return;
+  }
+
   if (path == STR_ROOT)
   {
     openContext(new MenuContext());
@@ -1083,9 +1185,13 @@ void FilesContext::openParentDirectory()
   }
 
   const String previous_dir = path.substring(path.lastIndexOf('/') + 1);
-  if (_explorer.openParent() != FileExplorer::OK)
+  const FileExplorer::Result parent_res = _explorer.openParent();
+  if (parent_res != FileExplorer::OK)
   {
-    showResultToast(false);
+    if (_on_usb && (parent_res == FileExplorer::READ_ERROR || parent_res == FileExplorer::NOT_MOUNTED))
+      ejectUsbStorage();
+    else
+      showResultToast(false);
     return;
   }
 
@@ -1110,8 +1216,14 @@ uint16_t FilesContext::findEntryPosition(const String& name, uint16_t fallback) 
 
 void FilesContext::indexCurDir()
 {
-  if (_explorer.refresh() != FileExplorer::OK)
-    showResultToast(false);
+  const FileExplorer::Result result = _explorer.refresh();
+  if (result != FileExplorer::OK)
+  {
+    if (_on_usb && (result == FileExplorer::READ_ERROR || result == FileExplorer::NOT_MOUNTED))
+      ejectUsbStorage();
+    else
+      showResultToast(false);
+  }
 }
 
 void FilesContext::fillFilesTmpl(uint16_t file_pos)
@@ -1207,7 +1319,11 @@ void FilesContext::finishTaskState(bool result)
     _removal_pending = false;
   }
 
+  const bool was_on_usb = _on_usb;
   indexCurDir();
+  if (was_on_usb && !_on_usb)
+    return;
+
   showFilesTmpl();
   fillFilesTmpl(file_pos);
 }
@@ -1387,4 +1503,194 @@ void FilesContext::saveWallpaperSettings()
     showToast(STR_FAIL);
   else
     showToast(STR_SUCCESS);
+}
+
+void FilesContext::showUsbStatusTmpl(const char* title, const char* status, const char* subtitle, const char* hint, uint16_t accent_color, StateHandler handler)
+{
+  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+
+  Label* header = WidgetCreator::getWindowHeader(ID_USB_HEADER_LBL, title);
+  header->setFont(font_10x20);
+  header->setBackColor(THEME_NOTICE_BACK);
+  header->setBorderColor(THEME_CONTEXT_BORDER);
+  header->setBorder(true);
+  header->setPos(DISPLAY_CUTOUT, DISPLAY_CUTOUT);
+  header->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
+  header->setHeight(header->getCharHgt() + USB_HEADER_PADDING);
+  layout->addWidget(header);
+
+  _usb_hint_lbl = WidgetCreator::getWindowHeader(ID_USB_HINT_LBL, hint);
+  _usb_hint_lbl->setFont(font_6x12);
+  const uint16_t hint_height = _usb_hint_lbl->getCharHgt() + USB_HINT_PADDING;
+  _usb_hint_lbl->setHeight(hint_height);
+  _usb_hint_lbl->setPos(DISPLAY_CUTOUT, UI_HEIGHT - DISPLAY_CUTOUT - hint_height - UI_GAP);
+  layout->addWidget(_usb_hint_lbl);
+
+  _msg_lbl = new Label(ID_MSG_LBL);
+  _msg_lbl->setFont(font_9x15);
+  _msg_lbl->setText(status);
+  _msg_lbl->setTextColor(accent_color == THEME_CONTEXT_BORDER ? THEME_TEXT : accent_color);
+  _msg_lbl->setBackColor(THEME_NOTICE_BACK);
+  _msg_lbl->setBorderColor(accent_color);
+  _msg_lbl->setBorder(true);
+  _msg_lbl->setCornerRadius(USB_CARD_RADIUS);
+  _msg_lbl->setAlign(IWidget::ALIGN_CENTER);
+  _msg_lbl->setGravity(IWidget::GRAVITY_CENTER);
+  _msg_lbl->setHPadding(USB_CARD_H_PADDING);
+  _msg_lbl->setMultiline(true);
+  _msg_lbl->setWidth(UI_WIDTH - 2 * USB_CARD_MARGIN);
+  _msg_lbl->setHeight(USB_CARD_HEIGHT);
+  _msg_lbl->setPos(USB_CARD_MARGIN, header->getBottomYPos() + USB_CARD_TOP_GAP);
+
+  _usb_sub_lbl = WidgetCreator::getWindowHeader(ID_USB_SUB_LBL, subtitle);
+  _usb_sub_lbl->setFont(font_6x12);
+  _usb_sub_lbl->setTextColor(THEME_TEXT_ACCENT);
+  _usb_sub_lbl->setGravity(IWidget::GRAVITY_TOP);
+  _usb_sub_lbl->setHPadding(USB_CARD_H_PADDING);
+  _usb_sub_lbl->setMultiline(true);
+  const uint16_t sub_y = _msg_lbl->getBottomYPos() + USB_SUB_GAP;
+  _usb_sub_lbl->setPos(DISPLAY_CUTOUT, sub_y);
+  _usb_sub_lbl->setHeight(_usb_hint_lbl->getYPos() - sub_y - UI_GAP);
+
+  layout->addWidget(_msg_lbl);
+  layout->addWidget(_usb_sub_lbl);
+
+  _state_handler = handler;
+  setLayout(layout);
+}
+
+void FilesContext::updateUsbStatus(const char* status, const char* subtitle, const char* hint, uint16_t accent_color)
+{
+  _msg_lbl->setBorderColor(accent_color);
+  _msg_lbl->setTextColor(accent_color == THEME_CONTEXT_BORDER ? THEME_TEXT : accent_color);
+  _msg_lbl->setText(status);
+  _usb_sub_lbl->setText(subtitle);
+  _usb_hint_lbl->setText(hint);
+  getLayout()->drawForced();
+}
+
+void FilesContext::showUsbWaitTmpl()
+{
+  showUsbStatusTmpl(STR_USB_STORAGE, STR_USB_WAIT_STATUS, STR_USB_WAIT_SUB,
+                    STR_USB_WAIT_HINT, THEME_CONTEXT_BORDER, &FilesContext::handleUsbWaitInput);
+}
+
+void FilesContext::handleUsbWaitInput()
+{
+  if (_fs.isUsbMounted() || (_usb.isMscDeviceConnected() && _usb.mountMsc()))
+  {
+    openUsbStorage();
+    return;
+  }
+
+  if (readAction() == Action::BACK)
+  {
+    _usb.disableMscHost();
+    showFilesTmpl();
+    fillFilesTmpl();
+  }
+}
+
+void FilesContext::openUsbStorage()
+{
+  _dir_positions.clear();
+  if (_explorer.setRoot(FileManager::USB_MOUNTPOINT) != FileExplorer::OK)
+  {
+    showResultToast(false);
+    openSdStorage();
+    return;
+  }
+
+  _on_usb = true;
+  showFilesTmpl();
+  fillFilesTmpl();
+}
+
+void FilesContext::openSdStorage()
+{
+  _on_usb = false;
+  _dir_positions.clear();
+  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
+  {
+    showSDErrTmpl();
+    return;
+  }
+
+  showFilesTmpl();
+  fillFilesTmpl();
+}
+
+void FilesContext::ejectUsbStorage()
+{
+  if (FileManager::isUsbPath(_source_path.c_str()))
+  {
+    _source_path = STR_EMPTY;
+    _source_name = STR_EMPTY;
+  }
+
+  const bool was_on_usb = _on_usb;
+  if (was_on_usb)
+    openSdStorage();
+
+  _usb.disableMscHost();
+  showToast(STR_USB_DISCONNECTED, TOAST_LENGTH_SHORT);
+}
+
+void FilesContext::startCardReader()
+{
+  if (_server.isWorking() || _fs.isWorking())
+  {
+    showResultToast(false);
+    return;
+  }
+
+  if (_usb.isMscHostEnabled())
+    _usb.disableMscHost();
+
+  _on_usb = false;
+  _source_path = STR_EMPTY;
+  _source_name = STR_EMPTY;
+
+  if (!_usb.startCardReader())
+  {
+    showResultToast(false);
+    return;
+  }
+
+  _card_ejected_shown = false;
+  _card_exit_confirm = false;
+  const bool dirty = _usb.isCardReaderVolumeDirty();
+  showUsbStatusTmpl(STR_CARD_READER,
+                    dirty ? STR_CARD_READER_DIRTY : STR_CARD_READER_STATUS,
+                    dirty ? STR_CARD_READER_DIRTY_SUB : STR_CARD_READER_SUB,
+                    STR_CARD_READER_HINT,
+                    dirty ? THEME_ERROR : THEME_CONTEXT_BORDER,
+                    &FilesContext::handleCardReaderInput);
+}
+
+void FilesContext::handleCardReaderInput()
+{
+  if (!_card_ejected_shown && _usb.isCardReaderEjected())
+  {
+    _card_ejected_shown = true;
+    _card_exit_confirm = false;
+    const bool dirty = _usb.refreshCardReaderVolumeDirty();
+    updateUsbStatus(STR_CARD_READER_EJECTED,
+                    dirty ? STR_CARD_READER_EJECTED_DIRTY_SUB : STR_CARD_READER_EJECTED_SUB,
+                    STR_CARD_READER_EXIT_HINT,
+                    dirty ? THEME_ERROR : THEME_CONTEXT_BORDER);
+  }
+
+  if (readAction() != Action::BACK)
+    return;
+
+  if (_usb.isCardReaderConnected() && !_usb.isCardReaderEjected() && !_card_exit_confirm)
+  {
+    _card_exit_confirm = true;
+    updateUsbStatus(STR_CARD_READER_EJECT_WARN, STR_CARD_READER_EJECT_SUB, STR_CARD_READER_FORCE_HINT, THEME_ERROR);
+    return;
+  }
+
+  _usb.stopCardReader();
+  openSdStorage();
 }

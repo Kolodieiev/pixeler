@@ -1,5 +1,7 @@
 #include "Input.h"
 
+#include "manager/UsbManager.h"
+
 #include <stdexcept>
 
 #include "../../util/MutexGuard.h"
@@ -275,74 +277,48 @@ namespace pixeler
 
   void Input::updateUsbHostState()
   {
-    // TODO коли додасиш мишу, не забудь оновити цей метод
-
-    EspUsbHost* usb_to_delete = nullptr;
-    bool needCreate = false;
+    bool need_attach = false;
+    bool need_detach = false;
 
     xSemaphoreTake(_key_handler_mtx, portMAX_DELAY);
-    const bool hasAnyHandler = (_key_pressed_handler != nullptr) || (_key_released_handler != nullptr);
+    const bool has_any_handler = (_key_pressed_handler != nullptr) || (_key_released_handler != nullptr);
 
-    if (!hasAnyHandler)
+    if (!has_any_handler)
     {
       _key_pressed_arg = nullptr;
       _key_released_arg = nullptr;
-      if (_usb != nullptr)
+      if (_usb_keyboard_attached)
       {
-        usb_to_delete = _usb;
-        _usb = nullptr;
+        _usb_keyboard_attached = false;
+        need_detach = true;
       }
     }
-    else if (_usb == nullptr)
+    else if (!_usb_keyboard_attached)
     {
-      needCreate = true;
+      need_attach = true;
     }
     xSemaphoreGive(_key_handler_mtx);
 
-    // Видаляємо поза м'ютексом, щоб уникнути deadlock
-    if (usb_to_delete != nullptr)
+    if (need_detach)
     {
-      delete usb_to_delete;
+      _usb.detachKeyboard();
       return;
     }
 
-    // Створюємо і запускаємо поза м'ютексом
-    if (needCreate)
+    if (need_attach)
     {
-      EspUsbHost* usb = new EspUsbHost();
-      usb->onKeyboard(keyEventHandler, this);
-
-      usb->onDeviceConnected([](const EspUsbHostDeviceInfo& device)
-                             { espUsbHostPrint(device); });
-
-      usb->onDeviceDisconnected([](const EspUsbHostDeviceInfo& device)
-                                { espUsbHostPrint(device); });
-
-      const EspUsbHostConfig config{
-          .taskStackSize = 8 * 1024,
-          .taskPriority = 10,
-          .taskCore = 1,
-          .port = ESP_USB_HOST_PORT_DEFAULT};
-
-      if (!usb->begin(config))
-      {
-        log_e("USB-host begin failed: %s", usb->lastErrorName());
-      }
-      else
+      if (_usb.attachKeyboard(keyEventHandler, this))
       {
         xSemaphoreTake(_key_handler_mtx, portMAX_DELAY);
         if (_key_pressed_handler != nullptr || _key_released_handler != nullptr)
-        {
-          _usb = usb;
-          usb = nullptr;
-        }
+          _usb_keyboard_attached = true;
+        else
+          need_detach = true;
         xSemaphoreGive(_key_handler_mtx);
 
-        log_i("USB-host begin successfully");
+        if (need_detach)
+          _usb.detachKeyboard();
       }
-
-      if (usb != nullptr)
-        delete usb;
     }
   }
 
@@ -369,13 +345,7 @@ namespace pixeler
 
   void Input::setKeyboardLayout(EspUsbHostKeyboardLayout layout)
   {
-    if (!_usb)
-    {
-      log_e("USB-host не було ініціалізовано");
-      return;
-    }
-
-    _usb->setKeyboardLayout(layout);
+    _usb.setKeyboardLayout(layout);
   }
 
 #endif  // #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)

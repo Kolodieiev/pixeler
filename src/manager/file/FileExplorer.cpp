@@ -44,7 +44,8 @@ namespace pixeler
 
   FileExplorer::Result FileExplorer::readDirectory(const String& path, std::vector<FileInfo>& entries) const
   {
-    if (!_fs.isMounted())
+    const bool ready = FileManager::isUsbPath(path.c_str()) ? _fs.isUsbMounted() : _fs.isMounted();
+    if (!ready)
       return NOT_MOUNTED;
 
     if (!_fs.dirExistSilently(path.c_str()))
@@ -192,7 +193,8 @@ namespace pixeler
   {
     String normalized;
     const String destination = getEntryPath(name);
-    return normalize(source, normalized) && contains(normalized) && !destination.isEmpty() &&
+    const bool cross_storage = FileManager::isUsbPath(source.c_str()) != FileManager::isUsbPath(destination.c_str());
+    return normalize(source, normalized) && (cross_storage || contains(normalized)) && !destination.isEmpty() &&
         !_fs.existsSilently(destination.c_str()) && _fs.startCopyingFile(normalized.c_str(), destination.c_str());
   }
 
@@ -200,6 +202,9 @@ namespace pixeler
   {
     String normalized;
     const String destination = getEntryPath(name);
+    if (FileManager::isUsbPath(source.c_str()) != FileManager::isUsbPath(destination.c_str()))
+      return false;
+
     return normalize(source, normalized) && contains(normalized) && normalized != _root &&
         !destination.isEmpty() && !_fs.existsSilently(destination.c_str()) &&
         _fs.rename(normalized.c_str(), destination.c_str());

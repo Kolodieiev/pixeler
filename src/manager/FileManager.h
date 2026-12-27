@@ -26,8 +26,25 @@ namespace pixeler
   class FileManager
   {
   public:
+    static constexpr char SD_MOUNTPOINT[] = "/sd";
+    static constexpr char USB_MOUNTPOINT[] = "/usb";
+
+    struct RawBlockAccess
+    {
+      uint32_t sector_count{0};
+      uint32_t sector_size{0};
+    };
+
     using TaskDoneHandler = std::function<void(bool result, void* arg)>;
     using CopyProgressHandler = std::function<void(uint8_t progress, void* arg)>;
+
+    /**
+     * @brief Перевіряє, чи вказує шлях на примонтований USB-накопичувач.
+     *
+     * @param path Шлях до файлу або каталогу.
+     * @return true, якщо шлях дорівнює "/usb" або починається з "/usb/", інакше false.
+     */
+    static bool isUsbPath(const char* path);
 
     /**
      * @brief Формує повний шлях до path, з урахуванням точки монтування.
@@ -417,6 +434,62 @@ namespace pixeler
      */
     bool isMounted() const;
 
+    /**
+     * @brief Перевіряє, чи примонтовано зовнішній USB-накопичувач.
+     *
+     * @return true, якщо USB-накопичувач примонтовано за точкою /usb, інакше false.
+     */
+    bool isUsbMounted() const;
+
+    /**
+     * @brief Оновлює внутрішній прапорець доступності USB-накопичувача.
+     * Призначений для виклику з UsbManager.
+     *
+     * @param mounted true після успішного монтування /usb, false після відмонтування.
+     */
+    void __setUsbMounted(bool mounted);
+
+    /**
+     * @brief Переводить SD-карту в режим прямого блокового доступу для USB-кардрідера.
+     * Відмонтовує FATFS, перевіряє відсутність відкритих файлів і фонових задач.
+     *
+     * @param[out] out_info Кількість та розмір секторів SD-карти у разі успіху.
+     * @return true, якщо блоковий доступ захоплено, інакше false.
+     */
+    bool acquireRawBlockAccess(RawBlockAccess& out_info);
+
+    /**
+     * @brief Читає сирі сектори SD-карти в режимі кардрідера.
+     *
+     * @param lba Номер початкового сектора.
+     * @param[out] buffer Буфер для прочитаних даних.
+     * @param sector_count Кількість секторів.
+     * @return true, якщо читання успішне, інакше false.
+     */
+    bool readRawSectors(uint32_t lba, uint8_t* buffer, uint32_t sector_count);
+
+    /**
+     * @brief Записує сирі сектори SD-карти в режимі кардрідера.
+     *
+     * @param lba Номер початкового сектора.
+     * @param buffer Буфер із даними для запису.
+     * @param sector_count Кількість секторів.
+     * @return true, якщо запис успішний, інакше false.
+     */
+    bool writeRawSectors(uint32_t lba, const uint8_t* buffer, uint32_t sector_count);
+
+    /**
+     * @brief Перевіряє прапор некоректного відмонтування (dirty bit) на FAT32-розділі в режимі кардрідера.
+     *
+     * @return true, якщо виявлено встановлений dirty bit на FAT32; false інакше або при помилці читання.
+     */
+    bool isRawFat32Dirty();
+
+    /**
+     * @brief Завершує режим прямого блокового доступу й повторно монтує FATFS на SD-карті.
+     */
+    void releaseRawBlockAccess();
+
     /** @brief Створює менеджер без примонтованої карти. */
     FileManager();
     FileManager(const FileManager&) = delete;
@@ -430,6 +503,7 @@ namespace pixeler
     {
       UNMOUNTED,
       READY,
+      BUSY_USB,
       UNMOUNTING,
       RESTARTING
     };
@@ -625,6 +699,13 @@ namespace pixeler
     void unmountCardUnlocked();
 
     /**
+     * @brief Перевіряє, чи доступний хоча б один примонтований носій (SD або USB).
+     *
+     * @return true, якщо SD або USB примонтовано, інакше false.
+     */
+    bool isStorageReadyUnlocked() const;
+
+    /**
      * @brief Перевіряє доступність кореневого каталогу під захопленим м'ютексом.
      *
      * @return true, якщо кореневий каталог доступний, інакше false.
@@ -661,6 +742,7 @@ namespace pixeler
     std::atomic<Task> _active_task{Task::IDLE};
     std::atomic<bool> _is_canceled{false};
     std::atomic<bool> _last_task_result{true};
+    std::atomic<bool> _usb_mounted{false};
   };
 
   /**

@@ -1,7 +1,9 @@
 #include "FileManager.h"
 
+#include <diskio.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ff.h>
 #include <sd_diskio.h>
 #include <unistd.h>
 
@@ -14,10 +16,7 @@
 #include "util/string_util.h"
 
 #ifdef SD_TYPE_MMC
-// clang-format off
-#include <ff.h>
 #include <diskio_sdmmc.h>
-// clang-format on
 #include <driver/sdmmc_default_configs.h>
 #include <driver/sdmmc_defs.h>
 #include <driver/sdmmc_host.h>
@@ -48,6 +47,7 @@ namespace pixeler
   static constexpr unsigned long POWER_DELAY_MS = 200;
   static constexpr unsigned long MOUNT_DELAY_MS = 10;
   static constexpr uint8_t INVALID_DRIVE = 0xFF;
+  static constexpr uint32_t DEFAULT_SECTOR_SIZE = 512;
   static constexpr uint8_t COPY_COMPLETE = 100;
   static constexpr uint32_t MAX_FILENAME_SUFFIX = UINT16_MAX;
   static constexpr size_t WRITE_BLOCK_SIZE = 16 * 1024;
@@ -56,7 +56,7 @@ namespace pixeler
   static constexpr size_t INITIAL_INDEX_CAPACITY = 40;
   static constexpr mode_t FILE_PERMISSIONS = 0666;
   static constexpr mode_t DIR_PERMISSIONS = 0777;
-  static constexpr char ROOT_PATH[] = SD_MOUNTPOINT "/";
+  static constexpr char ROOT_PATH[] = "/sd/";
   static constexpr char PATH_SEPARATOR = '/';
   static constexpr char CURRENT_DIR[] = ".";
   static constexpr char PARENT_DIR[] = "..";
@@ -138,7 +138,13 @@ namespace pixeler
    */
   static bool isRemovalPathSafe(const char* path)
   {
-    if (!path || *path != PATH_SEPARATOR)
+    if (!path)
+      return false;
+
+    if (FileManager::isUsbPath(path))
+      path += sizeof(FileManager::USB_MOUNTPOINT) - 1;
+
+    if (*path != PATH_SEPARATOR)
       return false;
 
     bool has_name = false;
@@ -182,10 +188,41 @@ namespace pixeler
   {
   }
 
+  bool FileManager::isUsbPath(const char* path)
+  {
+    if (!path)
+      return false;
+
+    static constexpr size_t USB_LEN = sizeof(USB_MOUNTPOINT) - 1;
+    return std::strncmp(path, USB_MOUNTPOINT, USB_LEN) == 0 &&
+        (path[USB_LEN] == '\0' || path[USB_LEN] == PATH_SEPARATOR);
+  }
+
+  bool FileManager::isUsbMounted() const
+  {
+    return _usb_mounted.load();
+  }
+
+  void FileManager::__setUsbMounted(bool mounted)
+  {
+    _usb_mounted = mounted;
+  }
+
+  bool FileManager::isStorageReadyUnlocked() const
+  {
+    return _card_state == CardState::READY || _usb_mounted.load();
+  }
+
   String FileManager::makeFullPath(const char* path)
   {
+    if (!path)
+      return emptyString;
+
+    if (isUsbPath(path))
+      return String(path);
+
     String full_path = SD_MOUNTPOINT;
-    if (!path || !full_path || !full_path.concat(path))
+    if (!full_path || !full_path.concat(path))
       return emptyString;
 
     return full_path;
@@ -231,7 +268,7 @@ namespace pixeler
 
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
-    return _card_state == CardState::READY && stat(full_path.c_str(), &out_stat) == 0;
+    return isStorageReadyUnlocked() && stat(full_path.c_str(), &out_stat) == 0;
   }
 
   size_t FileManager::getFileSize(const char* path)
@@ -308,7 +345,7 @@ namespace pixeler
 
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
-    if (_card_state != CardState::READY)
+    if (!isStorageReadyUnlocked())
       return false;
 
     if (mkdir(full_path.c_str(), DIR_PERMISSIONS) == 0)
@@ -341,7 +378,7 @@ namespace pixeler
 
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
-    if (_card_state != CardState::READY)
+    if (!isStorageReadyUnlocked())
       return false;
 
     struct stat target_info;
@@ -404,7 +441,7 @@ namespace pixeler
 
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
-    if (_card_state != CardState::READY)
+    if (!isStorageReadyUnlocked())
       return 0;
 
     const int fd = open(full_path.c_str(), O_RDONLY);
@@ -433,7 +470,7 @@ namespace pixeler
       return 0;
 
     MutexGuard lock(_sd_mutex);
-    if (_card_state != CardState::READY)
+    if (!isStorageReadyUnlocked())
       return 0;
 
     return readUnlocked(fileno(file), out_buffer, len, seek_pos);
@@ -502,7 +539,7 @@ namespace pixeler
 
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
-    if (_card_state != CardState::READY)
+    if (!isStorageReadyUnlocked())
       return 0;
 
     const int fd = open(full_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, FILE_PERMISSIONS);
@@ -543,7 +580,7 @@ namespace pixeler
     }
 
     MutexGuard lock(_sd_mutex);
-    if (_card_state != CardState::READY)
+    if (!isStorageReadyUnlocked())
       return 0;
 
     return writeBlocksUnlocked(fileno(file), buffer, len);
@@ -584,7 +621,7 @@ namespace pixeler
 
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
-    if (_card_state != CardState::READY)
+    if (!isStorageReadyUnlocked())
       return nullptr;
 
     FILE* file = fopen(full_path.c_str(), mode);
@@ -603,7 +640,7 @@ namespace pixeler
 
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
-    if (_card_state != CardState::READY)
+    if (!isStorageReadyUnlocked())
       return false;
 
     const auto entry = std::find(_open_files.begin(), _open_files.end(), file);
@@ -629,7 +666,7 @@ namespace pixeler
       return false;
 
     MutexGuard lock(_sd_mutex);
-    if (_card_state != CardState::READY)
+    if (!isStorageReadyUnlocked())
       return false;
 
     if (lseek(fileno(file), pos, mode) == -1)
@@ -647,7 +684,7 @@ namespace pixeler
       return -1;
 
     MutexGuard lock(_sd_mutex);
-    return _card_state == CardState::READY ? lseek(fileno(file), 0, SEEK_CUR) : -1;
+    return isStorageReadyUnlocked() ? lseek(fileno(file), 0, SEEK_CUR) : -1;
   }
 
   size_t FileManager::getPos(FILE* file)
@@ -696,7 +733,7 @@ namespace pixeler
     {
       MutexGuard lock(_ACCESS_MUTEX);
       const auto bus = lockBus();
-      if (_card_state != CardState::READY)
+      if (!isStorageReadyUnlocked())
         return false;
 
       DIR* dir = opendir(full_path.c_str());
@@ -816,7 +853,7 @@ namespace pixeler
       return false;
 
     portENTER_CRITICAL(&_state_lock);
-    const bool can_start = _card_state == CardState::READY && !isWorking();
+    const bool can_start = isStorageReadyUnlocked() && !isWorking();
     if (can_start)
     {
       _is_canceled = false;
@@ -995,7 +1032,7 @@ namespace pixeler
 
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
-    return _card_state == CardState::READY && rmFileUnlocked(full_path.c_str());
+    return isStorageReadyUnlocked() && rmFileUnlocked(full_path.c_str());
   }
 
   bool FileManager::rmFileUnlocked(const char* path)
@@ -1020,7 +1057,7 @@ namespace pixeler
       return false;
 
     portENTER_CRITICAL(&_state_lock);
-    const bool ready = _card_state == CardState::READY;
+    const bool ready = isStorageReadyUnlocked();
     if (ready)
     {
       ++_active_removals;
@@ -1542,6 +1579,250 @@ namespace pixeler
 
     if (_card_state != CardState::RESTARTING)
       _sd_mutex = _ACCESS_MUTEX;
+  }
+
+  bool FileManager::acquireRawBlockAccess(RawBlockAccess& out_info)
+  {
+    out_info = {};
+    if (xSemaphoreTake(_ACCESS_MUTEX, 0) != pdTRUE)
+    {
+      log_w("%s", UNMOUNT_BUSY);
+      return false;
+    }
+
+    const size_t open_files = _open_files.size();
+    portENTER_CRITICAL(&_state_lock);
+    const bool busy = _card_state != CardState::READY || _active_removals != 0 || isWorking() || open_files != 0;
+    if (!busy)
+      _card_state = CardState::BUSY_USB;
+    portEXIT_CRITICAL(&_state_lock);
+
+    if (busy)
+    {
+      xSemaphoreGive(_ACCESS_MUTEX);
+      log_w("%s", UNMOUNT_BUSY);
+      return false;
+    }
+
+    bool ok = false;
+    {
+      const auto bus = lockBus();
+#ifdef SD_TYPE_SPI
+      if (sdcard_unmount(_pdrv) == 0)
+      {
+        DWORD sector_count = 0;
+        WORD sector_size = DEFAULT_SECTOR_SIZE;
+        if (ff_disk_initialize(_pdrv) == 0 &&
+            ff_disk_ioctl(_pdrv, GET_SECTOR_COUNT, &sector_count) == RES_OK && sector_count > 0)
+        {
+          if (ff_disk_ioctl(_pdrv, GET_SECTOR_SIZE, &sector_size) != RES_OK || sector_size == 0)
+            sector_size = DEFAULT_SECTOR_SIZE;
+
+          out_info.sector_count = static_cast<uint32_t>(sector_count);
+          out_info.sector_size = static_cast<uint32_t>(sector_size);
+          ok = true;
+        }
+        else
+        {
+          sdcard_uninit(_pdrv);
+          _pdrv = INVALID_DRIVE;
+          mountCardUnlocked();
+        }
+      }
+#else
+      unmountCardUnlocked();
+      delay(MOUNT_DELAY_MS);
+
+      const sdmmc_slot_config_t slot = makeSlotConfig();
+      sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+      host.max_freq_khz = SDMMC_FREQ;
+      host.slot = SDMMC_SLOT;
+#ifdef SDMMC_MODE_1_BIT
+      host.flags = SDMMC_HOST_FLAG_1BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
+#else
+      host.flags = SDMMC_HOST_FLAG_4BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
+#endif
+
+#if SOC_SDMMC_IO_POWER_EXTERNAL && defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+      const sd_pwr_ctrl_ldo_config_t ldo_config = {.ldo_chan_id = SDMMC_POWER_CHANNEL};
+      const bool pwr_ok = sd_pwr_ctrl_new_on_chip_ldo(&ldo_config, &host.pwr_ctrl_handle) == ESP_OK;
+#else
+      const bool pwr_ok = true;
+#endif
+      if (pwr_ok)
+      {
+        enableSdPower();
+        if (host.init() == ESP_OK)
+        {
+          if (sdmmc_host_init_slot(SDMMC_SLOT, &slot) == ESP_OK)
+          {
+            _card = static_cast<sdmmc_card_t*>(malloc(sizeof(sdmmc_card_t)));
+            if (_card && sdmmc_card_init(&host, _card) == ESP_OK)
+            {
+              out_info.sector_count = _card->csd.capacity;
+              out_info.sector_size = _card->csd.sector_size ? _card->csd.sector_size : DEFAULT_SECTOR_SIZE;
+              ok = out_info.sector_count > 0;
+            }
+
+            if (!ok)
+            {
+              free(_card);
+              _card = nullptr;
+            }
+          }
+
+          if (!ok)
+            sdmmc_host_deinit();
+        }
+
+#if SOC_SDMMC_IO_POWER_EXTERNAL && defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+        if (!ok && host.pwr_ctrl_handle)
+          sd_pwr_ctrl_del_on_chip_ldo(host.pwr_ctrl_handle);
+#endif
+      }
+
+      if (!ok)
+        mountCardUnlocked();
+#endif
+    }
+
+    if (!ok)
+      _card_state = isMountedUnlocked() ? CardState::READY : CardState::UNMOUNTED;
+
+    xSemaphoreGive(_ACCESS_MUTEX);
+    return ok;
+  }
+
+  bool FileManager::readRawSectors(uint32_t lba, uint8_t* buffer, uint32_t sector_count)
+  {
+    if (!buffer || sector_count == 0)
+      return false;
+
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    if (_card_state != CardState::BUSY_USB)
+      return false;
+
+#ifdef SD_TYPE_SPI
+    return _pdrv != INVALID_DRIVE && ff_disk_read(_pdrv, buffer, lba, sector_count) == RES_OK;
+#else
+    return _card && sdmmc_read_sectors(_card, buffer, lba, sector_count) == ESP_OK;
+#endif
+  }
+
+  bool FileManager::writeRawSectors(uint32_t lba, const uint8_t* buffer, uint32_t sector_count)
+  {
+    if (!buffer || sector_count == 0)
+      return false;
+
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    if (_card_state != CardState::BUSY_USB)
+      return false;
+
+#ifdef SD_TYPE_SPI
+    return _pdrv != INVALID_DRIVE && ff_disk_write(_pdrv, buffer, lba, sector_count) == RES_OK;
+#else
+    return _card && sdmmc_write_sectors(_card, buffer, lba, sector_count) == ESP_OK;
+#endif
+  }
+
+  bool FileManager::isRawFat32Dirty()
+  {
+    uint8_t sector[DEFAULT_SECTOR_SIZE];
+    if (!readRawSectors(0, sector, 1))
+      return false;
+
+    if (sector[510] != 0x55 || sector[511] != 0xAA)
+      return false;
+
+    uint32_t vbr_lba = 0;
+    const bool is_superfloppy = std::memcmp(sector + 82, "FAT32   ", 8) == 0;
+    if (!is_superfloppy)
+    {
+      bool found = false;
+      for (uint8_t i = 0; i < 4; ++i)
+      {
+        const uint8_t* entry = sector + 446 + i * 16;
+        const uint8_t part_type = entry[4];
+        if (part_type == 0x0B || part_type == 0x0C)
+        {
+          vbr_lba = static_cast<uint32_t>(entry[8]) |
+              (static_cast<uint32_t>(entry[9]) << 8) |
+              (static_cast<uint32_t>(entry[10]) << 16) |
+              (static_cast<uint32_t>(entry[11]) << 24);
+          found = vbr_lba > 0;
+          break;
+        }
+      }
+
+      if (!found || !readRawSectors(vbr_lba, sector, 1))
+        return false;
+
+      if (sector[510] != 0x55 || sector[511] != 0xAA || std::memcmp(sector + 82, "FAT32   ", 8) != 0)
+        return false;
+    }
+
+    if ((sector[65] & 0x01u) != 0)
+      return true;
+
+    const uint16_t rsvd_sec_cnt = static_cast<uint16_t>(sector[14]) |
+        (static_cast<uint16_t>(sector[15]) << 8);
+    if (rsvd_sec_cnt == 0 || !readRawSectors(vbr_lba + rsvd_sec_cnt, sector, 1))
+      return false;
+
+    const uint32_t fat1 = static_cast<uint32_t>(sector[4]) |
+        (static_cast<uint32_t>(sector[5]) << 8) |
+        (static_cast<uint32_t>(sector[6]) << 16) |
+        (static_cast<uint32_t>(sector[7]) << 24);
+    return (fat1 & 0x08000000u) == 0;
+  }
+
+  void FileManager::releaseRawBlockAccess()
+  {
+    MutexGuard lock(_ACCESS_MUTEX);
+    if (_card_state != CardState::BUSY_USB)
+      return;
+
+    bool mounted = false;
+    {
+      const auto bus = lockBus();
+#ifdef SD_TYPE_SPI
+      sdcard_uninit(_pdrv);
+      _pdrv = INVALID_DRIVE;
+      mounted = mountCardUnlocked();
+#else
+      if (_card)
+      {
+#if SOC_SDMMC_IO_POWER_EXTERNAL && defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+        sd_pwr_ctrl_handle_t power = _card->host.pwr_ctrl_handle;
+#endif
+        sdmmc_host_deinit();
+#if SOC_SDMMC_IO_POWER_EXTERNAL && defined(SDMMC_POWER_CHANNEL) && SDMMC_POWER_CHANNEL != GPIO_NUM_NC
+        if (power)
+          sd_pwr_ctrl_del_on_chip_ldo(power);
+#endif
+        free(_card);
+        _card = nullptr;
+      }
+
+      delay(MOUNT_DELAY_MS);
+      mounted = mountCardUnlocked();
+#endif
+      if (mounted)
+      {
+        delay(MOUNT_DELAY_MS);
+        mounted = _pdrv != INVALID_DRIVE && isMountedUnlocked();
+        if (!mounted)
+          unmountCardUnlocked();
+      }
+    }
+
+    _card_state = mounted ? CardState::READY : CardState::UNMOUNTED;
+    if (mounted)
+      log_i("%s", MOUNT_SUCCESS);
+    else
+      log_e("%s", MOUNT_CHECK_ERROR);
   }
 
   FileManager _fs;

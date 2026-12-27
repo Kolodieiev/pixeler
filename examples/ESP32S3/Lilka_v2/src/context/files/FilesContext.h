@@ -54,6 +54,9 @@ private:
     ID_SIZE_LBL,
     ID_FILE_POS_LBL,
     ID_CONTEXT_SCROLLBAR,
+    ID_USB_HEADER_LBL,
+    ID_USB_SUB_LBL,
+    ID_USB_HINT_LBL,
   };
 
   enum ItemId : uint8_t
@@ -76,6 +79,9 @@ private:
     ID_ITEM_PLAY_DIR,
     ID_ITEM_SETTINGS,
     ID_ITEM_SHOW_HIDDEN,
+    ID_ITEM_USB_STORAGE,
+    ID_ITEM_USB_EJECT,
+    ID_ITEM_CARD_READER,
   };
 
   using StateHandler = void (FilesContext::*)();
@@ -129,6 +135,49 @@ private:
 
   /** @brief Обробляє скасування та оновлює повідомлення файлової операції. */
   void handleTaskInput();
+
+  /** @brief Очікує монтування USB-накопичувача або скасування за BACK. */
+  void handleUsbWaitInput();
+
+  /** @brief Обробляє вихід із режиму USB-кардрідера за натисканням BACK. */
+  void handleCardReaderInput();
+
+  /** @brief Перемикає провідник на примонтований USB-накопичувач. */
+  void openUsbStorage();
+
+  /** @brief Перемикає провідник на внутрішню SD-карту. */
+  void openSdStorage();
+
+  /**
+   * @brief Показує оформлений екран стану USB (кардрідер або очікування накопичувача).
+   *
+   * @param title Заголовок екрана.
+   * @param status Текст поточного стану в центральній картці.
+   * @param subtitle Додаткове пояснення під карткою або порожній рядок.
+   * @param hint Підказка керування внизу екрана.
+   * @param accent_color Колір рамки й акценту картки (RGB565).
+   * @param handler Обробник вводу для активного стану.
+   */
+  void showUsbStatusTmpl(const char* title, const char* status, const char* subtitle, const char* hint, uint16_t accent_color, StateHandler handler);
+
+  /**
+   * @brief Оновлює текст і кольоровий акцент екрана стану USB.
+   *
+   * @param status Основний текст картки.
+   * @param subtitle Пояснення під карткою.
+   * @param hint Нижня підказка керування.
+   * @param accent_color Колір рамки та тексту картки (RGB565).
+   */
+  void updateUsbStatus(const char* status, const char* subtitle, const char* hint, uint16_t accent_color);
+
+  /** @brief Показує екран очікування підключення USB-накопичувача. */
+  void showUsbWaitTmpl();
+
+  /** @brief Запускає режим USB-кардрідера та показує екран стану. */
+  void startCardReader();
+
+  /** @brief Безпечно відмонтовує USB-накопичувач і вимикає MSC Host. */
+  void ejectUsbStorage();
 
   /** @brief Створює екран списку з інформацією про файл. */
   void showFilesTmpl();
@@ -315,6 +364,8 @@ private:
   Image* _ico_img{nullptr};
   Image* _ico_jar{nullptr};
   Label* _msg_lbl{nullptr};
+  Label* _usb_sub_lbl{nullptr};
+  Label* _usb_hint_lbl{nullptr};
   uint16_t* _qr_img_buff{nullptr};
   FixedMenu* _context_menu{nullptr};
   FixedMenu* _settings_menu{nullptr};
@@ -339,4 +390,7 @@ private:
   InputKeyboard _input_keyboard;
   bool _canceling{false};
   bool _removal_pending{false};
+  bool _on_usb{false};
+  bool _card_ejected_shown{false};
+  bool _card_exit_confirm{false};
 };
