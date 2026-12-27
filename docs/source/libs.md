@@ -14,7 +14,9 @@
 | **`lua/`** | Вбудована віртуальна машина Lua 5.4.8 із доступом до GUI, SD, Wi-Fi, HTTP, I2C, UART та PWM. | [Lua](libs/lua.md) |
 | **`jme/`** | Власна реалізація Java ME (MIDP) на C++ для запуску `.jar`-ігор. | [Java ME (JME)](libs/jme.md) |
 | **`synth/`** | 8-голосний поліфонічний синтезатор із драм-машиною, секвенсорами, ефектами та varispeed-лупером. | [Синтезатор](libs/synth.md) |
-| **`audio/`** | Аудіодекодери (MP3, AAC, FLAC, AMR, WAV), аналоговий мікрофон, фільтри та візуалізатор спектра з NeoPixel. | [Аудіо та візуалізатор спектра](libs/audio.md) |
+| **`audio/`** | Аудіоплеєр (`Audio`, `AudioWorker`), декодери (MP3, AAC, FLAC, AMR, WAV) та аудіофільтри. | [Аудіо](libs/audio.md) |
+| **`microphone/`** | Захоплення аудіо з аналогового мікрофона (`AnalogMicrophone`) через `adc_continuous` та DMA. | [Аналоговий мікрофон](libs/microphone.md) |
+| **`visualizer/`** | 16-смуговий візуалізатор спектра (`SpectrumVisualizer`) на дисплеї та адресних стрічках NeoPixel. | [Візуалізатор спектра](libs/visualizer.md) |
 | **`map/`** | Офлайн-векторні мапи PMTiles v3 (`MapGenerator`, `MapController`, `MapWidget`) та інструменти генерації з OSM. | [Офлайн-мапа](libs/map.md) |
 | **`gps/`** | NMEA-приймачі `Neo6m`, `Atgm336h`, спільний інтерфейс `IGps` та фоновий сервіс `GpsService`. | [GPS-приймачі](libs/gps.md) |
 | **`lora/`** | Драйвери радіомодулів Ebyte (`LRE32`, `LRE220T`, `LRE22M`) за спільним інтерфейсом `ILoRa`. | [Радіомодулі LoRa](libs/lora.md) |
@@ -43,6 +45,8 @@ libs/lua.md
 libs/jme.md
 libs/synth.md
 libs/audio.md
+libs/microphone.md
+libs/visualizer.md
 libs/map.md
 libs/gps.md
 libs/lora.md
