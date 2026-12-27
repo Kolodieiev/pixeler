@@ -606,21 +606,25 @@ namespace pixeler
       _has_autoscroll = false;
       _has_autoscroll_in_focus = false;
 
+      const uint16_t pad = _h_padding + 1;
       _display.setTextWrap(true);
       if (_orientation == VERTICAL)
       {
-        if (_width > 2 && _height > 2)
+        if (_width > 2 && _height > pad * 2)
         {
-          _display.setTextBound(abs_x + 1, abs_y + 1, _width - 2, _height - 2);
-          _display.setCursor(abs_x + _char_hgt + 2, abs_y + _height - 1);
+          _display.setTextBound(abs_x + 1, abs_y + pad, _width - 2, _height - pad * 2);
+          _display.setCursor(abs_x + _char_hgt + 2, abs_y + _height - pad);
           _display.drawVerticalText(_text.c_str());
         }
       }
       else
       {
-        _display.setTextBound(abs_x + 1, abs_y + 1, _width - 1, _height - 1);
-        _display.setCursor(abs_x + 1, abs_y + _char_hgt + 2);
-        _display.print(_text.c_str());
+        if (_width > pad * 2 && _height > 2)
+        {
+          _display.setTextBound(abs_x + pad, abs_y + 1, _width - pad * 2, _height - 2);
+          _display.setCursor(abs_x + pad, abs_y + _char_hgt + 2);
+          _display.print(_text.c_str());
+        }
       }
       _display.resetTextBound();
       _display.setTextWrap(false);
