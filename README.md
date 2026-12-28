@@ -1,21 +1,16 @@
-<div align="center">
+# Pixeler
 
-# 🎨 Pixeler
-
-**Lightweight C++ GUI, Game & Firmware Framework for ESP32 / ESP32-S3 / ESP32-P4**  
-*Швидкий фреймворк для розробки прошивок, графічних інтерфейсів та ігор під мікроконтролери ESP32*
+Modular C++20 graphics, UI, and firmware framework for **ESP32**, **ESP32-S3**, **ESP32-S31**, and **ESP32-P4** microcontrollers (Arduino / pioarduino on FreeRTOS).
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0-green.svg)](library.json)
-[![Platform](https://img.shields.io/badge/platform-ESP32%20%7C%20ESP32--S3%20%7C%20ESP32--P4-orange.svg)](https://github.com/Kolodieiev/pixeler)
-[![Lua Support](https://img.shields.io/badge/scripting-Lua-2C2D72.svg)](https://github.com/Kolodieiev/pixeler)
-[![PC Simulator](https://img.shields.io/badge/simulator-pixeler4pc-purple.svg)](https://github.com/Kolodieiev/pixeler4pc)
+[![Version](https://img.shields.io/badge/version-1.0.0-informational.svg)](library.json)
+[![Targets](https://img.shields.io/badge/targets-ESP32%20%7C%20S3%20%7C%20S31%20%7C%20P4-4c566a.svg)](examples/)
 
-[**🇬🇧 English**](#-english) | [**🇺🇦 Українська**](#-українська) | [**📚 Documentation / Документація**](docs/) | [**💻 PC Simulator (`pixeler4pc`)**](https://github.com/Kolodieiev/pixeler4pc)
+[English](#english) | [Українська](#українська) | [Documentation](docs/) | [Examples](examples/) | [PC Simulator (pixeler4pc)](https://github.com/Kolodieiev/pixeler4pc)
 
 ---
 
-### 📸 Showcase / Приклади інтерфейсів та застосунків
+### Showcase
 
 | Animated Menu UI | System Settings | Text Input & Virtual Keyboard |
 | :---: | :---: | :---: |
@@ -23,75 +18,108 @@
 | **Lua Scripting Context** | **2D RPG Game Engine Demo** | **Chess Game on ESP32-S3** |
 | ![Pixeler ESP32 Lua Scripting Context](examples/ESP32S3/Perfect-Devboard/image/screenshot/context_lua.png) | ![Pixeler ESP32 2D RPG Game Demo](examples/ESP32S3/Perfect-Devboard/image/screenshot/rpg.png) | ![Pixeler ESP32 Chess Game UI](examples/ESP32S3/Perfect-Devboard/image/screenshot/chess1.png) |
 
-</div>
-
 ---
 
-## 🇬🇧 English
+## English
 
-**Pixeler** is a modular C++ graphics, UI, and firmware framework designed for **ESP32**, **ESP32-S3**, and **ESP32-P4** microcontrollers. Instead of writing low-level boilerplate code for display rendering, screen transitions, file systems, and hardware inputs from scratch, Pixeler provides a ready-to-use application architecture inspired by Android's `Activity` lifecycle.
+Pixeler provides an application architecture and hardware abstraction layer for building embedded firmware, graphical user interfaces, and games on Espressif MCUs. It handles display output (built on a heavily reworked and optimized `Arduino_GFX` fork), screen lifecycle management, input devices, filesystems, audio, and resource management so application code stays focused on logic.
 
-### ✨ Key Features
+### Core Capabilities
 
-* **📱 Context-Based Architecture:** Manage applications, games, and screens using isolated Contexts (`IContext`) with automatic memory allocation and cleanup on transitions.
-* **⚡ Rich UI Widgets & 2D Graphics:** Built on top of `Arduino_GFX`, offering ready-made UI widgets (menus, settings lists, textboxes with on-screen keyboards, dialogs) and smooth sprite rendering for 2D games (Chess, RPGs, etc.).
-* **🌙 Lua Scripting Support:** Run dynamic user scripts and contexts powered by **Lua** without reflashing the microcontroller.
-* **🖥️ Rapid Prototyping on PC ([pixeler4pc](https://github.com/Kolodieiev/pixeler4pc)):** Design, debug, and test your ESP32 graphical interfaces directly on your computer.
-* **🎮 Unified Hardware Abstractions:** Out-of-the-box support for mechanical buttons, touchscreens, keyboards, I2C GPIO expanders, SD cards, and audio playback.
-* **🤖 AI-Assisted Development Ready:** Includes [`AGENTS.md`](AGENTS.md) and structured documentation in [`docs/`](docs/) so AI coding assistants can generate valid Pixeler code immediately.
+* **Context-based lifecycle (`IContext`):** Screens, apps, and games run as isolated contexts (inspired by Android's `Activity` model). Resources are allocated only for the active context and released on transition.
+* **UI widget toolkit:** Pre-built widgets for menus, scrollable lists, settings screens, dialogs, progress indicators, textboxes, and on-screen keyboards.
+* **2D and 3D game engines (`src/lib/game/`):**
+  * **2D:** Scene and object management, sprite templates, tilemaps, triggers, collisions, and HUD overlay.
+  * **3D:** Software tiled Z-buffer rasterizer (`32x32` SRAM tiles), textured/flat/Gouraud shading, heightmap terrain, animated translucent water, vertex keyframe animation, spatial 3D audio, and a Blender/Blockbench `.glb` asset pipeline.
+* **Lua scripting (`src/lib/lua/`):** Execute user scripts and dynamic UI contexts from storage without reflashing the device.
+* **Peripheral and middleware modules (`src/driver/`, `src/lib/`):** Unified abstractions for displays, touchscreens, buttons, keyboards, I2C GPIO expanders, SD/LittleFS storage, I2S audio/WAV/synth, camera, GPS, LoRa, RTC, USB MSC, and local file servers.
+* **Desktop UI prototyping ([pixeler4pc](https://github.com/Kolodieiev/pixeler4pc)):** Develop and test graphical layouts on a PC before flashing to hardware.
 
-### 🛠️ Supported Hardware & Ecosystem
+### Supported Targets and Reference Examples
 
-| Target / Project | Description | Link |
+| MCU Family | Example Projects | Directory |
 | :--- | :--- | :--- |
-| **ESP32 / ESP32-S3 / ESP32-P4** | Core microcontroller families supported by Pixeler | [`src/`](src/) |
-| **Perfect-Devboard** | Reference firmware & apps for Universal ESP32-S3 + CH32 board | [`examples/ESP32S3/Perfect-Devboard`](examples/ESP32S3/Perfect-Devboard) |
-| **Lilka v2** | Alternative firmware built on Pixeler | [`examples/ESP32S3/Lilka_v2`](examples/ESP32S3/Lilka_v2) |
-| **pixeler4pc** | Ported GUI engine for fast desktop UI development | [`Kolodieiev/pixeler4pc`](https://github.com/Kolodieiev/pixeler4pc) |
+| **ESP32** | TTGO, 3248S035, ESP32-CAM | [`examples/ESP32`](examples/ESP32) |
+| **ESP32-S3** | Perfect-Devboard, Lilka v2, JC3248W535C | [`examples/ESP32S3`](examples/ESP32S3) |
+| **ESP32-S31** | WeActESP32S31A | [`examples/ESP32S31`](examples/ESP32S31) |
+| **ESP32-P4** | EV-Board, WT9932P4 | [`examples/ESP32P4`](examples/ESP32P4) |
 
-### 🚀 Quick Start (Pioarduino)
+### Repository Layout
 
-Add Pixeler to your `platformio.ini` or explore the ready-to-build firmware projects in [`examples/`](examples/):
-
-```ini
-lib_deps =
-    [https://github.com/Kolodieiev/pixeler.git](https://github.com/Kolodieiev/pixeler.git)
+```text
+src/
+├── bus/        # SPI, I2C, and peripheral bus wrappers
+├── context/    # IContext lifecycle and screen switching
+├── driver/     # Display, graphics (reworked Arduino_GFX fork), input, and touch drivers
+├── lib/        # Optional modules: 2D/3D game engines, Lua, audio, J2ME, sensors, servers
+├── manager/    # Filesystem, resource (BMP/PNG/JPG/WAV), settings, and Wi-Fi managers
+├── util/       # Image, math, and helper utilities
+└── widget/     # UI widgets (menus, lists, keyboards, textboxes, layouts)
+docs/           # Sphinx documentation sources
+examples/       # Board-specific firmware projects for ESP32 / S3 / S31 / P4
 ```
 
-Full setup instructions, driver configuration, and widget guides are available in the [**`docs/`**](docs/) directory.
+### Getting Started
+
+#### Requirements
+* **PlatformIO** with **pioarduino** (`platform-espressif32`)
+* **Arduino framework** with **C++20** (`-std=gnu++20`)
+
+#### Adding to a Project
+
+Reference Pixeler in your `platformio.ini`:
+
+```ini
+[env:esp32s3]
+platform = https://github.com/pioarduino/platform-espressif32/releases/download/61.04.00/platform-espressif32.zip
+framework = arduino
+build_flags =
+    -std=gnu++20
+lib_deps =
+    https://github.com/Kolodieiev/pixeler.git
+```
+
+For a complete hardware setup (pinouts, display configuration, partition tables, and working contexts), start from the projects in [`examples/`](examples/). The most complete and up-to-date reference firmwares are [Perfect-Devboard](examples/ESP32S3/Perfect-Devboard) and [Lilka v2](examples/ESP32S3/Lilka_v2).
+
+### Documentation and Conventions
+
+* Full documentation (setup, drivers, widgets, Lua API, 2D and 3D game engines) is located in [`docs/`](docs/).
+* Project coding style, memory constraints, and architectural rules are documented in [`AGENTS.md`](AGENTS.md).
 
 ---
 
-## 🇺🇦 Українська
+## Українська
 
-**Pixeler** — це модульний C++ фреймворк для швидкої розробки власних прошивок, графічних інтерфейсів (GUI) та 2D-ігор під мікроконтролери **ESP32**, **ESP32-S3** та **ESP32-P4**.
+Pixeler — це модульний C++20 фреймворк для розробки прошивок, графічних інтерфейсів (GUI) та ігор під мікроконтролери **ESP32**, **ESP32-S3**, **ESP32-S31** та **ESP32-P4** на базі Arduino / pioarduino та FreeRTOS. Фреймворк бере на себе вивід графіки (на базі суттєво переробленого й оптимізованого форку `Arduino_GFX`), життєвий цикл екранів, роботу з вводом, файловою системою, ресурсами та звуком, залишаючи розробнику логіку застосунків.
 
-> **Готова архітектура замість рутини:** Pixeler бере на себе рендеринг графіки (`Arduino_GFX`), життєвий цикл екранів (за принципом Android `Activity`), віртуальну клавіатуру, роботу з SD-картою, звуком та вводом. Ви пишете лише логіку своїх застосунків або ігор.
+### Основні можливості
 
-### ✨ Основні можливості
+* **Контекстна архітектура (`IContext`):** Кожен екран, застосунок чи гра реалізується як ізольований контекст (аналогічно до `Activity` в Android). Пам'ять виділяється лише під активний контекст і звільняється при перемиканні.
+* **Набір UI-віджетів:** Готові компоненти для меню, списків, налаштувань, діалогів, текстових полів та екранної клавіатури.
+* **2D та 3D ігрові рушії (`src/lib/game/`):**
+  * **2D:** сцени, об'єкти, шаблони спрайтів, тайлові карти, тригери, колізії та HUD.
+  * **3D:** програмний тайловий растеризатор із Z-буфером (`32x32` у SRAM), текстурування, плоске та Гуро-затінення, ландшафти по карті висот, анімована напівпрозора вода, вершинна анімація, просторовий 3D-звук і пайплайн експорту з Blender / Blockbench (`.glb`).
+* **Підтримка Lua (`src/lib/lua/`):** Запуск користувацьких скриптів і динамічних контекстів із носія без перепрошивки мікроконтролера.
+* **Драйвери та додаткові модулі (`src/driver/`, `src/lib/`):** Дисплеї, тачскріни, кнопки, клавіатури, I2C-експандери, SD-карти, аудіо/WAV/синтезатор, камера, GPS, LoRa, RTC, USB MSC, файлові сервери тощо.
+* **Прототипування на ПК ([pixeler4pc](https://github.com/Kolodieiev/pixeler4pc)):** Порт GUI-частини для швидкої верстки й налагодження інтерфейсів без прошивки плати.
 
-* **📱 Система Контекстів (Contexts):** Кожен екран, гра або застосунок є ізольованим контекстом. Пам'ять виділяється лише під активний контекст і автоматично звільняється при перемиканні.
-* **🧩 Віджети та ігрова графіка:** Готові компоненти інтерфейсу (анімовані меню, налаштування, текстові поля з клавіатурою, списки) та швидка робота зі спрайтами для 2D-ігор (шахи, RPG тощо).
-* **🌙 Підтримка Lua:** Можливість виконання користувацьких Lua-скриптів та створення динамічних контекстів без перепрошивки плати.
-* **💻 Симулятор для ПК ([pixeler4pc](https://github.com/Kolodieiev/pixeler4pc)):** Портована GUI-частина дозволяє верстати та тестувати інтерфейси прямо на комп'ютері за секунди.
-* **🎛️ Робота з периферією:** Підтримка дисплеїв, тачскрінів, кнопок, I2C-експандерів, аудіо та SD-карт.
-* **🤖 Підтримка AI-асистентів:** Файл [`AGENTS.md`](AGENTS.md) та документація в [`docs/`](docs/) дозволяють ШІ-агентам (Cursor, Copilot, Windsurf) миттєво генерувати валідний код під архітектуру Pixeler.
+### Підтримувані чіпи та приклади
 
-### 📂 З чого почати
+| Сімейство MCU | Готові приклади | Каталог |
+| :--- | :--- | :--- |
+| **ESP32** | TTGO, 3248S035, ESP32-CAM | [`examples/ESP32`](examples/ESP32) |
+| **ESP32-S3** | Perfect-Devboard, Lilka v2, JC3248W535C | [`examples/ESP32S3`](examples/ESP32S3) |
+| **ESP32-S31** | WeActESP32S31A | [`examples/ESP32S31`](examples/ESP32S31) |
+| **ESP32-P4** | EV-Board, WT9932P4 | [`examples/ESP32P4`](examples/ESP32P4) |
 
-1. **Перегляньте готові прошивки у [`examples/`](examples/):**
-   * [**Perfect-Devboard**](examples/ESP32S3/Perfect-Devboard) — повноцінна прошивка з меню, налаштуваннями, Lua-контекстом та іграми для плати [perfect_devboard](https://github.com/Kolodieiev/perfect_devboard).
-   * [**Lilka v2**](examples/ESP32S3/Lilka_v2) — порт прошивки під українську ретро-консоль Lilka v2.
-2. **Ознайомтесь із документацією в [`docs/`](docs/):** покрокові інструкції з налаштування драйверів, створення власних контекстів та використання віджетів.
-3. **Спробуйте розробку на ПК:** завантажте [**pixeler4pc**](https://github.com/Kolodieiev/pixeler4pc) для швидкого прототипування UI без заліза.
+### З чого почати
+
+1. Ознайомтеся з готовими проєктами у [`examples/`](examples/) — вони містять робочі конфігурації пінів, дисплеїв, таблиць розділів та прикладних контекстів. Найповніші та найактуальніші приклади містять прошивки [Perfect-Devboard](examples/ESP32S3/Perfect-Devboard) та [Lilka v2](examples/ESP32S3/Lilka_v2).
+2. Перегляньте документацію в [`docs/`](docs/) — налаштування драйверів, створення контекстів, робота з віджетами, Lua, 2D та 3D ігровими рушіями.
+3. Правила стилю коду, роботи з пам'яттю та архітектурні угоди описані у [`AGENTS.md`](AGENTS.md).
 
 ---
 
-## ⭐️ Підтримка проєкту / Support
+## License
 
-If **Pixeler** is useful for your ESP32 projects, please give this repository a **⭐️ Star**!  
-Якщо проєкт став вам у пригоді — підтримайте репозиторій **⭐️ зірочкою**!
-
-## 📄 License / Ліцензія
-
-Licensed under the [**Apache License 2.0**](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE).
