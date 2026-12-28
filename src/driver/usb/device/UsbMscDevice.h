@@ -13,6 +13,8 @@
 
 #include <cstdint>
 
+#include "lib/tiny_msc/TinyMscStack.h"
+
 namespace pixeler
 {
   /**
@@ -74,24 +76,26 @@ namespace pixeler
      */
     bool isHostConnected() const;
 
-    /** @brief Внутрішні обробники TinyUSB MSC (викликаються з C-колбеків через UsbManager). */
-    const uint16_t* __getStringDesc(uint8_t index);
-    bool __isUnitReady() const;
-    void __getCapacity(uint32_t* block_count, uint16_t* block_size) const;
-    bool __onStartStop(bool start, bool load_eject);
-    int32_t __onRead10(uint32_t lba, uint32_t offset, void* buffer, uint32_t bufsize);
-    int32_t __onWrite10(uint32_t lba, uint32_t offset, uint8_t* buffer, uint32_t bufsize);
+    /** @brief Внутрішні обробники апаратного DCD (викликаються з UsbManager). */
+    void __onDcdEvent(const void* event, bool in_isr);
+    void __spinLock(bool in_isr);
+    void __spinUnlock(bool in_isr);
 
   private:
     static void taskEntry(void* arg);
     void taskLoop();
+    static bool cbIsUnitReady(void* ctx);
+    static void cbGetCapacity(uint32_t* block_count, uint16_t* block_size, void* ctx);
+    static bool cbOnStartStop(bool start, bool load_eject, void* ctx);
+    static bool cbReadSectors(uint32_t lba, uint8_t* buffer, uint32_t count, void* ctx);
+    static bool cbWriteSectors(uint32_t lba, const uint8_t* buffer, uint32_t count, void* ctx);
 
+    TinyMscStack _stack;
     BlockDevice _block_dev;
 #if defined(SOC_USB_OTG_SUPPORTED) && SOC_USB_OTG_SUPPORTED
     usb_phy_handle_t _phy_handle{nullptr};
 #endif
     TaskHandle_t _task_handle{nullptr};
-    uint16_t _desc_str[32]{};
     volatile bool _running{false};
     volatile bool _ejected{false};
   };

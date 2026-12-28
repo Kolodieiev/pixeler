@@ -10,7 +10,9 @@
 #include "manager/CoprocessorManager.h"
 #include "manager/FileManager.h"
 #include "manager/SettingsManager.h"
+#include "manager/UsbManager.h"
 
+static constexpr char MAP_TITLE[] = "Мапа";
 static constexpr char MAP_SETTINGS_DIR[] = "map";
 static constexpr char SUMMER_TIME_SETTING[] = "summer_time";
 static constexpr char CROSSHAIR_SETTING[] = "crosshair";
@@ -29,7 +31,6 @@ static constexpr char GPS_POWER_ON_ERROR[] = "Не вдалося увімкну
 static constexpr char GPS_POWER_OFF_ERROR[] = "Не вдалося вимкнути живлення GPS";
 static constexpr char GPS_START_ERROR[] = "Не вдалося запустити GPS";
 static constexpr char GPS_UNAVAILABLE[] = "GPS недоступний";
-static constexpr char MAP_CARD_UNAVAILABLE[] = "Карта пам'яті недоступна";
 static constexpr char MAP_CARD_READ_ERROR[] = "Не вдалося прочитати карту пам'яті";
 static constexpr char MAP_DIRECTORY_READ_ERROR[] = "Помилка читання каталогу";
 static constexpr char MAP_DIRECTORY_OPEN_ERROR[] = "Не вдалося відкрити каталог мап";
@@ -150,11 +151,14 @@ MapContext::MapContext()
 
 bool MapContext::initializeStorage()
 {
-  if (!_fs.isMounted())
+  const bool sd_mounted = _fs.isMounted(FileManager::SD_MOUNTPOINT, true);
+  if (!sd_mounted && !_fs.isUsbMounted())
   {
-    showMessage(MAP_CARD_UNAVAILABLE);
+    showNoSdCard();
     return false;
   }
+
+  _on_usb = !sd_mounted;
 
   _summer_time = SettingsManager::get(SUMMER_TIME_SETTING, MAP_SETTINGS_DIR) == STR_VALUE_ONE;
   _crosshair_visible = SettingsManager::get(CROSSHAIR_SETTING, MAP_SETTINGS_DIR) != STR_VALUE_ZERO;
@@ -162,7 +166,7 @@ bool MapContext::initializeStorage()
   _points_available = loadPoints();
   if (!_points_available)
     showToast(MAP_POINTS_LOAD_ERROR);
-  if (_gps_enabled && !_gps_service.begin())
+  if (!_storage_ready && _gps_enabled && !_gps_service.begin())
   {
     _gps_enabled = false;
     uint8_t ccpu_cmd_data[2]{CCPU_CMD_PIN_OFF, CH_PIN_MIC_PWR};
@@ -173,13 +177,15 @@ bool MapContext::initializeStorage()
   }
   _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
   _explorer.setExtensions({MAP_EXTENSION});
-  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
+  const char* root = storageRoot();
+  if (_explorer.setRoot(root) != FileExplorer::OK)
   {
     showMessage(MAP_CARD_READ_ERROR);
     return false;
   }
   const String last_directory = SettingsManager::get(STR_PREF_LAST_DIRECTORY, MAP_SETTINGS_DIR);
-  if (!last_directory.isEmpty() && last_directory != STR_ROOT)
+  if (!last_directory.isEmpty() && last_directory != root &&
+      (!_on_usb || last_directory.startsWith(FileManager::USB_MOUNTPOINT)))
   {
     const FileExplorer::Result result = _explorer.open(last_directory);
     if (result != FileExplorer::OK && result != FileExplorer::NOT_FOUND)
@@ -227,7 +233,7 @@ void MapContext::stopGps()
 void MapContext::pollGps()
 {
   const unsigned long now = millis();
-  if (!_gps_enabled || now - _gps_last_poll < GPS_POLL_INTERVAL)
+  if (!_storage_ready || !_gps_enabled || now - _gps_last_poll < GPS_POLL_INTERVAL)
     return;
 
   _gps_last_poll = now;
@@ -627,9 +633,9 @@ void MapContext::handleMenu()
 
 void MapContext::showMaps()
 {
-  if (!_fs.isMounted())
+  if (!_fs.isMounted(storageRoot(), true))
   {
-    showMessage(MAP_CARD_UNAVAILABLE);
+    showNoSdCard();
     return;
   }
   if (_explorer.refresh() != FileExplorer::OK)
@@ -667,7 +673,7 @@ void MapContext::handleMaps()
   const MenuAction action = readMenuAction();
   if (action == MenuAction::BACK)
   {
-    if (_explorer.getPath() != STR_ROOT)
+    if (_explorer.getPath() != storageRoot())
     {
       if (_explorer.openParent() == FileExplorer::OK)
       {
@@ -744,7 +750,7 @@ bool MapContext::openMap(const char* name)
   if (result != MapGenerator::Result::OK)
   {
     if (!_map_path.isEmpty() && _generator.open(_map_path.c_str()) != MapGenerator::Result::OK)
-      _map_path = STR_EMPTY;
+      _map_path = emptyString;
     log_e("%s%u", MAP_OPEN_ERROR_PREFIX, static_cast<unsigned int>(result));
     showToast(MAP_OPEN_ERROR);
     return false;
@@ -1358,5 +1364,87 @@ void MapContext::handleMessage()
       showMenu();
     else
       openContext(new MenuContext());
+  }
+}
+
+const char* MapContext::storageRoot() const
+{
+  return _on_usb ? FileManager::USB_MOUNTPOINT : STR_ROOT;
+}
+
+void MapContext::showNoSdCard()
+{
+  setLayout(WidgetCreator::createNoSdCardLayout(MAP_TITLE));
+  _map_widget = nullptr;
+  _header = nullptr;
+  _zoom_label = nullptr;
+  _footer = nullptr;
+  _menu = nullptr;
+  _input_box = nullptr;
+  _keyboard = nullptr;
+  _state_handler = &MapContext::handleNoSdInput;
+}
+
+void MapContext::showUsbWait()
+{
+  setLayout(WidgetCreator::createUsbWaitLayout());
+  _map_widget = nullptr;
+  _header = nullptr;
+  _zoom_label = nullptr;
+  _footer = nullptr;
+  _menu = nullptr;
+  _input_box = nullptr;
+  _keyboard = nullptr;
+  _state_handler = &MapContext::handleUsbWaitInput;
+}
+
+void MapContext::handleNoSdInput()
+{
+  if (_input.isReleased(BtnID::BTN_OK))
+  {
+    if (_fs.isMounted(FileManager::SD_MOUNTPOINT, true) || _fs.isUsbMounted())
+    {
+      if (initializeStorage())
+        showMaps();
+    }
+    else if (_usb.enableMscHost())
+    {
+      if (_fs.isUsbMounted())
+      {
+        if (initializeStorage())
+          showMaps();
+      }
+      else
+      {
+        showUsbWait();
+      }
+    }
+    else
+    {
+      showToast(STR_FAIL);
+    }
+  }
+  else if (_input.isReleased(BtnID::BTN_BACK))
+  {
+    if (_generator.isOpen())
+      showMenu();
+    else
+      openContext(new MenuContext());
+  }
+}
+
+void MapContext::handleUsbWaitInput()
+{
+  if (_fs.isUsbMounted() || (_usb.isMscDeviceConnected() && _usb.mountMsc()))
+  {
+    if (initializeStorage())
+      showMaps();
+    return;
+  }
+
+  if (_input.isReleased(BtnID::BTN_BACK))
+  {
+    _usb.disableMscHost();
+    showNoSdCard();
   }
 }

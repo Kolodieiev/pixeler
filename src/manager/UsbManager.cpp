@@ -2,6 +2,7 @@
 
 #ifndef CONFIG_IDF_TARGET_ESP32
 
+#include "cpu_config.h"
 #include "manager/FileManager.h"
 #include "util/MutexGuard.h"
 #if defined(SOC_USB_SERIAL_JTAG_SUPPORTED) && SOC_USB_SERIAL_JTAG_SUPPORTED && \
@@ -300,6 +301,10 @@ namespace pixeler
     if (_mode == Mode::CARD_READER)
       return true;
 
+    _saved_cpu_freq_mhz = getCpuFrequencyMhz();
+    if (_saved_cpu_freq_mhz < MAX_CPU_FREQ_MHZ)
+      setCpuFrequencyMhz(MAX_CPU_FREQ_MHZ);
+
     // Зупиняємо USB Host, якщо був активний, щоб звільнити OTG PHY
     _msc_host_active = false;
     stopHostUnlocked();
@@ -310,6 +315,9 @@ namespace pixeler
     {
       log_e("UsbManager: не вдалося отримати блочний доступ до SD-карти");
       restoreSerialJtagPhyUnlocked();
+      if (_saved_cpu_freq_mhz > 0 && _saved_cpu_freq_mhz != getCpuFrequencyMhz())
+        setCpuFrequencyMhz(_saved_cpu_freq_mhz);
+      _saved_cpu_freq_mhz = 0;
       return false;
     }
 
@@ -330,6 +338,9 @@ namespace pixeler
       _card_volume_dirty = false;
       _fs.releaseRawBlockAccess();
       restoreSerialJtagPhyUnlocked();
+      if (_saved_cpu_freq_mhz > 0 && _saved_cpu_freq_mhz != getCpuFrequencyMhz())
+        setCpuFrequencyMhz(_saved_cpu_freq_mhz);
+      _saved_cpu_freq_mhz = 0;
       return false;
     }
 
@@ -358,6 +369,10 @@ namespace pixeler
       ensureHostStartedUnlocked();
     else
       restoreSerialJtagPhyUnlocked();
+
+    if (_saved_cpu_freq_mhz > 0 && _saved_cpu_freq_mhz != getCpuFrequencyMhz())
+      setCpuFrequencyMhz(_saved_cpu_freq_mhz);
+    _saved_cpu_freq_mhz = 0;
   }
 
   bool UsbManager::isCardReaderActive() const
@@ -413,35 +428,22 @@ namespace pixeler
     return _host ? _host->__mscDiskIoctl(pdrv, cmd, buff) : RES_NOTRDY;
   }
 
-  const uint16_t* UsbManager::__mscDevGetStringDesc(uint8_t index)
-  {
-    return _msc_device ? _msc_device->__getStringDesc(index) : nullptr;
-  }
-
-  bool UsbManager::__mscDevIsUnitReady() const
-  {
-    return _msc_device && _msc_device->__isUnitReady();
-  }
-
-  void UsbManager::__mscDevGetCapacity(uint32_t* block_count, uint16_t* block_size) const
+  void UsbManager::__mscDevOnDcdEvent(const void* event, bool in_isr)
   {
     if (_msc_device)
-      _msc_device->__getCapacity(block_count, block_size);
+      _msc_device->__onDcdEvent(event, in_isr);
   }
 
-  bool UsbManager::__mscDevStartStop(bool start, bool load_eject)
+  void UsbManager::__mscDevSpinLock(bool in_isr)
   {
-    return _msc_device && _msc_device->__onStartStop(start, load_eject);
+    if (_msc_device)
+      _msc_device->__spinLock(in_isr);
   }
 
-  int32_t UsbManager::__mscDevRead10(uint32_t lba, uint32_t offset, void* buffer, uint32_t bufsize)
+  void UsbManager::__mscDevSpinUnlock(bool in_isr)
   {
-    return _msc_device ? _msc_device->__onRead10(lba, offset, buffer, bufsize) : -1;
-  }
-
-  int32_t UsbManager::__mscDevWrite10(uint32_t lba, uint32_t offset, uint8_t* buffer, uint32_t bufsize)
-  {
-    return _msc_device ? _msc_device->__onWrite10(lba, offset, buffer, bufsize) : -1;
+    if (_msc_device)
+      _msc_device->__spinUnlock(in_isr);
   }
 
   UsbManager _usb;

@@ -40,6 +40,7 @@ namespace pixeler
   static constexpr UBaseType_t TASK_PRIORITY = 10;
   static constexpr BaseType_t TASK_CORE = 0;
   static constexpr char REMOVE_TASK_NAME[] = "rmTask";
+  static constexpr char WIPE_TASK_NAME[] = "wipeTask";
   static constexpr char COPY_TASK_NAME[] = "copyFileTask";
   static constexpr unsigned long YIELD_INTERVAL_MS = 200;
   static constexpr unsigned long YIELD_DELAY_MS = 1;
@@ -107,6 +108,7 @@ namespace pixeler
   static constexpr char COPY_SUCCESS[] = "Успішно скопійовано";
   static constexpr char COPY_ERROR[] = "Невдача копіювання";
   static constexpr char NOT_MOUNTED[] = "Карту пам'яті не примонтовано";
+  static constexpr char USB_NOT_MOUNTED[] = "USB-накопичувач не примонтовано";
   static constexpr char ALREADY_MOUNTED[] = "Карту пам'яті було примонтовано раніше";
   static constexpr char MOUNT_SUCCESS[] = "Карту пам'яті примонтовано";
   static constexpr char MOUNT_CHECK_ERROR[] = "Помилка перевірки стану монтування SD";
@@ -833,9 +835,21 @@ namespace pixeler
     return startTask(Task::COPY, from, to);
   }
 
+  bool FileManager::startWiping(const char* path)
+  {
+    if (!isRemovalPathSafe(path))
+    {
+      log_e("%s", REMOVE_ROOT_ERROR);
+      return false;
+    }
+
+    return startTask(Task::WIPE, path, nullptr);
+  }
+
   bool FileManager::startTask(Task task, const char* source, const char* destination)
   {
     const bool copying = task == Task::COPY;
+    const bool wiping = task == Task::WIPE;
     if (isEmptyStr(source) || (copying && isEmptyStr(destination)))
     {
       log_e("%s", BAD_ARGUMENTS);
@@ -848,7 +862,7 @@ namespace pixeler
       return false;
     }
 
-    const bool found = copying ? fileExist(source) : exists(source);
+    const bool found = (copying || wiping) ? fileExist(source) : exists(source);
     if (!found)
       return false;
 
@@ -878,7 +892,7 @@ namespace pixeler
       return false;
     }
 
-    const char* task_name = copying ? COPY_TASK_NAME : REMOVE_TASK_NAME;
+    const char* task_name = copying ? COPY_TASK_NAME : (wiping ? WIPE_TASK_NAME : REMOVE_TASK_NAME);
     if (xTaskCreatePinnedToCore(runTask, task_name, TASK_STACK_BYTES, this, TASK_PRIORITY, nullptr, TASK_CORE) != pdPASS)
     {
       log_e("%s %s", task_name, TASK_FAILED);
@@ -895,7 +909,14 @@ namespace pixeler
     FileManager* manager = static_cast<FileManager*>(params);
     bool result = false;
     if (!manager->_is_canceled)
-      result = manager->_active_task == Task::REMOVE ? manager->removeEntry() : manager->copyFile();
+    {
+      if (manager->_active_task == Task::REMOVE)
+        result = manager->removeEntry();
+      else if (manager->_active_task == Task::WIPE)
+        result = manager->wipeEntry();
+      else
+        result = manager->copyFile();
+    }
 
     manager->_last_task_result = result;
 
@@ -1033,6 +1054,103 @@ namespace pixeler
     MutexGuard lock(_ACCESS_MUTEX);
     const auto bus = lockBus();
     return isStorageReadyUnlocked() && rmFileUnlocked(full_path.c_str());
+  }
+
+  bool FileManager::wipeFile(const char* path)
+  {
+    if (isEmptyStr(path))
+    {
+      log_e("%s", BAD_ARGUMENTS);
+      return false;
+    }
+
+    const String full_path = makeFullPath(path);
+    if (full_path.isEmpty())
+      return false;
+
+    MutexGuard lock(_ACCESS_MUTEX);
+    const auto bus = lockBus();
+    return isStorageReadyUnlocked() && wipeFileUnlocked(full_path.c_str(), false);
+  }
+
+  bool FileManager::wipeEntry()
+  {
+    const String full_path = makeFullPath(_source_path.c_str());
+    if (full_path.isEmpty())
+      return false;
+
+    bool wiped;
+    {
+      MutexGuard lock(_sd_mutex);
+      wiped = !_is_canceled && wipeFileUnlocked(full_path.c_str(), true);
+    }
+
+    if (wiped)
+      log_i("%s: %s", REMOVE_SUCCESS, full_path.c_str());
+
+    return wiped;
+  }
+
+  bool FileManager::wipeFileUnlocked(const char* path, bool cancellable)
+  {
+    const int fd = open(path, O_RDWR);
+    if (fd < 0)
+    {
+      log_e("%s: %s", OPEN_FILE_ERROR, path);
+      return false;
+    }
+
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode))
+    {
+      close(fd);
+      log_e("%s: %s", OPEN_FILE_ERROR, path);
+      return false;
+    }
+
+    size_t remaining = info.st_size > 0 ? static_cast<size_t>(info.st_size) : 0;
+    bool write_ok = true;
+    if (remaining > 0)
+    {
+      static constexpr size_t STACK_ZERO_SIZE = 512;
+      const size_t desired = std::min(remaining, WRITE_BLOCK_SIZE);
+      uint8_t* heap_zero = desired > STACK_ZERO_SIZE ? static_cast<uint8_t*>(calloc(1, desired)) : nullptr;
+      uint8_t stack_zero[STACK_ZERO_SIZE]{};
+      const uint8_t* zero_buf = heap_zero ? heap_zero : stack_zero;
+      const size_t chunk_cap = heap_zero ? desired : STACK_ZERO_SIZE;
+
+      unsigned long last_yield_ms = millis();
+      while (remaining > 0)
+      {
+        if (cancellable && _is_canceled)
+        {
+          write_ok = false;
+          break;
+        }
+
+        const size_t chunk = std::min(remaining, chunk_cap);
+        if (writeBlocksUnlocked(fd, zero_buf, chunk) != chunk)
+        {
+          write_ok = false;
+          break;
+        }
+
+        remaining -= chunk;
+        if (cancellable && millis() - last_yield_ms >= YIELD_INTERVAL_MS)
+        {
+          delay(YIELD_DELAY_MS);
+          last_yield_ms = millis();
+        }
+      }
+
+      free(heap_zero);
+    }
+
+    const bool flushed = finishWriteUnlocked(fd, path);
+    if (!write_ok || !flushed)
+      return false;
+
+    return rmFileUnlocked(path);
   }
 
   bool FileManager::rmFileUnlocked(const char* path)
@@ -1289,16 +1407,37 @@ namespace pixeler
     return remaining == 0 && saved && closed;
   }
 
-  bool FileManager::isMounted() const
+  bool FileManager::isMounted(const char* path, bool silent) const
   {
+    if (isUsbPath(path))
+    {
+      if (!_usb_mounted.load())
+      {
+        if (!silent)
+          log_e("%s", USB_NOT_MOUNTED);
+        return false;
+      }
+
+      struct stat info;
+      if (stat(USB_MOUNTPOINT, &info) != 0 || !S_ISDIR(info.st_mode))
+      {
+        if (!silent)
+          log_e("%s", USB_NOT_MOUNTED);
+        return false;
+      }
+
+      return true;
+    }
+
     MutexGuard lock(_ACCESS_MUTEX);
-    const auto bus = lockBus();
     if (_card_state != CardState::READY)
     {
-      log_e("%s", NOT_MOUNTED);
+      if (!silent)
+        log_e("%s", NOT_MOUNTED);
       return false;
     }
 
+    const auto bus = lockBus();
     return isMountedUnlocked();
   }
 

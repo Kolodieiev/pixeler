@@ -137,6 +137,14 @@ namespace pixeler
     bool startRemoving(const String& name);
 
     /**
+     * @brief Запускає асинхронне затирання файлу нулями з подальшим видаленням.
+     *
+     * @param name Назва файлу.
+     * @return true Якщо задачу запущено; false у разі помилки.
+     */
+    bool startWiping(const String& name);
+
+    /**
      * @brief Запускає асинхронне копіювання файлу в поточний каталог.
      *
      * @param source Абсолютний шлях вихідного файлу.

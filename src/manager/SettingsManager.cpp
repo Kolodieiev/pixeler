@@ -8,14 +8,33 @@ namespace pixeler
 {
   static const char DATA_ROOT[] = "/.data";
   static const char PREF_ROOT[] = "/.data/preferences";
+  static const char USB_DATA_ROOT[] = "/usb/.data";
+  static const char USB_PREF_ROOT[] = "/usb/.data/preferences";
 
   static const char STR_EMPTY_PREF_VAL[] = "Ім'я налаштування не може бути порожнім";
 
+  static bool resolveSettingsRoots(const char*& data_root, const char*& pref_root)
+  {
+    if (_fs.isMounted(FileManager::SD_MOUNTPOINT, true))
+    {
+      data_root = DATA_ROOT;
+      pref_root = PREF_ROOT;
+      return true;
+    }
+
+    if (_fs.isMounted(FileManager::USB_MOUNTPOINT, true))
+    {
+      data_root = USB_DATA_ROOT;
+      pref_root = USB_PREF_ROOT;
+      return true;
+    }
+
+    _fs.isMounted();
+    return false;
+  }
+
   bool SettingsManager::set(const String& pref_name, const String& value, const String& subdir)
   {
-    if (!_fs.isMounted())
-      return false;
-
     if (pref_name.isEmpty())
     {
       log_e("%s", STR_EMPTY_PREF_VAL);
@@ -31,9 +50,6 @@ namespace pixeler
 
   String SettingsManager::get(const String& pref_name, const String& subdir)
   {
-    if (!_fs.isMounted())
-      return emptyString;
-
     if (pref_name.isEmpty())
     {
       log_e("%s", STR_EMPTY_PREF_VAL);
@@ -49,9 +65,6 @@ namespace pixeler
 
   String SettingsManager::getSettingsFilePath(const String& pref_name, const String& subdir)
   {
-    if (!_fs.isMounted())
-      return emptyString;
-
     if (pref_name.isEmpty())
     {
       log_e("%s", STR_EMPTY_PREF_VAL);
@@ -70,16 +83,18 @@ namespace pixeler
 
   String SettingsManager::getSettingsDirPath(const String& sub_dirname)
   {
-    if (!_fs.isMounted())
+    const char* data_root = nullptr;
+    const char* pref_root = nullptr;
+    if (!resolveSettingsRoots(data_root, pref_root))
       return emptyString;
 
-    if (!_fs.dirExistSilently(DATA_ROOT) && !_fs.createDir(DATA_ROOT))
+    if (!_fs.dirExistSilently(data_root) && !_fs.createDir(data_root))
       return emptyString;
 
-    if (!_fs.dirExistSilently(PREF_ROOT) && !_fs.createDir(PREF_ROOT))
+    if (!_fs.dirExistSilently(pref_root) && !_fs.createDir(pref_root))
       return emptyString;
 
-    String path{PREF_ROOT};
+    String path{pref_root};
 
     if (!sub_dirname.isEmpty())
     {
@@ -95,9 +110,6 @@ namespace pixeler
 
   bool SettingsManager::load(void* out_data_struct, size_t data_struct_size, const String& filename, const String& subdir)
   {
-    if (!_fs.isMounted())
-      return false;
-
     String sets_path = SettingsManager::getSettingsFilePath(filename, subdir);
 
     if (sets_path.isEmpty())
@@ -111,9 +123,6 @@ namespace pixeler
 
   bool SettingsManager::save(const void* data_struct, size_t data_struct_size, const String& filename, const String& subdir)
   {
-    if (!_fs.isMounted())
-      return false;
-
     String sets_path = SettingsManager::getSettingsFilePath(filename, subdir);
 
     if (sets_path.isEmpty())
@@ -124,9 +133,6 @@ namespace pixeler
 
   bool SettingsManager::remove(const String& pref_name, const String& subdir)
   {
-    if (!_fs.isMounted())
-      return false;
-
     if (pref_name.isEmpty())
     {
       log_e("%s", STR_EMPTY_PREF_VAL);

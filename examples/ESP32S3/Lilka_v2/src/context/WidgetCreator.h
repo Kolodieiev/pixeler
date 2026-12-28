@@ -116,4 +116,43 @@ public:
    * @return Нове контекстне меню.
    */
   static FixedMenu* getContextMenu(uint16_t id);
+
+  struct StatusCardWidgets
+  {
+    Label* header{nullptr};
+    Label* status{nullptr};
+    Label* subtitle{nullptr};
+    Label* hint{nullptr};
+  };
+
+  /**
+   * @brief Створює оформлений екран стану з заголовком, карткою повідомлення, описом і підказкою.
+   *
+   * @param title Текст верхнього заголовка.
+   * @param status Основне повідомлення всередині картки.
+   * @param subtitle Додатковий багаторядковий опис під карткою.
+   * @param hint Нижній рядок підказки щодо керування.
+   * @param accent_color Колір рамки та акценту картки.
+   * @param[out] out Необов'язкова структура для збереження вказівників на створені віджети.
+   * @return Контейнер екрана.
+   */
+  static EmptyLayout* createStatusCardLayout(const char* title, const char* status, const char* subtitle, const char* hint,
+                                             uint16_t accent_color, StatusCardWidgets* out = nullptr);
+
+  /**
+   * @brief Створює оформлений екран відсутності SD-карти з пропозицією підключити USB-диск.
+   *
+   * @param title Заголовок вікна.
+   * @param[out] out Необов'язкова структура для збереження вказівників на створені віджети.
+   * @return Контейнер екрана.
+   */
+  static EmptyLayout* createNoSdCardLayout(const char* title, StatusCardWidgets* out = nullptr);
+
+  /**
+   * @brief Створює оформлений екран очікування підключення USB-накопичувача.
+   *
+   * @param[out] out Необов'язкова структура для збереження вказівників на створені віджети.
+   * @return Контейнер екрана.
+   */
+  static EmptyLayout* createUsbWaitLayout(StatusCardWidgets* out = nullptr);
 };

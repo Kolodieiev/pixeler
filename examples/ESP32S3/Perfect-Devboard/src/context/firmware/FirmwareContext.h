@@ -50,6 +50,21 @@ private:
   /** @brief Обробляє навігацію каталогами та вибір прошивки. */
   void handleFilesInput();
 
+  /** @brief Обробляє екран відсутності SD-карти з можливістю запуску USB-диска. */
+  void handleNoSdInput();
+
+  /** @brief Очікує підключення USB-накопичувача або скасування. */
+  void handleUsbWaitInput();
+
+  /** @brief Показує оформлений екран відсутності SD-карти. */
+  void showNoSdCard();
+
+  /** @brief Показує екран очікування підключення USB-накопичувача. */
+  void showUsbWait();
+
+  /** @brief Відкриває корінь зовнішнього USB-накопичувача. */
+  void openUsbStorage();
+
   /** @brief Обробляє вибір способу встановлення. */
   void handleInstallInput();
 
@@ -129,4 +144,5 @@ private:
   uint32_t _written{0};
   bool _ota_active{false};
   bool _primary{false};
+  bool _on_usb{false};
 };

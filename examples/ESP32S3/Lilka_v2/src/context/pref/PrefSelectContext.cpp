@@ -8,6 +8,7 @@
 #include "context/menu/MenuContext.h"
 #include "file_server/PrefFileServerContext.h"
 #include "manager/SettingsManager.h"
+#include "manager/UsbManager.h"
 #include "manager/WiFiManager.h"
 #include "wifi_power/PrefWiFiPowerContext.h"
 
@@ -17,17 +18,20 @@ static constexpr char STR_FILE_SERVER[] = "Файловий сервер";
 void PrefSelectContext::showSDErrTmpl()
 {
   _mode = MODE_SD_UNCONN;
+  setLayout(WidgetCreator::createNoSdCardLayout(STR_PREFERENCES));
+}
 
-  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
-  setLayout(layout);
-  layout->addWidget(WidgetCreator::getStatusMsgLable(ID_ERR_LBL, STR_SD_ERR));
+void PrefSelectContext::showUsbWaitTmpl()
+{
+  _mode = MODE_USB_WAIT;
+  setLayout(WidgetCreator::createUsbWaitLayout());
 }
 
 PrefSelectContext::PrefSelectContext()
 {
   setCpuFrequency(FREQ_MIN);
 
-  if (!_fs.isMounted())
+  if (!_fs.isMounted(FileManager::SD_MOUNTPOINT, true) && !_fs.isUsbMounted())
   {
     showSDErrTmpl();
     return;
@@ -38,6 +42,7 @@ PrefSelectContext::PrefSelectContext()
 
 void PrefSelectContext::showMainTmpl()
 {
+  _mode = MODE_NORMAL;
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
@@ -117,8 +122,45 @@ void PrefSelectContext::update()
 {
   if (_mode == MODE_SD_UNCONN)
   {
-    if (_input.isReleased(BtnID::BTN_BACK))
+    if (_input.isReleased(BtnID::BTN_OK))
+    {
+      if (_fs.isUsbMounted())
+      {
+        showMainTmpl();
+      }
+      else if (_usb.enableMscHost())
+      {
+        if (_fs.isUsbMounted())
+          showMainTmpl();
+        else
+          showUsbWaitTmpl();
+      }
+      else
+      {
+        showToast(STR_FAIL);
+      }
+    }
+    else if (_input.isReleased(BtnID::BTN_BACK))
+    {
       openContext(new MenuContext());
+    }
+
+    return;
+  }
+
+  if (_mode == MODE_USB_WAIT)
+  {
+    if (_fs.isUsbMounted() || (_usb.isMscDeviceConnected() && _usb.mountMsc()))
+    {
+      showMainTmpl();
+      return;
+    }
+
+    if (_input.isReleased(BtnID::BTN_BACK))
+    {
+      _usb.disableMscHost();
+      showSDErrTmpl();
+    }
 
     return;
   }

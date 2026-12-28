@@ -159,7 +159,7 @@ namespace pixeler
 
     _running = false;
 
-    const uint32_t deadline = millis() + 1000;
+    const uint32_t deadline = millis() + 2000;
     while ((_task_handle || _client_task_handle) && millis() < deadline)
       delay(5);
 
@@ -370,21 +370,22 @@ namespace pixeler
       _client_handle = nullptr;
     }
 
-    err = usb_host_device_free_all();
-    if (err == ESP_ERR_NOT_FINISHED)
-    {
-      const uint32_t free_deadline = millis() + 500;
-      while (millis() < free_deadline)
-      {
-        uint32_t event_flags = 0;
-        usb_host_lib_handle_events(pdMS_TO_TICKS(20), &event_flags);
-        if (event_flags & USB_HOST_LIB_EVENT_FLAGS_ALL_FREE)
-          break;
-      }
-    }
+    usb_host_lib_set_root_port_power(false);
+    usb_host_device_free_all();
 
-    // usb_host_uninstall() звільняє OTG PHY і повертає внутрішній USB PHY до USB-Serial/JTAG для гарячої прошивки
-    err = usb_host_uninstall();
+    // Прокачуємо події бібліотеки до повного звільнення клієнтів/пристроїв,
+    // інакше usb_host_uninstall() поверне ESP_ERR_INVALID_STATE і залишить USB PHY заблокованим
+    const uint32_t uninstall_deadline = millis() + 1000;
+    do
+    {
+      uint32_t event_flags = 0;
+      usb_host_lib_handle_events(pdMS_TO_TICKS(20), &event_flags);
+      if (event_flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS)
+        usb_host_device_free_all();
+
+      err = usb_host_uninstall();
+    } while (err == ESP_ERR_INVALID_STATE && millis() < uninstall_deadline);
+
     if (err != ESP_OK)
     {
       log_e("usb_host_uninstall() failed: %s", esp_err_to_name(err));

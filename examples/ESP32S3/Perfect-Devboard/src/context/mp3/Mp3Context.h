@@ -219,6 +219,24 @@ private:
   /** @brief Показує початковий каталог аудіофайлів. */
   void showPlaylistsTmpl();
 
+  /** @brief Показує повідомлення про помилку аудіопідсистеми. */
+  void showAudioErrTmpl();
+
+  /** @brief Показує екран очікування підключення USB-накопичувача. */
+  void showUsbWaitTmpl();
+
+  /** @brief Ініціалізує аудіопідсистему та файловий переглядач для активного сховища. */
+  void initStorage(const String& directory = emptyString, const String& track = emptyString);
+
+  /** @brief Обробляє помилку аудіопідсистеми (тільки вихід у меню). */
+  void handleAudioError();
+
+  /** @brief Очікує підключення USB-накопичувача або скасування. */
+  void handleUsbWait();
+
+  /** @brief Повертає кореневий шлях активного сховища (SD або USB). */
+  const char* storageRoot() const;
+
   /** @brief Створює екран вибору треків. */
   void showTracksTmpl();
 
@@ -455,4 +473,5 @@ private:
   bool _eq_editing{false};
   bool _stop_timer_enabled{false};
   bool _cover_enabled{false};
+  bool _on_usb{false};
 };

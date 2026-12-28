@@ -164,13 +164,10 @@ namespace pixeler
     DRESULT __mscDiskWrite(uint8_t pdrv, const uint8_t* buff, uint32_t sector, unsigned count);
     DRESULT __mscDiskIoctl(uint8_t pdrv, uint8_t cmd, void* buff);
 
-    /** @brief Внутрішні диспетчери для TinyUSB MSC (Card Reader). */
-    const uint16_t* __mscDevGetStringDesc(uint8_t index);
-    bool __mscDevIsUnitReady() const;
-    void __mscDevGetCapacity(uint32_t* block_count, uint16_t* block_size) const;
-    bool __mscDevStartStop(bool start, bool load_eject);
-    int32_t __mscDevRead10(uint32_t lba, uint32_t offset, void* buffer, uint32_t bufsize);
-    int32_t __mscDevWrite10(uint32_t lba, uint32_t offset, uint8_t* buffer, uint32_t bufsize);
+    /** @brief Внутрішні диспетчери DCD для USB MSC Device (Card Reader). */
+    void __mscDevOnDcdEvent(const void* event, bool in_isr);
+    void __mscDevSpinLock(bool in_isr);
+    void __mscDevSpinUnlock(bool in_isr);
 
   private:
     bool ensureHostStartedUnlocked();
@@ -190,6 +187,7 @@ namespace pixeler
 #if defined(SOC_USB_SERIAL_JTAG_SUPPORTED) && SOC_USB_SERIAL_JTAG_SUPPORTED && !defined(CONFIG_IDF_TARGET_ESP32P4)
     usb_phy_handle_t _jtag_phy{nullptr};
 #endif
+    uint32_t _saved_cpu_freq_mhz{0};
     UsbKeyboardLayout _keyboard_layout{USB_KEYBOARD_LAYOUT_EN_US};
     Mode _mode{Mode::OFF};
     bool _hid_active{false};

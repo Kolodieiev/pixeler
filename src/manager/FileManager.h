@@ -179,6 +179,15 @@ namespace pixeler
     bool startRemoving(const char* path);
 
     /**
+     * @brief Запускає фонове затирання файлу нулями з подальшим видаленням.
+     *
+     * @param path Шлях до файлу без точки монтування.
+     * @return true - якщо задачу було успішно створено та запущено.
+     * @return false - якщо вже працює інша задача або шлях не вказує на файл.
+     */
+    bool startWiping(const char* path);
+
+    /**
      * @brief Запускає фонове копіювання файлу.
      *
      * @param from Шлях до джерела без точки монтування.
@@ -221,6 +230,15 @@ namespace pixeler
      * @return false - якщо операція завершилася невдачею
      */
     bool rmFile(const char* path);
+
+    /**
+     * @brief Перезаписує файл нулями на весь його розмір, синхронізує та видаляє в поточній задачі.
+     *
+     * @param path Шлях до файлу, вказаний без точки монтування.
+     * @return true - якщо файл успішно затерто та видалено.
+     * @return false - якщо операція завершилася невдачею.
+     */
+    bool wipeFile(const char* path);
 
     /**
      * @brief Рекурсивно видаляє каталог разом із вмістом у поточній задачі.
@@ -427,12 +445,13 @@ namespace pixeler
     void unmount();
 
     /**
-     * @brief Перевіряє чи примонтовано будь-яку карту пам'яті в даний момент.
+     * @brief Перевіряє, чи примонтовано сховище за вказаною точкою монтування або шляхом.
      *
-     * @return true - Якщо карта пам'яті примонтована та успішно читається.
-     * @return false - Якщо карта не примонтована або недоступна для читання
+     * @param path Точка монтування або шлях (за замовчуванням SD_MOUNTPOINT).
+     * @param silent Якщо true, не записує помилку в журнал при відсутності монтування.
+     * @return true, якщо сховище примонтоване та доступне для читання; false інакше.
      */
-    bool isMounted() const;
+    bool isMounted(const char* path = SD_MOUNTPOINT, bool silent = false) const;
 
     /**
      * @brief Перевіряє, чи примонтовано зовнішній USB-накопичувач.
@@ -512,7 +531,8 @@ namespace pixeler
     {
       IDLE,
       COPY,
-      REMOVE
+      REMOVE,
+      WIPE
     };
 
     enum IndexMode : uint8_t
@@ -597,6 +617,8 @@ namespace pixeler
      * @return true, якщо задачу запущено, false у разі зайнятості або помилки.
      */
     bool startTask(Task task, const char* source, const char* destination);
+    bool wipeEntry();
+    bool wipeFileUnlocked(const char* path, bool cancellable);
 
     /**
      * @brief Виконує фонову операцію, повідомляє результат і завершує задачу.

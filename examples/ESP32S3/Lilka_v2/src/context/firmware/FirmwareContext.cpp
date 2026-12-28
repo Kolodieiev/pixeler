@@ -9,6 +9,7 @@
 #include "context/menu/MenuContext.h"
 #include "manager/FileManager.h"
 #include "manager/SettingsManager.h"
+#include "manager/UsbManager.h"
 
 static constexpr size_t WRITE_SIZE{4096};
 static constexpr size_t SHA256_SIZE{32};
@@ -19,7 +20,8 @@ static constexpr uint16_t ID_INSTALL_MENU{2};
 static constexpr uint16_t ID_PROGRESS{2};
 static constexpr uint16_t ID_CANCEL_HINT{3};
 static constexpr uint16_t ID_ALTERNATIVE{1};
-static constexpr uint16_t ID_FIRST_FILE{2};
+static constexpr uint16_t ID_USB_STORAGE{2};
+static constexpr uint16_t ID_FIRST_FILE{3};
 static constexpr uint16_t ID_PRIMARY{1};
 static constexpr uint16_t ID_ADDITIONAL{2};
 static constexpr uint16_t ROW_HEIGHT{30};
@@ -53,6 +55,8 @@ static constexpr char OTA_BEGIN_ERROR[] = "esp_ota_begin: ";
 static constexpr char OTA_END_ERROR[] = "esp_ota_end: ";
 static constexpr char ROLLBACK_DISABLED[] = "Rollback не увімкнено";
 static constexpr char ROLLBACK_UNAVAILABLE[] = "Rollback неможливий";
+static constexpr char FIRMWARE_TITLE[] = "Прошивка";
+static constexpr char USB_STORAGE_LABEL[] = "USB-диск";
 
 /**
  * @brief Відкладає автоматичне підтвердження образу під час запуску Arduino.
@@ -69,24 +73,38 @@ FirmwareContext::FirmwareContext()
   setCpuFrequency(FREQ_MAX);
   _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
   _explorer.setExtensions({FIRMWARE_EXTENSION});
-  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
+  loadAlternative();
+
+  if (_fs.isMounted())
   {
-    if (_fs.isMounted())
+    if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
+    {
       showToast(STR_FAIL);
+    }
+    else
+    {
+      const String last_directory = SettingsManager::get(STR_PREF_LAST_DIRECTORY, FIRMWARE_SETTINGS_DIR);
+      if (!last_directory.isEmpty() && last_directory != STR_ROOT)
+      {
+        const FileExplorer::Result result = _explorer.open(last_directory);
+        if (result != FileExplorer::OK && result != FileExplorer::NOT_FOUND)
+          showToast(OPEN_DIRECTORY_ERROR);
+      }
+    }
+    showFiles();
+  }
+  else if (_fs.isUsbMounted())
+  {
+    openUsbStorage();
+  }
+  else if (_alternative_name.isEmpty())
+  {
+    showNoSdCard();
   }
   else
   {
-    const String last_directory = SettingsManager::get(STR_PREF_LAST_DIRECTORY, FIRMWARE_SETTINGS_DIR);
-    if (!last_directory.isEmpty() && last_directory != STR_ROOT)
-    {
-      const FileExplorer::Result result = _explorer.open(last_directory);
-      if (result != FileExplorer::OK && result != FileExplorer::NOT_FOUND)
-        showToast(OPEN_DIRECTORY_ERROR);
-    }
+    showFiles();
   }
-
-  loadAlternative();
-  showFiles();
 }
 
 FirmwareContext::~FirmwareContext()
@@ -126,7 +144,8 @@ void FirmwareContext::handleFilesInput()
 
   if (action == MenuAction::BACK)
   {
-    if (_explorer.getPath() == STR_ROOT)
+    const char* root = _on_usb ? FileManager::USB_MOUNTPOINT : STR_ROOT;
+    if ((!_fs.isMounted() && !_on_usb) || _explorer.getPath() == root)
       openContext(new MenuContext());
     else if (_explorer.openParent() == FileExplorer::OK)
       showFiles();
@@ -140,6 +159,17 @@ void FirmwareContext::handleFilesInput()
   if (id == ID_ALTERNATIVE)
   {
     bootAlternative();
+    return;
+  }
+
+  if (id == ID_USB_STORAGE)
+  {
+    if (_fs.isUsbMounted())
+      openUsbStorage();
+    else if (_usb.enableMscHost())
+      showUsbWait();
+    else
+      showToast(STR_FAIL);
     return;
   }
 
@@ -165,10 +195,75 @@ void FirmwareContext::handleFilesInput()
     return;
   }
 
-  if (!SettingsManager::set(STR_PREF_LAST_DIRECTORY, _explorer.getPath(), FIRMWARE_SETTINGS_DIR))
+  if (!_on_usb && !SettingsManager::set(STR_PREF_LAST_DIRECTORY, _explorer.getPath(), FIRMWARE_SETTINGS_DIR))
     showToast(SAVE_DIRECTORY_ERROR);
 
   showInstallMenu();
+}
+
+void FirmwareContext::handleNoSdInput()
+{
+  if (_input.isReleased(BtnID::BTN_OK))
+  {
+    if (_fs.isUsbMounted())
+      openUsbStorage();
+    else if (_usb.enableMscHost())
+    {
+      if (_fs.isUsbMounted())
+        openUsbStorage();
+      else
+        showUsbWait();
+    }
+    else
+      showToast(STR_FAIL);
+  }
+  else if (_input.isReleased(BtnID::BTN_BACK))
+  {
+    openContext(new MenuContext());
+  }
+}
+
+void FirmwareContext::handleUsbWaitInput()
+{
+  if (_fs.isUsbMounted() || (_usb.isMscDeviceConnected() && _usb.mountMsc()))
+  {
+    openUsbStorage();
+    return;
+  }
+
+  if (_input.isReleased(BtnID::BTN_BACK))
+  {
+    _usb.disableMscHost();
+    if (_alternative_name.isEmpty())
+      showNoSdCard();
+    else
+      showFiles();
+  }
+}
+
+void FirmwareContext::showNoSdCard()
+{
+  _state_handler = &FirmwareContext::handleNoSdInput;
+  setLayout(WidgetCreator::createNoSdCardLayout(FIRMWARE_TITLE));
+}
+
+void FirmwareContext::showUsbWait()
+{
+  _state_handler = &FirmwareContext::handleUsbWaitInput;
+  setLayout(WidgetCreator::createUsbWaitLayout());
+}
+
+void FirmwareContext::openUsbStorage()
+{
+  if (_explorer.setRoot(FileManager::USB_MOUNTPOINT) != FileExplorer::OK)
+  {
+    showToast(STR_FAIL);
+    showNoSdCard();
+    return;
+  }
+
+  _on_usb = true;
+  showFiles();
 }
 
 void FirmwareContext::handleInstallInput()
@@ -219,6 +314,13 @@ void FirmwareContext::showFiles()
     _menu->addItem(item);
   }
 
+  if (!_fs.isMounted() && !_on_usb)
+  {
+    MenuItem* item = WidgetCreator::getMenuItem(ID_USB_STORAGE);
+    item->setLabel(WidgetCreator::getItemLabel(USB_STORAGE_LABEL, font_10x20));
+    _menu->addItem(item);
+  }
+
   const std::vector<FileInfo>& entries = _explorer.getEntries();
   for (size_t i = 0; i < entries.size() && i <= UINT16_MAX - ID_FIRST_FILE; ++i)
   {
@@ -231,10 +333,7 @@ void FirmwareContext::showFiles()
   }
 
   if (_menu->getSize() == 0)
-  {
-    const char* message = _fs.isMounted() ? EMPTY_DIRECTORY_MESSAGE : STR_SD_ERR;
-    layout->addWidget(WidgetCreator::getStatusMsgLable(ID_STATUS, message));
-  }
+    layout->addWidget(WidgetCreator::getStatusMsgLable(ID_STATUS, EMPTY_DIRECTORY_MESSAGE));
 
   _state_handler = &FirmwareContext::handleFilesInput;
   setLayout(layout);
@@ -405,7 +504,7 @@ void FirmwareContext::handleWriting()
       return;
     }
 
-    _alternative_name = STR_EMPTY;
+    _alternative_name = emptyString;
   }
 
   if (esp_ota_write(_ota_handle, _buffer, length) != ESP_OK)
@@ -481,7 +580,7 @@ void FirmwareContext::finishWriting(const char* message)
 {
   releaseWritingResources();
   if (_written == 0 && !_alternative_name.isEmpty() && !loadAlternative())
-    _alternative_name = STR_EMPTY;
+    _alternative_name = emptyString;
 
   showFiles();
   showToast(message);
@@ -508,8 +607,8 @@ const esp_partition_t* FirmwareContext::loadAlternative()
   if (!prefs.begin(PREF_NAMESPACE, true))
     return nullptr;
 
-  const String name = prefs.getString(NAME_KEY, STR_EMPTY);
-  const String label = prefs.getString(PARTITION_KEY, STR_EMPTY);
+  const String name = prefs.getString(NAME_KEY, emptyString);
+  const String label = prefs.getString(PARTITION_KEY, emptyString);
   uint8_t expected[SHA256_SIZE];
   const size_t length = prefs.getBytes(SHA256_KEY, expected, sizeof(expected));
   prefs.end();
@@ -537,7 +636,7 @@ void FirmwareContext::bootAlternative()
   const esp_partition_t* partition = loadAlternative();
   if (!partition)
   {
-    _alternative_name = STR_EMPTY;
+    _alternative_name = emptyString;
     showFiles();
     showToast(STR_FAIL);
     return;

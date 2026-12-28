@@ -117,7 +117,11 @@ private:
   void openBook(bool continue_reading = false);
   //
   void showSDErrTmpl();
+  void showUsbWaitTmpl();
   void showReadTmpl();
+  void initStorage(const String& directory = emptyString, const String& book = emptyString);
+  void handleUsbWait();
+  const char* storageRoot() const;
   //
   void updateReadProgress();
   void updateBookPos();
@@ -182,4 +186,5 @@ private:
   bool _need_load_book{false};
   bool _is_book_loading{false};
   bool _brightness_edit_en{true};
+  bool _on_usb{false};
 };

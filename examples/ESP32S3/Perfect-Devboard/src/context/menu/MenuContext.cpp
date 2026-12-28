@@ -19,6 +19,7 @@
 #include "context/pref/PrefSelectContext.h"
 #include "context/reader/ReaderContext.h"
 #include "context/wifi/WiFiContext.h"
+#include "manager/UsbManager.h"
 #include "widget/layout/EmptyLayout.h"
 #include "widget/menu/item/MenuItem.h"
 
@@ -38,6 +39,8 @@ uint8_t MenuContext::_last_sel_item_pos;
 MenuContext::MenuContext()
 {
   setCpuFrequency(FREQ_MIN);
+  if (_usb.isMscHostEnabled())
+    _usb.disableMscHost();
 
   //
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();

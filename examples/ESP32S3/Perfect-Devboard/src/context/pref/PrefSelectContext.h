@@ -39,6 +39,7 @@ private:
   {
     MODE_NORMAL = 0,
     MODE_SD_UNCONN,
+    MODE_USB_WAIT,
   };
 
   FixedMenu* _menu{nullptr};
@@ -66,6 +67,9 @@ private:
 
   /** @brief Показує повідомлення про відсутню карту пам'яті. */
   void showSDErrTmpl();
+
+  /** @brief Показує екран очікування підключення USB-накопичувача. */
+  void showUsbWaitTmpl();
 
   /** @brief Показує список налаштувань. */
   void showMainTmpl();

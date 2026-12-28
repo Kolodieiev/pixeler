@@ -11,6 +11,7 @@
 #include "./res/play.h"
 #include "./res/speaker.h"
 #include "context/menu/MenuContext.h"
+#include "manager/UsbManager.h"
 #include "manager/WiFiManager.h"
 #include "widget/menu/item/ToggleItem.h"
 
@@ -60,6 +61,7 @@ static constexpr char MP3_STOP_TIMER_TIME_LABEL[] = "Час до вимкнен�
 static constexpr char MP3_MINUTES_SUFFIX[] = " хв";
 static constexpr char MP3_STOP_TIMER_FORMAT[] = "%lu хв";
 static constexpr char MP3_AUDIO_ERROR[] = "Помилка аудіо";
+static constexpr char MP3_TITLE[] = "Музика";
 static constexpr char MP3_PLAYLIST_NOT_FOUND[] = "Плейлист не знайдено";
 static constexpr char MP3_FILES_NOT_FOUND[] = "Аудіофайли не знайдено";
 static constexpr char MP3_TRACK_NOT_FOUND[] = "Трек не знайдено";
@@ -81,7 +83,7 @@ bool Mp3Context::loop()
 
 void Mp3Context::updateCpuFrequency(bool radio_mode)
 {
-  setCpuFrequency(radio_mode || _neo_enabled || (_gui_enabled && _visualizer_screen_enabled) ? FREQ_MAX : FREQ_BALANCED);
+  setCpuFrequency(radio_mode || _fs.isUsbMounted() || _neo_enabled || (_gui_enabled && _visualizer_screen_enabled) ? FREQ_MAX : FREQ_BALANCED);
   if (_wifi.isEnabled())
     _wifi.setSleepType(radio_mode ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
 }
@@ -593,16 +595,21 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
-  if (!_fs.isMounted())
+  if (!_fs.isMounted() && !_fs.isUsbMounted())
   {
     showSDErrTmpl();
     return;
   }
 
+  _on_usb = !_fs.isMounted();
+  initStorage(directory, track);
+}
+
+void Mp3Context::initStorage(const String& directory, const String& track)
+{
   if (!_audio.begin(AUDIO_TASK_CORE))
   {
-    showSDErrTmpl();
-    _msg_lbl->setText(MP3_AUDIO_ERROR);
+    showAudioErrTmpl();
     return;
   }
   _audio.setVolumeSteps(30);
@@ -640,7 +647,7 @@ Mp3Context::Mp3Context(const String& directory, const String& track)
     }
     showToast(track.isEmpty() ? MP3_FILES_NOT_FOUND : MP3_TRACK_NOT_FOUND);
   }
-  else if (!_playlist_name.isEmpty() && _playlist_name != STR_ROOT)
+  else if (!_on_usb && !_playlist_name.isEmpty() && _playlist_name != STR_ROOT)
   {
     const FileExplorer::Result result = _explorer.open(_playlist_name);
     if (result == FileExplorer::OK)
@@ -984,14 +991,35 @@ void Mp3Context::hidePlMenu()
   _tracks_list->enable();
 }
 
+const char* Mp3Context::storageRoot() const
+{
+  return _on_usb ? FileManager::USB_MOUNTPOINT : STR_ROOT;
+}
+
 void Mp3Context::showSDErrTmpl()
 {
-  IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
-
-  _msg_lbl = WidgetCreator::getStatusMsgLable(ID_MSG_LBL, STR_SD_ERR);
-  layout->addWidget(_msg_lbl);
-
+  WidgetCreator::StatusCardWidgets widgets{};
+  EmptyLayout* layout = WidgetCreator::createNoSdCardLayout(MP3_TITLE, &widgets);
+  _msg_lbl = widgets.status;
   _state_handler = &Mp3Context::handleStorageError;
+  setLayout(layout);
+}
+
+void Mp3Context::showAudioErrTmpl()
+{
+  WidgetCreator::StatusCardWidgets widgets{};
+  EmptyLayout* layout = WidgetCreator::createStatusCardLayout(MP3_TITLE, MP3_AUDIO_ERROR, "", "BACK - вихід", THEME_ERROR, &widgets);
+  _msg_lbl = widgets.status;
+  _state_handler = &Mp3Context::handleAudioError;
+  setLayout(layout);
+}
+
+void Mp3Context::showUsbWaitTmpl()
+{
+  WidgetCreator::StatusCardWidgets widgets{};
+  EmptyLayout* layout = WidgetCreator::createUsbWaitLayout(&widgets);
+  _msg_lbl = widgets.status;
+  _state_handler = &Mp3Context::handleUsbWait;
   setLayout(layout);
 }
 
@@ -1187,7 +1215,8 @@ void Mp3Context::editVisualizerItem()
 
 void Mp3Context::openParent()
 {
-  if (_explorer.getPath() == STR_ROOT)
+  const char* root = storageRoot();
+  if (_explorer.getPath() == root)
   {
     openContext(new MenuContext());
   }
@@ -1195,7 +1224,7 @@ void Mp3Context::openParent()
   {
     showToast(STR_FAIL);
   }
-  else if (_explorer.getPath() == STR_ROOT)
+  else if (_explorer.getPath() == root)
   {
     showPlaylistsTmpl();
     fillTracks(0);
@@ -1465,8 +1494,56 @@ void Mp3Context::handleStopTimer()
 
 void Mp3Context::handleStorageError()
 {
+  if (_input.isReleased(BtnID::BTN_OK))
+  {
+    if (_fs.isUsbMounted())
+    {
+      _on_usb = true;
+      initStorage();
+    }
+    else if (_usb.enableMscHost())
+    {
+      if (_fs.isUsbMounted())
+      {
+        _on_usb = true;
+        initStorage();
+      }
+      else
+      {
+        showUsbWaitTmpl();
+      }
+    }
+    else
+    {
+      showToast(STR_FAIL);
+    }
+  }
+  else if (_input.isReleased(BtnID::BTN_BACK))
+  {
+    openContext(new MenuContext());
+  }
+}
+
+void Mp3Context::handleAudioError()
+{
   if (_input.isReleased(BtnID::BTN_BACK))
     openContext(new MenuContext());
+}
+
+void Mp3Context::handleUsbWait()
+{
+  if (_fs.isUsbMounted() || (_usb.isMscDeviceConnected() && _usb.mountMsc()))
+  {
+    _on_usb = true;
+    initStorage();
+    return;
+  }
+
+  if (_input.isReleased(BtnID::BTN_BACK))
+  {
+    _usb.disableMscHost();
+    showSDErrTmpl();
+  }
 }
 
 void Mp3Context::sleepAfterTimer()
@@ -1827,7 +1904,7 @@ void Mp3Context::setStopState()
   _is_playing = false;
   resetStopTimer();
   _track_pos = 0;
-  _track_name = STR_EMPTY;
+  _track_name = emptyString;
 
   if (_state_handler != &Mp3Context::handlePlaying)
   {
@@ -1846,7 +1923,7 @@ void Mp3Context::setStopState()
   }
   else
   {
-    _stream_title_lbl->setText(STR_EMPTY);
+    _stream_title_lbl->setText(emptyString);
   }
 
   updateCpuFrequency(false);
@@ -1885,7 +1962,7 @@ void Mp3Context::updateTrackTime()
 
 void Mp3Context::indexPlaylists()
 {
-  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
+  if (_explorer.setRoot(storageRoot()) != FileExplorer::OK)
     showToast(STR_FAIL);
 }
 

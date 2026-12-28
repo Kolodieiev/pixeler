@@ -118,6 +118,15 @@ static constexpr char STR_CARD_READER_EJECTED_DIRTY_SUB[] = "Диск відкл
 static constexpr char STR_CARD_READER_HINT[] = "Відключіть на ПК, потім BACK";
 static constexpr char STR_CARD_READER_EXIT_HINT[] = "Натисніть BACK для виходу";
 static constexpr char STR_USB_DISCONNECTED[] = "USB від'єднано";
+static constexpr char STR_WIPE[] = "Затерти";
+static constexpr char STR_WIPING[] = "Затирання";
+static constexpr char STR_CONFIRM_REMOVE_TITLE[] = "Видалення";
+static constexpr char STR_CONFIRM_WIPE_TITLE[] = "Затирання";
+static constexpr char STR_CONFIRM_REMOVE_FILE[] = "Файл буде видалено.";
+static constexpr char STR_CONFIRM_REMOVE_DIR[] = "Каталог і весь його вміст\nбуде видалено.";
+static constexpr char STR_CONFIRM_WIPE_FILE[] = "Файл буде перезаписано\nнулями та видалено.\nВідновлення неможливе.";
+static constexpr char STR_CONFIRM_REMOVE_HINT[] = "OK - видалити  |  BACK - відміна";
+static constexpr char STR_CONFIRM_WIPE_HINT[] = "OK - затерти  |  BACK - відміна";
 static constexpr char STR_USB_PREFIX[] = "[USB ";
 static constexpr uint16_t USB_CARD_MARGIN{14};
 static constexpr uint16_t USB_CARD_HEIGHT{64};
@@ -237,13 +246,6 @@ FilesContext::FilesContext()
 {
   setCpuFrequency(FREQ_MAX);
 
-  _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
-  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
-  {
-    showSDErrTmpl();
-    return;
-  }
-
   _dir_img = WidgetCreator::getFolderIcon();
   _ico_txt = _dir_img->clone(CHILD_ID);
   _ico_txt->setSrc(ICO_TXT);
@@ -257,6 +259,16 @@ FilesContext::FilesContext()
   _ico_jar = _dir_img->clone(CHILD_ID);
   _ico_jar->setSrc(ICO_JAR.data());
 
+  _explorer.setShowHidden(SettingsManager::get(STR_PREF_SHOW_HIDDEN, STR_FILE_SETTINGS_DIR) == STR_VALUE_ONE);
+  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
+  {
+    if (_fs.isUsbMounted())
+      openUsbStorage();
+    else
+      showSDErrTmpl();
+    return;
+  }
+
   showFilesTmpl();
   fillFilesTmpl();
 }
@@ -265,7 +277,7 @@ FilesContext::~FilesContext()
 {
   if (_usb.isCardReaderActive())
     _usb.stopCardReader();
-  else if (_usb.isMscHostEnabled())
+  else if (!_keep_usb_host && _usb.isMscHostEnabled())
     _usb.disableMscHost();
 
   delete _dir_img;
@@ -284,13 +296,12 @@ FilesContext::~FilesContext()
 
 void FilesContext::showSDErrTmpl()
 {
-  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
-
-  _msg_lbl = WidgetCreator::getStatusMsgLable(ID_MSG_LBL, STR_SD_ERR);
-  layout->addWidget(_msg_lbl);
-
+  WidgetCreator::StatusCardWidgets widgets{};
+  EmptyLayout* layout = WidgetCreator::createNoSdCardLayout(STR_SD_STORAGE, &widgets);
+  _msg_lbl = widgets.status;
+  _usb_sub_lbl = widgets.subtitle;
+  _usb_hint_lbl = widgets.hint;
   _state_handler = &FilesContext::handleSdErrorInput;
-
   setLayout(layout);
 }
 
@@ -461,6 +472,8 @@ void FilesContext::addEntryCommands(const FileInfo& entry)
   addContextMenuItem(ID_ITEM_RENAME, STR_RENAME);
   addContextMenuItem(ID_ITEM_MOVE, STR_MOVE);
   addContextMenuItem(ID_ITEM_REMOVE, STR_DELETE);
+  if (!entry.isDir())
+    addContextMenuItem(ID_ITEM_WIPE, STR_WIPE);
 }
 
 /**
@@ -659,7 +672,7 @@ void FilesContext::handleDialogInput()
     showResultToast(saved);
   }
 
-  _old_name = STR_EMPTY;
+  _old_name = emptyString;
   showFilesTmpl();
   if (saved)
     indexCurDir();
@@ -685,22 +698,71 @@ void FilesContext::pasteFile()
     startFileTask(ID_ITEM_COPY);
   }
 
-  _source_path = STR_EMPTY;
-  _source_name = STR_EMPTY;
+  _source_path = emptyString;
+  _source_name = emptyString;
+}
+
+void FilesContext::showConfirmRemoveTmpl(ItemId command)
+{
+  const uint16_t id = _files_list->getCurrItemID();
+  if (id == 0 || id > _files.size())
+  {
+    hideContextMenu();
+    return;
+  }
+
+  _confirm_command = command;
+  _confirm_pos = id - 1;
+  _confirm_name = _files[_confirm_pos].getName();
+  const bool is_dir = _files[_confirm_pos].isDir();
+  const bool wiping = command == ID_ITEM_WIPE;
+
+  const char* title = wiping ? STR_CONFIRM_WIPE_TITLE : STR_CONFIRM_REMOVE_TITLE;
+  const char* subtitle = wiping ? STR_CONFIRM_WIPE_FILE : (is_dir ? STR_CONFIRM_REMOVE_DIR : STR_CONFIRM_REMOVE_FILE);
+  const char* hint = wiping ? STR_CONFIRM_WIPE_HINT : STR_CONFIRM_REMOVE_HINT;
+
+  _state_handler = &FilesContext::handleConfirmRemoveInput;
+  setLayout(WidgetCreator::createStatusCardLayout(title, _confirm_name.c_str(), subtitle, hint, THEME_ERROR));
+}
+
+void FilesContext::handleConfirmRemoveInput()
+{
+  const Action action = readAction();
+  if (action == Action::OK)
+  {
+    startFileTask(_confirm_command);
+  }
+  else if (action == Action::BACK)
+  {
+    showFilesTmpl();
+    fillFilesTmpl(_confirm_pos);
+  }
 }
 
 void FilesContext::startFileTask(ItemId command)
 {
+  const bool copying = command == ID_ITEM_COPY;
+  const bool wiping = command == ID_ITEM_WIPE;
   if (_fs.isWorking())
   {
+    if (!copying)
+    {
+      showFilesTmpl();
+      fillFilesTmpl(_confirm_pos);
+    }
     showResultToast(false);
     return;
   }
 
-  const bool copying = command == ID_ITEM_COPY;
-  const bool started = copying ? _explorer.startCopyingFile(_source_path, _source_name) : _explorer.startRemoving(_files_list->getCurrItemText());
+  const bool started = copying ? _explorer.startCopyingFile(_source_path, _source_name) :
+                                 (wiping ? _explorer.startWiping(_confirm_name) : _explorer.startRemoving(_confirm_name));
   if (!started)
   {
+    if (!copying)
+    {
+      showFilesTmpl();
+      fillFilesTmpl(_confirm_pos);
+    }
     showResultToast(false);
     return;
   }
@@ -711,9 +773,9 @@ void FilesContext::startFileTask(ItemId command)
     return;
   }
 
-  _remove_pos = _files_list->getCurrItemID() - 1;
+  _remove_pos = _confirm_pos;
   _removal_pending = true;
-  showTaskMessage(STR_REMOVING);
+  showTaskMessage(wiping ? STR_WIPING : STR_REMOVING);
 }
 
 //-------------------------------------------------------------------------------------------
@@ -725,8 +787,28 @@ void FilesContext::update()
 
 void FilesContext::handleSdErrorInput()
 {
-  if (_input.isReleased(BtnID::BTN_BACK))
+  if (_input.isReleased(BtnID::BTN_OK))
+  {
+    if (_fs.isUsbMounted())
+    {
+      openUsbStorage();
+    }
+    else if (_usb.enableMscHost())
+    {
+      if (_fs.isUsbMounted())
+        openUsbStorage();
+      else
+        showUsbWaitTmpl();
+    }
+    else
+    {
+      showResultToast(false);
+    }
+  }
+  else if (_input.isReleased(BtnID::BTN_BACK))
+  {
     openContext(new MenuContext());
+  }
 }
 
 FilesContext::Action FilesContext::readAction() const
@@ -785,7 +867,7 @@ void FilesContext::handleTaskInput()
 
   _upd_msg_time = millis();
   _upd_counter = (_upd_counter + 1) % TASK_SUFFIX_COUNT;
-  String message = _canceling ? STR_CANCELING : STR_REMOVING;
+  String message = _canceling ? STR_CANCELING : (_confirm_command == ID_ITEM_WIPE ? STR_WIPING : STR_REMOVING);
   message += TASK_SUFFIXES[_upd_counter];
   _msg_lbl->setText(message);
 }
@@ -796,8 +878,8 @@ void FilesContext::handleNavigationInput()
   {
     if (FileManager::isUsbPath(_source_path.c_str()))
     {
-      _source_path = STR_EMPTY;
-      _source_name = STR_EMPTY;
+      _source_path = emptyString;
+      _source_name = emptyString;
     }
 
     openSdStorage();
@@ -897,7 +979,8 @@ void FilesContext::selectMenuItem()
       showSettings();
       break;
     case ID_ITEM_REMOVE:
-      startFileTask(command);
+    case ID_ITEM_WIPE:
+      showConfirmRemoveTmpl(command);
       break;
     case ID_ITEM_PASTE:
       pasteFile();
@@ -947,6 +1030,7 @@ void FilesContext::selectMenuItem()
       break;
 
     case ID_ITEM_READ:
+      _keep_usb_host = _on_usb;
       openContext(new ReaderContext(_explorer.getPath(), _files_list->getCurrItemText()));
       break;
 
@@ -956,6 +1040,7 @@ void FilesContext::selectMenuItem()
 
     case ID_ITEM_PLAY_DIR:
       _gui_enabled = false;
+      _keep_usb_host = _on_usb;
       openContext(new Mp3Context(_explorer.getEntryPath(_files_list->getCurrItemText())));
       break;
 
@@ -1025,7 +1110,7 @@ void FilesContext::handleSettingsInput()
   else if (action == Action::BACK)
   {
     const uint16_t file_pos = findEntryPosition(_settings_selected_name, 0);
-    _settings_selected_name = STR_EMPTY;
+    _settings_selected_name = emptyString;
     showFilesTmpl();
     fillFilesTmpl(file_pos);
   }
@@ -1066,6 +1151,7 @@ void FilesContext::openSelectedFile()
   if (isPlayable(name.c_str()))
   {
     _gui_enabled = false;
+    _keep_usb_host = _on_usb;
     openContext(new Mp3Context(_explorer.getPath(), name));
     return;
   }
@@ -1073,6 +1159,7 @@ void FilesContext::openSelectedFile()
   if (isJar(name.c_str()))
   {
     _gui_enabled = false;
+    _keep_usb_host = _on_usb;
     openContext(new JmeLauncherContext(_explorer.getPath(), name));
     return;
   }
@@ -1174,7 +1261,10 @@ void FilesContext::openParentDirectory()
   const String& path = _explorer.getPath();
   if (_on_usb && path == FileManager::USB_MOUNTPOINT)
   {
-    openSdStorage();
+    if (_fs.isMounted())
+      openSdStorage();
+    else
+      openContext(new MenuContext());
     return;
   }
 
@@ -1587,8 +1677,15 @@ void FilesContext::handleUsbWaitInput()
   if (readAction() == Action::BACK)
   {
     _usb.disableMscHost();
-    showFilesTmpl();
-    fillFilesTmpl();
+    if (_fs.isMounted())
+    {
+      showFilesTmpl();
+      fillFilesTmpl();
+    }
+    else
+    {
+      showSDErrTmpl();
+    }
   }
 }
 
@@ -1625,8 +1722,8 @@ void FilesContext::ejectUsbStorage()
 {
   if (FileManager::isUsbPath(_source_path.c_str()))
   {
-    _source_path = STR_EMPTY;
-    _source_name = STR_EMPTY;
+    _source_path = emptyString;
+    _source_name = emptyString;
   }
 
   const bool was_on_usb = _on_usb;
@@ -1649,8 +1746,8 @@ void FilesContext::startCardReader()
     _usb.disableMscHost();
 
   _on_usb = false;
-  _source_path = STR_EMPTY;
-  _source_name = STR_EMPTY;
+  _source_path = emptyString;
+  _source_name = emptyString;
 
   if (!_usb.startCardReader())
   {

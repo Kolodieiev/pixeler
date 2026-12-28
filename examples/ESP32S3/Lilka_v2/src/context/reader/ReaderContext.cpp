@@ -5,6 +5,7 @@
 
 #include "../WidgetCreator.h"
 #include "context/menu/MenuContext.h"
+#include "manager/UsbManager.h"
 
 static const char STR_BOOK_DIR_PREF[] = "bookdir";
 static const char STR_BOOK_NAME_PREF[] = "bookname";
@@ -12,6 +13,7 @@ static const char STR_READ_BOOK_PAGE[] = "bookpage";
 static const char STR_BOOK_NOT_FOUND[] = "Книгу не знайдено";
 static const char STR_BOOK_DIR_OPEN_FAILED[] = "Не вдалося відкрити каталог книг";
 static const char STR_BOOK_DIR_REFRESH_FAILED[] = "Файл видалено, але не вдалося оновити каталог";
+static constexpr char STR_READER_TITLE[] = "Читалка";
 static const char STR_INITIAL_PROGRESS[] = "0000/0000";
 static const char BOOK_TASK_NAME[] = "cbpt";
 static constexpr uint8_t BOOKS_ITEMS_NUM = 5;
@@ -188,18 +190,26 @@ void ReaderContext::showReadTmpl()
   _page->setTextColor(THEME_TEXT);
 }
 
+const char* ReaderContext::storageRoot() const
+{
+  return _on_usb ? FileManager::USB_MOUNTPOINT : STR_ROOT;
+}
+
 void ReaderContext::showSDErrTmpl()
 {
   _state_handler = &ReaderContext::handleStorageError;
+  setLayout(WidgetCreator::createNoSdCardLayout(STR_READER_TITLE));
+}
 
-  IWidgetContainer* layout = WidgetCreator::getEmptyLayout();
-  setLayout(layout);
-  layout->addWidget(WidgetCreator::getStatusMsgLable(ID_MSG_LBL, STR_SD_ERR));
+void ReaderContext::showUsbWaitTmpl()
+{
+  _state_handler = &ReaderContext::handleUsbWait;
+  setLayout(WidgetCreator::createUsbWaitLayout());
 }
 
 void ReaderContext::indexDirs()
 {
-  if (_explorer.setRoot(STR_ROOT) != FileExplorer::OK)
+  if (_explorer.setRoot(storageRoot()) != FileExplorer::OK)
     showToast(STR_FAIL);
 }
 
@@ -330,17 +340,26 @@ ReaderContext::ReaderContext(const String& directory, const String& book)
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
-  if (!_fs.isMounted())
+  if (!_fs.isMounted() && !_fs.isUsbMounted())
   {
     showSDErrTmpl();
     return;
   }
 
-  if (psramInit())
-    _bytes_buff = static_cast<char*>(ps_malloc(BOOK_READ_SIZE + 1));
+  _on_usb = !_fs.isMounted();
+  initStorage(directory, book);
+}
 
+void ReaderContext::initStorage(const String& directory, const String& book)
+{
   if (!_bytes_buff)
-    _bytes_buff = static_cast<char*>(malloc(BOOK_READ_SIZE + 1));
+  {
+    if (psramInit())
+      _bytes_buff = static_cast<char*>(ps_malloc(BOOK_READ_SIZE + 1));
+
+    if (!_bytes_buff)
+      _bytes_buff = static_cast<char*>(malloc(BOOK_READ_SIZE + 1));
+  }
 
   _dirname = SettingsManager::get(STR_BOOK_DIR_PREF);
   _book_name = SettingsManager::get(STR_BOOK_NAME_PREF);
@@ -367,7 +386,7 @@ ReaderContext::ReaderContext(const String& directory, const String& book)
     fillBooks();
     openBook(true);
   }
-  else if (directory.isEmpty() && !_dirname.isEmpty() && _dirname != STR_ROOT)
+  else if (!_on_usb && directory.isEmpty() && !_dirname.isEmpty() && _dirname != STR_ROOT)
   {
     const FileExplorer::Result result = _explorer.open(_dirname);
     if (result == FileExplorer::OK)
@@ -538,7 +557,8 @@ void ReaderContext::leaveBook()
 
 void ReaderContext::openParent()
 {
-  if (_explorer.getPath() == STR_ROOT)
+  const char* root = storageRoot();
+  if (_explorer.getPath() == root)
   {
     openContext(new MenuContext());
   }
@@ -546,7 +566,7 @@ void ReaderContext::openParent()
   {
     showToast(STR_FAIL);
   }
-  else if (_explorer.getPath() == STR_ROOT)
+  else if (_explorer.getPath() == root)
   {
     showBooksListTmpl();
     fillBooks();
@@ -665,8 +685,50 @@ void ReaderContext::handleCanceling()
 
 void ReaderContext::handleStorageError()
 {
-  if (_input.isReleased(BtnID::BTN_BACK))
+  if (_input.isReleased(BtnID::BTN_OK))
+  {
+    if (_fs.isUsbMounted())
+    {
+      _on_usb = true;
+      initStorage();
+    }
+    else if (_usb.enableMscHost())
+    {
+      if (_fs.isUsbMounted())
+      {
+        _on_usb = true;
+        initStorage();
+      }
+      else
+      {
+        showUsbWaitTmpl();
+      }
+    }
+    else
+    {
+      showToast(STR_FAIL);
+    }
+  }
+  else if (_input.isReleased(BtnID::BTN_BACK))
+  {
     openContext(new MenuContext());
+  }
+}
+
+void ReaderContext::handleUsbWait()
+{
+  if (_fs.isUsbMounted() || (_usb.isMscDeviceConnected() && _usb.mountMsc()))
+  {
+    _on_usb = true;
+    initStorage();
+    return;
+  }
+
+  if (_input.isReleased(BtnID::BTN_BACK))
+  {
+    _usb.disableMscHost();
+    showSDErrTmpl();
+  }
 }
 
 void ReaderContext::updateBookPos()

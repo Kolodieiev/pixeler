@@ -147,6 +147,21 @@ private:
   /** @brief Обробляє екран повідомлення. */
   void handleMessage();
 
+  /** @brief Повертає кореневий шлях активного сховища (SD або USB). */
+  const char* storageRoot() const;
+
+  /** @brief Показує екран відсутності SD-карти з пропозицією підключити USB-диск. */
+  void showNoSdCard();
+
+  /** @brief Показує екран очікування підключення USB-диска. */
+  void showUsbWait();
+
+  /** @brief Обробляє введення на екрані відсутності SD-карти. */
+  void handleNoSdInput();
+
+  /** @brief Обробляє очікування підключення USB-диска. */
+  void handleUsbWaitInput();
+
   /**
    * @brief Показує відомості про джерело мапи.
    *
@@ -292,4 +307,5 @@ private:
   bool _attribution_shown{false};
   bool _about_from_open{false};
   bool _storage_ready{false};
+  bool _on_usb{false};
 };

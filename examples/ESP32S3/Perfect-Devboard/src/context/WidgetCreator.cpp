@@ -110,3 +110,93 @@ FixedMenu* WidgetCreator::getContextMenu(uint16_t id)
   menu->setLooped(true);
   return menu;
 }
+
+EmptyLayout* WidgetCreator::createStatusCardLayout(const char* title, const char* status, const char* subtitle, const char* hint, uint16_t accent_color, StatusCardWidgets* out)
+{
+  static constexpr uint16_t CARD_MARGIN = 14;
+  static constexpr uint16_t CARD_HEIGHT = 64;
+  static constexpr uint8_t CARD_TOP_GAP = 10;
+  static constexpr uint8_t CARD_RADIUS = 12;
+  static constexpr uint8_t CARD_H_PADDING = 10;
+  static constexpr uint8_t HEADER_PADDING = 8;
+  static constexpr uint8_t SUB_GAP = 8;
+  static constexpr uint8_t HINT_PADDING = 6;
+  static constexpr uint8_t UI_GAP = 2;
+
+  EmptyLayout* layout = getEmptyLayout();
+
+  Label* header = getWindowHeader(1, title);
+  header->setFont(font_10x20);
+  header->setBackColor(THEME_NOTICE_BACK);
+  header->setBorderColor(THEME_CONTEXT_BORDER);
+  header->setBorder(true);
+  header->setHeight(header->getCharHgt() + HEADER_PADDING);
+  layout->addWidget(header);
+
+  Label* hint_lbl = getWindowHeader(2, hint);
+  hint_lbl->setFont(font_6x12);
+  const uint16_t hint_height = hint_lbl->getCharHgt() + HINT_PADDING;
+  hint_lbl->setHeight(hint_height);
+  hint_lbl->setPos(0, UI_HEIGHT - hint_height - UI_GAP);
+  layout->addWidget(hint_lbl);
+
+  Label* status_lbl = new Label(3);
+  status_lbl->setFont(font_9x15);
+  status_lbl->setText(status);
+  status_lbl->setTextColor(accent_color == THEME_CONTEXT_BORDER ? THEME_TEXT : accent_color);
+  status_lbl->setBackColor(THEME_NOTICE_BACK);
+  status_lbl->setBorderColor(accent_color);
+  status_lbl->setBorder(true);
+  status_lbl->setCornerRadius(CARD_RADIUS);
+  status_lbl->setAlign(IWidget::ALIGN_CENTER);
+  status_lbl->setGravity(IWidget::GRAVITY_CENTER);
+  status_lbl->setHPadding(CARD_H_PADDING);
+  status_lbl->setMultiline(true);
+  status_lbl->setWidth(UI_WIDTH - 2 * CARD_MARGIN);
+  status_lbl->setHeight(CARD_HEIGHT);
+  status_lbl->setPos(CARD_MARGIN, header->getBottomYPos() + CARD_TOP_GAP);
+  layout->addWidget(status_lbl);
+
+  Label* sub_lbl = getWindowHeader(4, subtitle);
+  sub_lbl->setFont(font_6x12);
+  sub_lbl->setTextColor(THEME_TEXT_ACCENT);
+  sub_lbl->setGravity(IWidget::GRAVITY_TOP);
+  sub_lbl->setHPadding(CARD_H_PADDING);
+  sub_lbl->setMultiline(true);
+  const uint16_t sub_y = status_lbl->getBottomYPos() + SUB_GAP;
+  sub_lbl->setPos(0, sub_y);
+  sub_lbl->setHeight(hint_lbl->getYPos() - sub_y - UI_GAP);
+  layout->addWidget(sub_lbl);
+
+  if (out)
+  {
+    out->header = header;
+    out->status = status_lbl;
+    out->subtitle = sub_lbl;
+    out->hint = hint_lbl;
+  }
+
+  return layout;
+}
+
+EmptyLayout* WidgetCreator::createNoSdCardLayout(const char* title, StatusCardWidgets* out)
+{
+  return createStatusCardLayout(
+      title,
+      STR_SD_ERR,
+      "Вставте SD-карту або\nпідключіть зовнішній\nUSB-накопичувач.",
+      "OK - USB-диск  |  BACK - вихід",
+      THEME_ERROR,
+      out);
+}
+
+EmptyLayout* WidgetCreator::createUsbWaitLayout(StatusCardWidgets* out)
+{
+  return createStatusCardLayout(
+      "USB-диск",
+      "Підключіть накопичувач",
+      "Вставте USB-флешку або\nкардрідер у порт USB",
+      "BACK - скасувати",
+      THEME_CONTEXT_BORDER,
+      out);
+}

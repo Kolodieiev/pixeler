@@ -66,6 +66,7 @@ private:
     ID_ITEM_MOVE,
     ID_ITEM_COPY,
     ID_ITEM_REMOVE,
+    ID_ITEM_WIPE,
     ID_ITEM_NEW_DIR,
     ID_ITEM_NEW_FILE,
     ID_ITEM_EXECUTE,
@@ -184,6 +185,12 @@ private:
 
   /** @brief Показує індикатор копіювання. */
   void showCopyingTmpl();
+
+  /** @brief Показує екран підтвердження видалення або затирання. */
+  void showConfirmRemoveTmpl(ItemId command);
+
+  /** @brief Обробляє підтвердження або скасування видалення/затирання. */
+  void handleConfirmRemoveInput();
 
   /**
    * @brief Показує повідомлення про видалення або скасування.
@@ -351,6 +358,7 @@ private:
   String _source_path;
   String _source_name;
   String _old_name;
+  String _confirm_name;
   String _settings_selected_name;
   FileExplorer _explorer;
   const std::vector<FileInfo>& _files{_explorer.getEntries()};
@@ -382,15 +390,18 @@ private:
 
   unsigned long _upd_msg_time{0};
   uint16_t _remove_pos{0};
+  uint16_t _confirm_pos{0};
   uint16_t _preview_file_pos{0};
 
   ItemId _dialog_command{ID_ITEM_NEW_DIR};
   ItemId _transfer_command{ID_ITEM_COPY};
+  ItemId _confirm_command{ID_ITEM_REMOVE};
   uint8_t _upd_counter{0};
   InputKeyboard _input_keyboard;
   bool _canceling{false};
   bool _removal_pending{false};
   bool _on_usb{false};
+  bool _keep_usb_host{false};
   bool _card_ejected_shown{false};
   bool _card_exit_confirm{false};
 };

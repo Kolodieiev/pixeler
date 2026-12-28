@@ -183,6 +183,12 @@ namespace pixeler
     return !path.isEmpty() && _fs.startRemoving(path.c_str());
   }
 
+  bool FileExplorer::startWiping(const String& name)
+  {
+    const String path = getEntryPath(name);
+    return !path.isEmpty() && _fs.startWiping(path.c_str());
+  }
+
   bool FileExplorer::removeFile(const String& name)
   {
     const String path = getEntryPath(name);
