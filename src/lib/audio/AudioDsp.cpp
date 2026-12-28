@@ -1,7 +1,6 @@
-#include "Audio.h"
-
 #include <math.h>
 
+#include "Audio.h"
 #include "bus/I2S_Out_Bus.h"
 
 using namespace pixeler;
@@ -11,6 +10,7 @@ static constexpr float EQUALIZER_HIGH_FREQUENCY = 4000.0f;
 static constexpr float EQUALIZER_MAX_GAIN_DB = 12.0f;
 static constexpr float EQUALIZER_TWO_PI = 6.28318530717958647692f;
 static constexpr float SPECTRUM_INV_256 = 1.0f / 256.0f;
+static constexpr float DITHER_SCALE = 1.0f / 65536.0f;
 static constexpr size_t SAMPLE_SIZE = 4;
 static const float SPECTRUM_FREQUENCIES[16] = {
     65.0f, 90.0f, 125.0f, 175.0f, 245.0f, 345.0f, 485.0f, 680.0f,
@@ -146,11 +146,53 @@ void Audio::playChunk()
     {
       const float limit_left = m_limit_left;
       const float limit_right = m_limit_right;
-      int16_t* sample = m_outBuff;
-      for (size_t i = 0; i < frame_count; ++i, sample += 2)
+      if (limit_left == 0.0f && limit_right == 0.0f)
       {
-        sample[LEFTCHANNEL] = static_cast<int16_t>(sample[LEFTCHANNEL] * limit_left);
-        sample[RIGHTCHANNEL] = static_cast<int16_t>(sample[RIGHTCHANNEL] * limit_right);
+        memset(m_outBuff, 0, frame_count * 2u * sizeof(int16_t));
+      }
+      else
+      {
+        uint32_t rng = _dither_state;
+        int16_t* sample = m_outBuff;
+        for (size_t i = 0; i < frame_count; ++i, sample += 2)
+        {
+          if (limit_left != 0.0f)
+          {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            const float dither = static_cast<float>(static_cast<int32_t>(rng & 0xFFFFu) - static_cast<int32_t>(rng >> 16)) * DITHER_SCALE;
+            int32_t out = lrintf(sample[LEFTCHANNEL] * limit_left + dither);
+            if (out > 32767)
+              out = 32767;
+            else if (out < -32768)
+              out = -32768;
+            sample[LEFTCHANNEL] = static_cast<int16_t>(out);
+          }
+          else
+          {
+            sample[LEFTCHANNEL] = 0;
+          }
+
+          if (limit_right != 0.0f)
+          {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            const float dither = static_cast<float>(static_cast<int32_t>(rng & 0xFFFFu) - static_cast<int32_t>(rng >> 16)) * DITHER_SCALE;
+            int32_t out = lrintf(sample[RIGHTCHANNEL] * limit_right + dither);
+            if (out > 32767)
+              out = 32767;
+            else if (out < -32768)
+              out = -32768;
+            sample[RIGHTCHANNEL] = static_cast<int16_t>(out);
+          }
+          else
+          {
+            sample[RIGHTCHANNEL] = 0;
+          }
+        }
+        _dither_state = rng;
       }
     }
   }
@@ -169,7 +211,6 @@ void Audio::playChunk()
   }
 }
 
-
 void Audio::setSpectrumEnabled(bool enabled)
 {
   if (_spectrum_enabled.load(std::memory_order_relaxed) != enabled)
@@ -178,7 +219,6 @@ void Audio::setSpectrumEnabled(bool enabled)
     _spectrum_enabled.store(enabled, std::memory_order_release);
   }
 }
-
 
 void Audio::collectSpectrum(const int16_t* samples, size_t frame_count)
 {
@@ -235,7 +275,6 @@ void Audio::collectSpectrum(const int16_t* samples, size_t frame_count)
   if (written != start_written)
     _spectrum_written.store(written, std::memory_order_release);
 }
-
 
 bool Audio::getSpectrum(uint8_t* bands, float gain, float high_gain, float low_gain, float mid_gain)
 {
@@ -327,12 +366,10 @@ bool Audio::getSpectrum(uint8_t* bands, float gain, float high_gain, float low_g
   return true;
 }
 
-
 void Audio::forceMono(bool m)
 {                     // #100 mono option
   m_f_forceMono = m;  // false stereo, true mono
 }
-
 
 void Audio::setEqualizerEnabled(bool enabled)
 {
@@ -340,7 +377,6 @@ void Audio::setEqualizerEnabled(bool enabled)
   _equalizer_enabled = enabled;
   portEXIT_CRITICAL(&_equalizer_lock);
 }
-
 
 bool Audio::setEqualizer(float low_db, float mid_db, float high_db)
 {
@@ -356,7 +392,6 @@ bool Audio::setEqualizer(float low_db, float mid_db, float high_db)
   portEXIT_CRITICAL(&_equalizer_lock);
   return true;
 }
-
 
 void Audio::updateEqualizer(float low_db, float mid_db, float high_db)
 {
@@ -420,7 +455,6 @@ void Audio::updateEqualizer(float low_db, float mid_db, float high_db)
   }
 }
 
-
 void Audio::setBalance(int8_t bal)
 {  // bal -16...16
   if (bal < -16)
@@ -432,7 +466,6 @@ void Audio::setBalance(int8_t bal)
   computeLimit();
 }
 
-
 void Audio::setVolumeSteps(uint8_t steps)
 {
   m_vol_steps = steps;
@@ -440,12 +473,10 @@ void Audio::setVolumeSteps(uint8_t steps)
     m_vol_steps = 64; /* avoid div-by-zero :-) */
 }
 
-
 uint8_t Audio::maxVolume()
 {
   return m_vol_steps;
 }
-
 
 void Audio::setVolume(uint8_t vol, uint8_t curve)
 {  // curve 0: default, curve 1: flat at the beginning
@@ -463,12 +494,10 @@ void Audio::setVolume(uint8_t vol, uint8_t curve)
   computeLimit();
 }
 
-
 uint8_t Audio::getVolume()
 {
   return m_vol;
 }
-
 
 void Audio::computeLimit()
 {  // is calculated when the volume or balance changes
@@ -509,4 +538,3 @@ void Audio::computeLimit()
   m_limit_left = l * v;
   m_limit_right = r * v;
 }
-

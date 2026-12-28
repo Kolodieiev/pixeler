@@ -143,9 +143,9 @@ public:
    */
   bool getSpectrum(uint8_t* bands, float gain = 1.0f, float high_gain = 1.0f, float low_gain = 1.0f, float mid_gain = 1.0f);
 
-  uint32_t inBufferFilled();       // returns the number of stored bytes in the inputbuffer
-  uint32_t inBufferFree();         // returns the number of free bytes in the inputbuffer
-  uint32_t inBufferSize();         // returns the size of the inputbuffer in bytes
+  uint32_t inBufferFilled();  // returns the number of stored bytes in the inputbuffer
+  uint32_t inBufferFree();    // returns the number of free bytes in the inputbuffer
+  uint32_t inBufferSize();    // returns the size of the inputbuffer in bytes
   /**
    * @brief Задає розмір вхідного буфера до першого підключення.
    *
@@ -680,15 +680,16 @@ private:
   char* m_lastM3U8host = NULL;
   char* m_playlistBuff = NULL;  // stores playlistdata
   uint32_t m_sampleRate = 16000;
-  uint32_t m_bitRate = 0;        // current bitrate given fom decoder
-  uint32_t m_avr_bitrate = 0;    // average bitrate, median computed by VBR
-  uint32_t m_metacount = 0;      // counts down bytes between metadata
-  int m_controlCounter = 0;      // Status within readID3data() and readWaveHeader()
-  int8_t m_balance = 0;          // -16 (mute left) ... +16 (mute right)
-  uint16_t m_vol = 21;           // volume
-  uint16_t m_vol_steps = 21;     // default
-  float m_limit_left = 0;        // limiter 0 ... 1, left channel
-  float m_limit_right = 0;       // limiter 0 ... 1, right channel
+  uint32_t m_bitRate = 0;      // current bitrate given fom decoder
+  uint32_t m_avr_bitrate = 0;  // average bitrate, median computed by VBR
+  uint32_t m_metacount = 0;    // counts down bytes between metadata
+  int m_controlCounter = 0;    // Status within readID3data() and readWaveHeader()
+  int8_t m_balance = 0;        // -16 (mute left) ... +16 (mute right)
+  uint16_t m_vol = 21;         // volume
+  uint16_t m_vol_steps = 21;   // default
+  float m_limit_left = 0;      // limiter 0 ... 1, left channel
+  float m_limit_right = 0;     // limiter 0 ... 1, right channel
+  uint32_t _dither_state = 0x9E3779B9u;
   uint8_t m_curve = 0;           // volume characteristic
   uint8_t m_bitsPerSample = 16;  // bitsPerSample
   uint8_t m_channels = 2;

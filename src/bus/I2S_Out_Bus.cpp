@@ -38,7 +38,7 @@ namespace pixeler
 
     _clk_cfg = {};
     _clk_cfg.clk_src = I2S_CLK_SRC_DEFAULT;
-    _clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_128;
+    _clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
     _clk_cfg.sample_rate_hz = sample_rate;
 
     i2s_std_config_t tx_std_cfg{};
