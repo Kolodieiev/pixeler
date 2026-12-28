@@ -26,7 +26,7 @@ static constexpr uint16_t COVER_RADIUS = std::max<int32_t>(0, COVER_SPACE / 2 - 
 static constexpr unsigned long UPD_TRACK_INF_INTERVAL = 1000UL;
 static constexpr uint8_t TRACKS_ITEMS_NUM = 7;
 static constexpr uint32_t MINUTE_MS = 60000UL;
-static constexpr uint16_t STOP_TIMER_MIN = 5;
+static constexpr uint16_t STOP_TIMER_MIN = 1;
 static constexpr uint16_t STOP_TIMER_MAX = 180;
 
 static const char STR_PLAYLIST_PREF[] = "playlist";
@@ -1487,14 +1487,19 @@ void Mp3Context::update()
     if (elapsed >= _stop_timer_remaining)
     {
       setStopState();
-      if (!_is_locked)
-        changeBackLight();
 
-      if (_is_locked)
-        _state_handler = &Mp3Context::handleTimerLock;
+      uint8_t ccpu_cmd_data[1]{CCPU_CMD_DISABLE};
+      if (!_ccpu.sendCmd(ccpu_cmd_data, sizeof(ccpu_cmd_data), 2))
+      {
+        if (!_is_locked)
+          changeBackLight();
 
-      _seek_direction = 0;
-      setCpuFrequency(FREQ_MIN);
+        if (_is_locked)
+          _state_handler = &Mp3Context::handleTimerLock;
+
+        _seek_direction = 0;
+        setCpuFrequency(FREQ_MIN);
+      }
       return;
     }
 
