@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "FileManager.h"
 #include "SettingsManager.h"
 #include "util/MutexGuard.h"
 
@@ -243,7 +244,11 @@ namespace pixeler
   bool WiFiManager::forgetSSID(const String& ssid) const
   {
     const String name = ssidFileName(ssid);
-    return !name.isEmpty() && SettingsManager::remove(name, NETWORKS_SUBDIR);
+    if (name.isEmpty())
+      return false;
+
+    const String path = SettingsManager::getSettingsFilePath(name, NETWORKS_SUBDIR);
+    return !path.isEmpty() && _fs.wipeFile(path.c_str());
   }
 
   bool WiFiManager::hasKnownSSID(const String& ssid) const
