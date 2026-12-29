@@ -145,3 +145,8 @@ const char STR_WALLPP_FILENAME[] = "wallpp";
 //
 const char STR_CHESS_GAME_DIR[] = "chess";
 const char STR_CHESS_GAME_ID[] = "chess_server";
+const char STR_TEMP_PROFILE[] = "Тимчасовий профіль";
+const char STR_NEW_PROFILE[] = "Новий профіль";
+const char STR_ERR_INA219[] = "INA219 не відповідає";
+const char STR_ERR_UNIMPLEMENTED_FUNC[] = "Не реалізована функція";
+const char STR_ERR_START_TASK[] = "Помилка запуску задачі";

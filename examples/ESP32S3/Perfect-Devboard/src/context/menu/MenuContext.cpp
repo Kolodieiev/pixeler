@@ -1,6 +1,7 @@
 #include "MenuContext.h"
 //
 #include "../WidgetCreator.h"
+#include "./res/apps.h"
 #include "./res/book.h"
 #include "./res/chip.h"
 #include "./res/headphones.h"
@@ -9,6 +10,7 @@
 #include "./res/sd.h"
 #include "./res/settings.h"
 #include "./res/wifi_ico.h"
+#include "context/apps/AppsContext.h"
 #include "context/files/FilesContext.h"
 #include "context/firmware/FirmwareContext.h"
 #include "context/games/GameListContext.h"
@@ -65,6 +67,7 @@ MenuContext::MenuContext()
   addMenuItem(ID_ITEM_FILES, STR_FILES_ITEM, SD_IMG);
   addMenuItem(ID_ITEM_MP3, STR_MUSIC_ITEM, HEADPHONES_IMG);
   addMenuItem(ID_ITEM_MAP, STR_MAP_ITEM, MAP_IMG);
+  addMenuItem(ID_ITEM_APPS, "Застосунки", APPS_IMG);
   addMenuItem(ID_ITEM_GAMES, STR_GAME_ITEM, JOYSTICK_IMG);
   addMenuItem(ID_ITEM_READER, STR_READER_ITEM, BOOK_IMG);
   addMenuItem(ID_ITEM_WIFI, STR_WIFI_ITEM, WIFI_IMG);
@@ -150,6 +153,9 @@ void MenuContext::ok()
       break;
     case ID_ITEM_MAP:
       context = new MapContext();
+      break;
+    case ID_ITEM_APPS:
+      context = new AppsContext();
       break;
     case ID_ITEM_GAMES:
       context = new GameListContext();

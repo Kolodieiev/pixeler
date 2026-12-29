@@ -33,6 +33,7 @@ private:
     ID_ITEM_PREF_SEL,
     ID_ITEM_FIRMWARE,
     ID_ITEM_MAP,
+    ID_ITEM_APPS,
   };
 
   FixedMenu* _menu;

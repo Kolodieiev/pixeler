@@ -40,6 +40,10 @@ static constexpr uint16_t THEME_SCROLLBAR_SLIDER = 0xFFFF;  // Повзунок 
 static constexpr uint16_t THEME_TOGGLE_LEVER = 0xFFFF;      // Важіль перемикача.
 static constexpr uint16_t THEME_TOGGLE_ON = 0x07E0;         // Увімкнений перемикач.
 static constexpr uint16_t THEME_TOGGLE_OFF = 0xF800;        // Вимкнений перемикач.
+static constexpr uint16_t THEME_BATTERY_CURRENT = 0x001F;   // Індикатор струму.
+static constexpr uint16_t THEME_BATTERY_CAPACITY = 0x7800;  // Індикатор ємності.
+static constexpr uint16_t THEME_BATTERY_TIME = 0x03E0;      // Індикатор часу заряджання.
+static constexpr uint16_t THEME_BATTERY_LIMIT = 0xD69A;     // Індикатори межі напруги та вентилятора.
 
 // Налаштування кольорів підсвітки в текстовому редакторі за замовченням.
 static constexpr uint16_t THEME_EDITOR_LINE_TEXT = 0xBDF7;       // Номери рядків.
