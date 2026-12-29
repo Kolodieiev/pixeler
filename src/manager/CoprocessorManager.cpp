@@ -11,7 +11,8 @@ namespace pixeler
     if (_is_connected)
       return true;
 
-    if (!_i2c.begin() || !_i2c.hasConnect(COPROCESSOR_ADDR))
+    _i2c = I2C_Bus::getBus(0);
+    if (!_i2c || !_i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL) || !_i2c->hasConnect(COPROCESSOR_ADDR))
     {
       log_e("Помилка підключення до співпроцесора");
       _is_connected = false;
@@ -26,17 +27,19 @@ namespace pixeler
 
   bool CoprocessorManager::reconnect()
   {
-    _i2c.end();
+    if (_i2c)
+      _i2c->end();
+
     _is_connected = false;
     return connect();
   }
 
   bool CoprocessorManager::sendCmd(const void* cmd_data, size_t data_size, uint8_t resp_delay) const
   {
-    if (!_is_connected)
+    if (!_is_connected || !_i2c)
       return false;
 
-    if (!_i2c.write(COPROCESSOR_ADDR, cmd_data, data_size))
+    if (!_i2c->write(COPROCESSOR_ADDR, cmd_data, data_size))
     {
       log_e("Співпроцесор не відповідає");
       return false;
@@ -47,10 +50,10 @@ namespace pixeler
 
   bool CoprocessorManager::readData(void* out_buf, size_t data_size) const
   {
-    if (!_is_connected)
+    if (!_is_connected || !_i2c)
       return false;
 
-    if (!_i2c.read(COPROCESSOR_ADDR, out_buf, data_size))
+    if (!_i2c->read(COPROCESSOR_ADDR, out_buf, data_size))
     {
       log_e("Не вдалося прочитати очікувану кількість байтів");
       return false;

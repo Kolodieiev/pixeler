@@ -371,11 +371,11 @@ end
 ##### 4. Модулі апаратних інтерфейсів: `i2c`, `uart`, `pwm`
 
 * **`require("i2c")` — Шина I2C:**
-  * `i2c.begin([sda], [scl], [freq])`, `i2c.end()` — ініціалізація та зупинка шини.
-  * `i2c.hasConnect(addr)` — перевірка наявності пристрою за адресою.
-  * `i2c.scanBus()` — повертає таблицю числових адрес виявлених пристроїв, починаючи з індексу 1.
-  * `i2c.write(addr, data)`, `i2c.read(addr, len)` — прямий запис і читання.
-  * `i2c.beginTr(addr)`, `i2c.send(byte)`, `i2c.receive()`, `i2c.endTr()` — покрокова транзакція.
+  * `i2c.begin([bus_num], [sda], [scl], [freq])`, `i2c.end([bus_num])` — ініціалізація та зупинка шини (`bus_num`: `0` або `1`, за замовчуванням `0`, піни з `i2c_config.h`).
+  * `i2c.hasConnect(addr, [bus_num])` — перевірка наявності пристрою за адресою.
+  * `i2c.scanBus([bus_num])` — повертає таблицю числових адрес виявлених пристроїв, починаючи з індексу 1.
+  * `i2c.write(addr, data, [bus_num])`, `i2c.read(addr, len, [bus_num])` — прямий запис і читання.
+  * `i2c.beginTr(addr, [bus_num])`, `i2c.send(data, [bus_num])`, `i2c.receive(len, [bus_num])`, `i2c.endTr([bus_num])` — покрокова транзакція.
 * **`require("uart")` — Послідовний порт UART:**
   * `uart.begin(baud, [rx_pin], [tx_pin], [uart_num])`, `uart.end()` — запуск та зупинка порту.
   * `uart.updateBaudRate(baud)`, `uart.setRxBuffSize(size)` — зміна швидкості та розміру RX-буфера.

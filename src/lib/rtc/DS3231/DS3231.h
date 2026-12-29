@@ -12,9 +12,10 @@ namespace pixeler
     /**
      * @brief Ініціалізує шину та перевіряє з'єднання з годинником.
      *
+     * @param bus Вказівник на шину I2C (nullptr — шина за замовчуванням, порт 0).
      * @return true Якщо годинник доступний. false - інакше.
      */
-    bool begin() const;
+    bool begin(I2C_Bus* bus = nullptr);
 
     /**
      * @brief Перевіряє прапорець зупинки генератора.

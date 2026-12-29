@@ -22,20 +22,25 @@ static uint8_t daysInMonth(uint16_t year, uint8_t month)
 
 namespace pixeler
 {
-  bool IRtc::begin() const
+  bool IRtc::begin(I2C_Bus* bus)
   {
-    return _i2c.begin() && isConnected();
+    _i2c = bus ? bus : I2C_Bus::getBus(0);
+    if (!_i2c)
+      return false;
+
+    const bool ready = _i2c->isInited() || _i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL);
+    return ready && isConnected();
   }
 
   bool IRtc::isConnected() const
   {
-    return _i2c.hasConnect(RTC_ADDR);
+    return _i2c && _i2c->hasConnect(RTC_ADDR);
   }
 
   bool IRtc::readDateTime(RtcDateTime& date_time, bool has_century) const
   {
     uint8_t data[RTC_TIME_SIZE];
-    if (!_i2c.readRegister8(RTC_ADDR, RTC_TIME_REG, data, sizeof(data)))
+    if (!_i2c || !_i2c->readRegister8(RTC_ADDR, RTC_TIME_REG, data, sizeof(data)))
       return false;
 
     const auto decode = [](uint8_t value) -> uint8_t
@@ -108,6 +113,6 @@ namespace pixeler
         encode(date_time.day_of_month),
         static_cast<uint8_t>(encode(date_time.month) | ((has_century && date_time.year >= 2100u) ? 0x80u : 0u)),
         encode(date_time.year % 100u)};
-    return _i2c.writeRegister8(RTC_ADDR, RTC_TIME_REG, data, sizeof(data));
+    return _i2c && _i2c->writeRegister8(RTC_ADDR, RTC_TIME_REG, data, sizeof(data));
   }
 }  // namespace pixeler

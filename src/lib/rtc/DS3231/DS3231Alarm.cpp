@@ -19,10 +19,16 @@ static constexpr uint8_t HOUR_24_DIGITS = 0x3Fu;
 
 namespace pixeler
 {
+  bool DS3231Alarm::begin(I2C_Bus* bus)
+  {
+    _i2c = bus ? bus : I2C_Bus::getBus(0);
+    return _i2c && (_i2c->isInited() || _i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL));
+  }
+
   bool DS3231Alarm::isEnabled(bool& enabled) const
   {
     uint8_t ctrl_reg;
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg)))
+    if (!_i2c || !_i2c->readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg)))
       return false;
 
     enabled = (ctrl_reg & (CTRL_A2IE | CTRL_INTCN)) == (CTRL_A2IE | CTRL_INTCN);
@@ -33,7 +39,7 @@ namespace pixeler
   {
     uint8_t status_reg;
 
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg)))
+    if (!_i2c || !_i2c->readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg)))
       return false;
 
     alarmed = (status_reg & STATUS_A2F) != 0u;
@@ -46,17 +52,20 @@ namespace pixeler
       return false;
 
     const uint8_t buffer[REG_ALARMTWO_SIZE] = {uint8ToBcd(alarm_time.minute), uint8ToBcd(alarm_time.hour), ALARM_MATCH_ANY_DAY};
-    return _i2c.writeRegister8(DS3231_ADDR, REG_ALARMTWO, buffer, sizeof(buffer));
+    return _i2c && _i2c->writeRegister8(DS3231_ADDR, REG_ALARMTWO, buffer, sizeof(buffer));
   }
 
   bool DS3231Alarm::enable(bool enable_without_external_power) const
   {
-    I2C_BusGuard lock(_i2c);
+    if (!_i2c)
+      return false;
+
+    I2C_BusGuard lock(*_i2c);
     if (!lock)
       return false;
 
     uint8_t data;
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &data))
+    if (!_i2c->readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &data))
       return false;
 
     data |= CTRL_A2IE | CTRL_INTCN;
@@ -65,27 +74,30 @@ namespace pixeler
     else
       data &= ~CTRL_BBSQW;
 
-    return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &data, sizeof(data));
+    return _i2c->writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &data, sizeof(data));
   }
 
   bool DS3231Alarm::disable() const
   {
-    I2C_BusGuard lock(_i2c);
+    if (!_i2c)
+      return false;
+
+    I2C_BusGuard lock(*_i2c);
     if (!lock)
       return false;
 
     uint8_t data;
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &data))
+    if (!_i2c->readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &data))
       return false;
 
     data &= ~CTRL_A2IE;
-    return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &data, sizeof(data));
+    return _i2c->writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &data, sizeof(data));
   }
 
   bool DS3231Alarm::getAlarmTime(DS3231AlarmTime& alarm_time) const
   {
     uint8_t buffer[REG_ALARMTWO_SIZE];
-    if (!_i2c.readRegister8(DS3231_ADDR, REG_ALARMTWO, buffer, REG_ALARMTWO_SIZE))
+    if (!_i2c || !_i2c->readRegister8(DS3231_ADDR, REG_ALARMTWO, buffer, REG_ALARMTWO_SIZE))
       return false;
 
     const uint8_t minute_bcd = buffer[0] & ALARM_VALUE_MASK;
@@ -111,15 +123,18 @@ namespace pixeler
 
   bool DS3231Alarm::procAlarm() const
   {
-    I2C_BusGuard lock(_i2c);
+    if (!_i2c)
+      return false;
+
+    I2C_BusGuard lock(*_i2c);
     if (!lock)
       return false;
 
     uint8_t s_reg;
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &s_reg, sizeof(s_reg)))
+    if (!_i2c->readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &s_reg, sizeof(s_reg)))
       return false;
 
     s_reg = (s_reg | STATUS_OSF | STATUS_A1F) & ~STATUS_A2F;
-    return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_STATUS, &s_reg, sizeof(s_reg));
+    return _i2c->writeRegister8(DS3231_ADDR, DS3231_REG_STATUS, &s_reg, sizeof(s_reg));
   }
 }  // namespace pixeler

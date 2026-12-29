@@ -19,6 +19,7 @@ namespace pixeler
     void resetChip();
 
   private:
+    I2C_Bus* _i2c{nullptr};
   };
 }  // namespace pixeler
 

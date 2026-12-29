@@ -10,15 +10,15 @@ static constexpr uint8_t ALARM_FLAGS = 0x03;
 
 namespace pixeler
 {
-  bool DS3231::begin() const
+  bool DS3231::begin(I2C_Bus* bus)
   {
-    return IRtc::begin();
+    return IRtc::begin(bus);
   }
 
   bool DS3231::isDateTimeValid(bool& valid) const
   {
     uint8_t status_reg;
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg)))
+    if (!_i2c || !_i2c->readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg)))
       return false;
 
     valid = (status_reg & STATUS_OSF) == 0u;
@@ -28,7 +28,7 @@ namespace pixeler
   bool DS3231::isBatteryOscillatorEnabled(bool& enabled) const
   {
     uint8_t ctrl_reg;
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg)))
+    if (!_i2c || !_i2c->readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg)))
       return false;
 
     enabled = (ctrl_reg & CTRL_EOSC) == 0u;
@@ -47,12 +47,15 @@ namespace pixeler
 
   bool DS3231::setBatteryOscillatorEnabled(bool enabled) const
   {
-    I2C_BusGuard lock(_i2c);
+    if (!_i2c)
+      return false;
+
+    I2C_BusGuard lock(*_i2c);
     if (!lock)
       return false;
 
     uint8_t ctrl_reg;
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg)))
+    if (!_i2c->readRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg)))
       return false;
 
     if (enabled)
@@ -60,12 +63,15 @@ namespace pixeler
     else
       ctrl_reg |= CTRL_EOSC;
 
-    return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg));
+    return _i2c->writeRegister8(DS3231_ADDR, DS3231_REG_CTRL, &ctrl_reg, sizeof(ctrl_reg));
   }
 
   bool DS3231::setDateTime(const RtcDateTime& date_time) const
   {
-    I2C_BusGuard lock(_i2c);
+    if (!_i2c)
+      return false;
+
+    I2C_BusGuard lock(*_i2c);
     if (!lock)
       return false;
 
@@ -73,11 +79,11 @@ namespace pixeler
       return false;
 
     uint8_t status_reg;
-    if (!_i2c.readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg)))
+    if (!_i2c->readRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg)))
       return false;
 
     status_reg = (status_reg & ~STATUS_OSF) | ALARM_FLAGS;
-    return _i2c.writeRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg));
+    return _i2c->writeRegister8(DS3231_ADDR, DS3231_REG_STATUS, &status_reg, sizeof(status_reg));
   }
 
   bool DS3231::isConnected() const
@@ -93,7 +99,7 @@ namespace pixeler
   bool DS3231::getTemperature(float& temperature) const
   {
     uint8_t data[2];
-    if (!_i2c.readRegister8(DS3231_ADDR, REG_TEMPERATURE, data, sizeof(data)))
+    if (!_i2c || !_i2c->readRegister8(DS3231_ADDR, REG_TEMPERATURE, data, sizeof(data)))
       return false;
 
     temperature = static_cast<int8_t>(data[0]) + (data[1] >> 6) * 0.25f;

@@ -10,6 +10,9 @@
 
 static constexpr const char* APP_NAMES[] = {
     "Тест акумуляторів", "Зарядник акумуляторів", "Сканер I2C", "UART-монітор"};
+static constexpr uint16_t HEADER_H = DISPLAY_CUTOUT > 24 ? DISPLAY_CUTOUT : 26;
+static constexpr uint16_t BOTTOM_MARGIN = DISPLAY_CUTOUT > 0 ? DISPLAY_CUTOUT : DISPLAY_PADDING;
+static constexpr uint16_t SAFE_X = DISPLAY_CUTOUT > 0 ? DISPLAY_CUTOUT : DISPLAY_PADDING;
 
 using namespace pixeler;
 
@@ -20,13 +23,19 @@ AppsContext::AppsContext()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  Label* header = WidgetCreator::getWindowHeader(10, "Застосунки");
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
+  layout->addWidget(header);
+
   _menu = new FixedMenu(ID_MENU);
   layout->addWidget(_menu);
   _menu->setBackColor(COLOR_MAIN_BACK);
   _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - DISPLAY_PADDING * 2);
-  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2 - DISPLAY_PADDING * 2);
+  _menu->setHeight(UI_HEIGHT - HEADER_H - BOTTOM_MARGIN - DISPLAY_PADDING);
   _menu->setItemHeight(_menu->getHeight() / MENU_ITEMS_NUM - 2);
-  _menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT + DISPLAY_PADDING);
+  _menu->setPos(DISPLAY_PADDING, HEADER_H + DISPLAY_PADDING);
   //
   _scrollbar = new ScrollBar(ID_SCROLLBAR);
   _scrollbar->setSliderColor(THEME_SCROLLBAR_SLIDER);

@@ -17,9 +17,10 @@ namespace pixeler
     /**
      * @brief Ініціалізує BMP180 і зчитує калібрувальні коефіцієнти.
      *
+     * @param bus Вказівник на шину I2C (nullptr — шина за замовчуванням, порт 0).
      * @return true Якщо датчик ініціалізовано. false - інакше.
      */
-    bool begin() override;
+    bool begin(I2C_Bus* bus = nullptr) override;
 
     /**
      * @brief Встановлює режим вимірювання тиску.
@@ -45,6 +46,7 @@ namespace pixeler
      */
     bool isReady() const;
 
+    I2C_Bus* _i2c{nullptr};
     int16_t _ac1{0};
     int16_t _ac2{0};
     int16_t _ac3{0};

@@ -3,6 +3,8 @@
 
 namespace pixeler
 {
+  class I2C_Bus;
+
   class Rda5807m
   {
   public:
@@ -74,9 +76,10 @@ namespace pixeler
      * @param clock Частота опорного сигналу, що фактично подається на мікросхему.
      * @param settings Налаштування приймача.
      * @param frequency_khz Початкова частота в кГц.
+     * @param bus Вказівник на шину I2C (nullptr — шина за замовчуванням, порт 0).
      * @return true Якщо приймач запущено і налаштування частоти розпочато. false - інакше.
      */
-    bool begin(Clock clock, const Settings& settings, uint32_t frequency_khz);
+    bool begin(Clock clock, const Settings& settings, uint32_t frequency_khz, I2C_Bus* bus = nullptr);
 
     /**
      * @brief Запускає асинхронне налаштування на частоту.
@@ -223,6 +226,7 @@ namespace pixeler
      */
     static uint32_t channelSpacing(Spacing spacing);
 
+    I2C_Bus* _i2c{nullptr};
     uint16_t _registers[4]{};
     char _station_name[9]{};
     char _station_buffer[8]{};

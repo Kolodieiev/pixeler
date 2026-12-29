@@ -86,7 +86,21 @@ private:
     ID_ITEM_LIP,
     ID_ITEM_HVLIP,
     ID_ITEM_LIFEPO,
+
+    ID_ITEM_I2C_SETTINGS,
+    ID_ITEM_I2C_PORT,
+    ID_ITEM_I2C_SDA,
+    ID_ITEM_I2C_SCL,
   };
+
+  void loadI2cConfig();
+  void saveI2cConfig();
+  void releaseI2c();
+  void initHardware();
+
+  void showI2cSettingsTmpl();
+  void handleI2cSettingsState();
+  void toggleI2cEditItem();
 
   void showErrLabelTmpl(const String& msg_str);
   void handleErrState();
@@ -217,6 +231,7 @@ private:
   pixeler::Keyboard* _keyboard{nullptr};
 
   pixeler::SpinBox* _spinbox{nullptr};
+  pixeler::I2C_Bus* _i2c_bus{nullptr};
 
   unsigned long _readings_upd_ts = 0;
   unsigned long _charg_start_ts = 0;
@@ -225,6 +240,15 @@ private:
 
   uint16_t _vout_pwm_duty = 0;
 
+  uint8_t _i2c_port = 0;
+  uint8_t _i2c_sda = PIN_I2C_SDA;
+  uint8_t _i2c_scl = PIN_I2C_SCL;
+
   bool _is_working = false;
   bool _volt_alarm = false;
+  bool _pwm_attached = false;
+  bool _i2c_started = false;
+  bool _i2c_changed = false;
+  bool _i2c_editing = false;
+  bool _hw_ready = false;
 };

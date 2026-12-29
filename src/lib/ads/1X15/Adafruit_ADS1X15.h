@@ -17,6 +17,7 @@
 #define __ADS1X15_H__
 
 #include <Arduino.h>
+#include "bus/I2C_Bus.h"
 #include <Wire.h>
 
 /*=========================================================================
@@ -166,7 +167,7 @@ public:
    */
   Error getLastError() const;
 
-  bool begin(uint8_t i2c_addr = ADS1X15_ADDRESS);
+  bool begin(uint8_t i2c_addr = ADS1X15_ADDRESS, pixeler::I2C_Bus* bus = nullptr);
   int16_t readADC_SingleEnded(uint8_t channel);
   int16_t readADC_Differential_0_1();
   int16_t readADC_Differential_0_3();
@@ -195,6 +196,7 @@ private:
   int16_t readSingleConversion(uint16_t mux);
   void writeRegister(uint8_t reg, uint16_t value);
   uint16_t readRegister(uint8_t reg);
+  pixeler::I2C_Bus* _i2c{nullptr};
   uint8_t _i2c_addr{0};
   Error _error = Error::NONE;
 };

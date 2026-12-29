@@ -29,7 +29,8 @@ protected:
 private:
   enum Item : uint8_t
   {
-    FIRST_PIN = 1,
+    PORT = 1,
+    FIRST_PIN,
     SECOND_PIN,
     RATE,
     ECHO,
@@ -48,6 +49,7 @@ private:
     uint32_t rate;
     uint8_t first_pin;
     uint8_t second_pin;
+    uint8_t port;
   };
 
   /** @brief Відновлює параметри вибраного застосунку з SD. */
@@ -73,6 +75,9 @@ private:
 
   /** @brief Обробляє зміну параметрів та вибір дії. */
   void handleSettings();
+
+  /** @brief Перемикає режим редагування поточного пункту налаштувань. */
+  void toggleEditItem();
 
   /** @brief Сканує шину й заповнює список адрес. */
   void scan();
@@ -132,4 +137,5 @@ private:
   bool _uart_started{false};
   bool _dirty{false};
   bool _changed{false};
+  bool _editing{false};
 };

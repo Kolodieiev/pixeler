@@ -45,18 +45,19 @@ INA219::INA219(uint8_t address)
   _error = 0;
 }
 
-bool INA219::begin()
+bool INA219::begin(pixeler::I2C_Bus* bus)
 {
+  _i2c = bus ? bus : pixeler::I2C_Bus::getBus(0);
   return isConnected();
 }
 
 bool INA219::isConnected()
 {
-  if ((_address < 0x40) || (_address > 0x4F))
+  if ((_address < 0x40) || (_address > 0x4F) || !_i2c)
     return false;
 
-  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
-  if (!lock || !pixeler::_i2c.hasConnect(_address))
+  const pixeler::I2C_BusGuard lock(*_i2c, BUS_TIMEOUT);
+  if (!lock || !_i2c->hasConnect(_address))
   {
     _error = -1;
     return false;
@@ -120,9 +121,15 @@ bool INA219::getConversionFlag()
 //
 bool INA219::updateConfig(uint16_t mask, uint16_t value)
 {
-  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
+  if (!_i2c)
+  {
+    _error = -1;
+    return false;
+  }
+
+  const pixeler::I2C_BusGuard lock(*_i2c, BUS_TIMEOUT);
   uint8_t data[2];
-  if (!lock || !pixeler::_i2c.readRegister8(_address, INA219_CONFIGURATION, data, sizeof(data)))
+  if (!lock || !_i2c->readRegister8(_address, INA219_CONFIGURATION, data, sizeof(data)))
   {
     _error = -2;
     return false;
@@ -347,15 +354,21 @@ int INA219::getLastError()
 
 uint16_t INA219::_readRegister(uint8_t reg)
 {
-  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
-  if (!lock || !pixeler::_i2c.write(_address, &reg, sizeof(reg)))
+  if (!_i2c)
+  {
+    _error = -1;
+    return 0;
+  }
+
+  const pixeler::I2C_BusGuard lock(*_i2c, BUS_TIMEOUT);
+  if (!lock || !_i2c->write(_address, &reg, sizeof(reg)))
   {
     _error = -1;
     return 0;
   }
 
   uint8_t data[2]{};
-  if (!pixeler::_i2c.read(_address, data, static_cast<uint8_t>(sizeof(data))))
+  if (!_i2c->read(_address, data, static_cast<uint8_t>(sizeof(data))))
   {
     _error = -2;
     return 0;
@@ -366,12 +379,18 @@ uint16_t INA219::_readRegister(uint8_t reg)
 
 uint16_t INA219::_writeRegister(uint8_t reg, uint16_t value)
 {
+  if (!_i2c)
+  {
+    _error = -1;
+    return 1;
+  }
+
   const uint8_t data[2]{
       static_cast<uint8_t>(value >> 8),
       static_cast<uint8_t>(value & 0xFFu)};
 
-  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
-  if (!lock || !pixeler::_i2c.writeRegister8(_address, reg, data, sizeof(data)))
+  const pixeler::I2C_BusGuard lock(*_i2c, BUS_TIMEOUT);
+  if (!lock || !_i2c->writeRegister8(_address, reg, data, sizeof(data)))
   {
     _error = -1;
     return 1;

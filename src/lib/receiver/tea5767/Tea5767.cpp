@@ -10,13 +10,14 @@ static constexpr uint32_t TEA5767_MAX_KHZ = 108000u;
 
 namespace pixeler
 {
-  bool Tea5767::begin(Clock clock, uint32_t frequency_khz)
+  bool Tea5767::begin(Clock clock, uint32_t frequency_khz, I2C_Bus* bus)
   {
     if (clock != CLOCK_32768_HZ && clock != CLOCK_13_MHZ && clock != CLOCK_6_5_MHZ)
       return false;
     if (frequency_khz < TEA5767_MIN_KHZ || frequency_khz > TEA5767_MAX_KHZ)
       return false;
-    if (!_i2c.begin())
+    _i2c = bus ? bus : I2C_Bus::getBus(0);
+    if (!_i2c || (!_i2c->isInited() && !_i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL)))
       return false;
 
     const uint32_t reference_hz = clock == CLOCK_32768_HZ ? 32768u : 50000u;
@@ -39,7 +40,7 @@ namespace pixeler
 
   bool Tea5767::writeControl(const uint8_t* control)
   {
-    if (!_i2c.write(TEA5767_ADDR, control, sizeof(_control)))
+    if (!_i2c || !_i2c->write(TEA5767_ADDR, control, sizeof(_control)))
     {
       _is_inited = false;
       return false;
@@ -55,7 +56,7 @@ namespace pixeler
       return false;
 
     uint8_t data[5];
-    if (!_i2c.read(TEA5767_ADDR, data, sizeof(data)))
+    if (!_i2c || !_i2c->read(TEA5767_ADDR, data, sizeof(data)))
       return false;
 
     uint8_t control[5];
@@ -114,7 +115,7 @@ namespace pixeler
       return false;
 
     uint8_t data[5];
-    if (!_i2c.read(TEA5767_ADDR, data, sizeof(data)))
+    if (!_i2c || !_i2c->read(TEA5767_ADDR, data, sizeof(data)))
       return false;
 
     uint8_t control[5];
@@ -131,7 +132,7 @@ namespace pixeler
       return false;
 
     uint8_t data[5];
-    if (!_i2c.read(TEA5767_ADDR, data, sizeof(data)))
+    if (!_i2c || !_i2c->read(TEA5767_ADDR, data, sizeof(data)))
       return false;
 
     uint8_t control[5];
@@ -147,7 +148,7 @@ namespace pixeler
       return false;
 
     uint8_t data[5];
-    if (!_i2c.read(TEA5767_ADDR, data, sizeof(data)))
+    if (!_i2c || !_i2c->read(TEA5767_ADDR, data, sizeof(data)))
       return false;
 
     const uint32_t pll = (static_cast<uint32_t>(data[0] & 0x3Fu) << 8) | data[1];

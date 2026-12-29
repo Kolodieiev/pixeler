@@ -3,6 +3,8 @@
 
 namespace pixeler
 {
+  class I2C_Bus;
+
   class Tea5767
   {
   public:
@@ -53,9 +55,10 @@ namespace pixeler
      *
      * @param clock Частота генератора, встановленого на модулі.
      * @param frequency_khz Початкова частота прийому в кГц.
+     * @param bus Вказівник на шину I2C (nullptr — шина за замовчуванням, порт 0).
      * @return true Якщо приймач ініціалізовано. false - інакше.
      */
-    bool begin(Clock clock, uint32_t frequency_khz = 87500u);
+    bool begin(Clock clock, uint32_t frequency_khz = 87500u, I2C_Bus* bus = nullptr);
 
     /**
      * @brief Застосовує налаштування приймача.
@@ -106,6 +109,7 @@ namespace pixeler
      */
     bool writeControl(const uint8_t* control);
 
+    I2C_Bus* _i2c{nullptr};
     uint32_t _reference_hz{0u};
     uint8_t _control[5]{};
     bool _is_inited{false};

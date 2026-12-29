@@ -70,6 +70,7 @@ namespace pixeler
     CoprocessorManager& operator=(CoprocessorManager&&) = delete;
 
   private:
+    class I2C_Bus* _i2c{nullptr};
     bool _is_connected = false;
   };
 

@@ -73,9 +73,23 @@ private:
     ID_ITEM_PROF_EDIT_VOLT,
     ID_ITEM_PROF_EDIT_CURR,
     ID_PROF_EDIT_FUN_ITEM,
+
+    ID_ITEM_I2C_SETTINGS,
+    ID_ITEM_I2C_PORT,
+    ID_ITEM_I2C_SDA,
+    ID_ITEM_I2C_SCL,
   };
 
 private:
+  void loadI2cConfig();
+  void saveI2cConfig();
+  void releaseI2c();
+  void initHardware();
+
+  void showI2cSettingsTmpl();
+  void handleI2cSettingsState();
+  void toggleI2cEditItem();
+
   void showErrLabelTmpl(const String& msg_str);
   void handleErrState();
 
@@ -212,6 +226,7 @@ private:
   pixeler::Keyboard* _keyboard{nullptr};
 
   pixeler::SpinBox* _spinbox{nullptr};
+  pixeler::I2C_Bus* _i2c_bus{nullptr};
 
   float _min_test_voltage;
   float _test_current = 0.0f;
@@ -229,4 +244,13 @@ private:
   uint8_t _fun_duty = 0;
 
   uint8_t _profile_edit_fun_pwm = 0;
+  uint8_t _i2c_port = 0;
+  uint8_t _i2c_sda = PIN_I2C_SDA;
+  uint8_t _i2c_scl = PIN_I2C_SCL;
+
+  bool _pwm_attached = false;
+  bool _i2c_started = false;
+  bool _i2c_changed = false;
+  bool _i2c_editing = false;
+  bool _hw_ready = false;
 };

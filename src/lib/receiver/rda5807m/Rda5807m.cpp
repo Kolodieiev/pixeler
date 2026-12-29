@@ -52,7 +52,7 @@ namespace pixeler
       data[i * 2u + 1u] = static_cast<uint8_t>(registers[i]);
     }
 
-    if (!_i2c.write(RDA5807M_ADDR, data, count * 2u))
+    if (!_i2c || !_i2c->write(RDA5807M_ADDR, data, count * 2u))
     {
       _is_inited = false;
       return false;
@@ -63,7 +63,7 @@ namespace pixeler
   bool Rda5807m::readRegisters(uint16_t* registers, uint8_t count) const
   {
     uint8_t data[12];
-    if (!_i2c.read(RDA5807M_ADDR, data, count * 2u))
+    if (!_i2c || !_i2c->read(RDA5807M_ADDR, data, count * 2u))
       return false;
 
     for (uint8_t i = 0; i < count; ++i)
@@ -71,7 +71,7 @@ namespace pixeler
     return true;
   }
 
-  bool Rda5807m::begin(Clock clock, const Settings& settings, uint32_t frequency_khz)
+  bool Rda5807m::begin(Clock clock, const Settings& settings, uint32_t frequency_khz, I2C_Bus* bus)
   {
     if (clock > CLOCK_38_4_MHZ || clock == 4 || settings.band > BAND_65_76 ||
         settings.spacing > SPACING_25_KHZ || settings.volume > 15u || settings.seek_threshold > 15u)
@@ -88,7 +88,8 @@ namespace pixeler
     _tuning = false;
     _seeking = false;
     clearRds();
-    if (!_i2c.begin())
+    _i2c = bus ? bus : I2C_Bus::getBus(0);
+    if (!_i2c || (!_i2c->isInited() && !_i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL)))
       return false;
 
     const uint16_t reset = SOFT_RESET;

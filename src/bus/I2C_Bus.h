@@ -5,12 +5,16 @@
  */
 
 #pragma once
-#include "defines.h"
-#include "i2c_config.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+
 #include <vector>
+
+#include "defines.h"
+#include "i2c_config.h"
+
+class TwoWire;
 
 namespace pixeler
 {
@@ -24,19 +28,33 @@ namespace pixeler
     };
 
     /**
-     * @brief Ініціалізує шину I2C для пристрою.
+     * @brief Повертає екземпляр шини I2C для вказаного номера контролера (0 - Wire, 1 - Wire1).
      *
+     * @param bus_num Номер контролера I2C (0 або 1).
+     * @return I2C_Bus* - Вказівник на об'єкт шини.
+     * @return nullptr - Якщо номер контролера не підтримується.
+     */
+    static I2C_Bus* getBus(uint8_t bus_num);
+
+    /**
+     * @brief Ініціалізує шину I2C з явно вказаними пінами та частотою або збільшує лічильник користувачів.
+     * Якщо шина вже ініціалізована з іншими пінами або в іншому режимі — повертає false.
+     * Якщо запитано іншу частоту в режимі master — встановлює меншу з частот.
+     *
+     * @param sda_pin Номер піна SDA. Повинен бути >= 0.
+     * @param scl_pin Номер піна SCL. Повинен бути >= 0 і відмінним від sda_pin.
+     * @param freq Бажана частота шини I2C у Гц (0 — частота за замовчуванням).
      * @param mode Режим, в якому буде працювати пристрій.
      * @param slave_addr Адреса веденого пристрою для режиму I2C_MODE_SLAVE.
      * @param receive_callback Обробник вхідних даних для режиму I2C_MODE_SLAVE.
      * @param request_callback Обробник запитів даних для режиму I2C_MODE_SLAVE.
-     * @return true - Якщо ініціалізацію виконано успішно.
+     * @return true - Якщо ініціалізацію виконано успішно або шина вже активна з тими самими пінами.
      * @return false - Інакше.
      */
-    bool begin(I2C_MODE mode = I2C_MODE_MASTER, uint8_t slave_addr = 0, void (*receive_callback)(int) = nullptr, void (*request_callback)() = nullptr);
+    bool begin(int8_t sda_pin, int8_t scl_pin, uint32_t freq = 0u, I2C_MODE mode = I2C_MODE_MASTER, uint8_t slave_addr = 0, void (*receive_callback)(int) = nullptr, void (*request_callback)() = nullptr);
 
     /**
-     * @brief Деініціалізує шину I2C.
+     * @brief Зменшує лічильник користувачів шини I2C та деініціалізує її, коли лічильник досягає 0.
      *
      */
     void end();
@@ -224,7 +242,6 @@ namespace pixeler
      */
     size_t getBufferSize() const;
 
-    I2C_Bus();
     ~I2C_Bus();
 
     I2C_Bus(const I2C_Bus&) = delete;
@@ -236,17 +253,23 @@ namespace pixeler
   private:
     friend class I2C_BusGuard;
 
+    explicit I2C_Bus(uint8_t bus_num);
+
+    static constexpr uint8_t MAX_BUS_COUNT = 2u;
+    static I2C_Bus* _buses[MAX_BUS_COUNT];
+
+    TwoWire* _wire{nullptr};
     size_t _buffer_size{0u};
     SemaphoreHandle_t _mutex{nullptr};
     mutable TaskHandle_t _transaction_owner{nullptr};
+    uint32_t _freq{0u};
+    uint32_t _ref_count{0u};
+    uint8_t _bus_num{0u};
+    uint8_t _slave_addr{0u};
+    int8_t _sda_pin{-1};
+    int8_t _scl_pin{-1};
     I2C_MODE _mode{I2C_MODE_MASTER};
     bool _is_inited{false};
     bool _needs_cleanup{false};
   };
-
-  /**
-   * @brief Глобальний об'єкт-обгортка для роботи з шиною I2C.
-   *
-   */
-  extern I2C_Bus _i2c;
 }  // namespace pixeler

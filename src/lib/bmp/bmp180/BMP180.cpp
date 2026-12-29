@@ -18,18 +18,19 @@ static constexpr uint8_t BMP180_PRESSURE_DELAYS[] = {5, 8, 14, 26};
 
 namespace pixeler
 {
-  bool BMP180::begin()
+  bool BMP180::begin(I2C_Bus* bus)
   {
     _is_inited = false;
-    if (!_i2c.begin())
+    _i2c = bus ? bus : I2C_Bus::getBus(0);
+    if (!_i2c || (!_i2c->isInited() && !_i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL)))
       return false;
 
     uint8_t id;
-    if (!_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_ID_REGISTER, &id) || id != BMP180_CHIP_ID)
+    if (!_i2c->readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_ID_REGISTER, &id) || id != BMP180_CHIP_ID)
       return false;
 
     uint8_t data[22];
-    if (!_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_CALIBRATION_REGISTER, data, sizeof(data)))
+    if (!_i2c->readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_CALIBRATION_REGISTER, data, sizeof(data)))
       return false;
 
     uint16_t words[11];
@@ -72,23 +73,23 @@ namespace pixeler
       return false;
 
     uint8_t command = BMP180_TEMPERATURE_COMMAND;
-    if (!_i2c.writeRegister8(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &command, sizeof(command)))
+    if (!_i2c->writeRegister8(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &command, sizeof(command)))
       return false;
 
     delay(BMP180_TEMPERATURE_DELAY_MS);
 
     uint8_t data[3];
-    if (!isReady() || !_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_DATA_REGISTER, data, 2u))
+    if (!isReady() || !_i2c->readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_DATA_REGISTER, data, 2u))
       return false;
 
     const int32_t raw_temperature = (static_cast<uint32_t>(data[0]) << 8) | data[1];
 
     command = static_cast<uint8_t>(BMP180_PRESSURE_COMMAND | (static_cast<uint8_t>(_oversampling) << 6));
-    if (!_i2c.writeRegister8(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &command, sizeof(command)))
+    if (!_i2c->writeRegister8(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &command, sizeof(command)))
       return false;
 
     delay(BMP180_PRESSURE_DELAYS[_oversampling]);
-    if (!isReady() || !_i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_DATA_REGISTER, data, sizeof(data)))
+    if (!isReady() || !_i2c->readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_DATA_REGISTER, data, sizeof(data)))
       return false;
 
     const uint32_t raw_pressure = ((static_cast<uint32_t>(data[0]) << 16) |
@@ -135,7 +136,7 @@ namespace pixeler
   bool BMP180::isReady() const
   {
     uint8_t control;
-    return _i2c.readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &control) &&
+    return _i2c && _i2c->readRegister8RepeatedStart(BMP180_ADDRESS, BMP180_CONTROL_REGISTER, &control) &&
         (control & BMP180_STATUS_BUSY) == 0u;
   }
 }  // namespace pixeler

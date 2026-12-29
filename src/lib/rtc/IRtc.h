@@ -4,6 +4,8 @@
 
 namespace pixeler
 {
+  class I2C_Bus;
+
   class IRtc
   {
   public:
@@ -13,9 +15,10 @@ namespace pixeler
      * @brief Ініціалізує шину та перевіряє з'єднання з годинником.
      * Для DS1307 частота спільної шини I2C не повинна перевищувати 100 кГц.
      *
+     * @param bus Вказівник на шину I2C (nullptr — шина за замовчуванням, порт 0).
      * @return true Якщо годинник доступний. false - інакше.
      */
-    bool begin() const;
+    bool begin(I2C_Bus* bus = nullptr);
 
     /**
      * @brief Перевіряє з'єднання з годинником.
@@ -59,5 +62,7 @@ namespace pixeler
      * @return true Якщо дату й час записано. false - інакше.
      */
     bool writeDateTime(const RtcDateTime& date_time, bool has_century, uint8_t seconds_flags) const;
+
+    I2C_Bus* _i2c{nullptr};
   };
 }  // namespace pixeler

@@ -3,6 +3,9 @@
 #include <esp32-hal-ledc.h>
 #include <math.h>
 
+#include <algorithm>
+#include <cstdio>
+#include <iterator>
 #include <vector>
 
 #include "../../WidgetCreator.h"
@@ -10,27 +13,66 @@
 #include "context/apps/AppsContext.h"
 #include "manager/SettingsManager.h"
 #include "util/volt_util.h"
+#include "widget/menu/item/SpinItem.h"
 
 using namespace pixeler;
+
+static constexpr uint8_t MAX_GPIO_PIN = SOC_GPIO_PIN_COUNT - 1;
+static constexpr uint32_t I2C_FREQ = 100000;
+static constexpr uint16_t HEADER_H = DISPLAY_CUTOUT > 24 ? DISPLAY_CUTOUT : 26;
+static constexpr uint16_t FOOTER_H = DISPLAY_CUTOUT > 20 ? DISPLAY_CUTOUT : 26;
+static constexpr uint16_t SAFE_X = DISPLAY_CUTOUT > 0 ? DISPLAY_CUTOUT : DISPLAY_PADDING;
+static constexpr uint16_t CARD_TOP = DISPLAY_CUTOUT > 0 ? DISPLAY_CUTOUT / 2 : DISPLAY_PADDING;
+
+static constexpr char STR_I2C_SETTINGS_KEY[] = "batt_tester_i2c";
+static constexpr char STR_ITEM_I2C_SETTINGS[] = "Налаштування I2C";
+static constexpr char STR_ERR_I2C[] = "Помилка шини I2C";
+static constexpr char STR_ERR_HINT[] = "OK: I2C   BACK: вихід";
+static constexpr char STR_ERR_EXIT_HINT[] = "BACK: вихід";
+static constexpr char STR_I2C_SETTINGS_HINT[] = "OK: ред.   BACK: застосувати";
+
+static void stepGpioPin(uint8_t& pin, bool forward, uint8_t skip)
+{
+  int32_t next = pin;
+  for (int32_t i = 0; i <= MAX_GPIO_PIN; ++i)
+  {
+    next = forward ? (next >= MAX_GPIO_PIN ? 0 : next + 1) : (next <= 0 ? MAX_GPIO_PIN : next - 1);
+    if (next != skip && digitalPinIsValid(next))
+    {
+      pin = static_cast<uint8_t>(next);
+      return;
+    }
+  }
+}
+
+static SpinItem* createI2cSpinItem(uint16_t id, const char* label, float min, float max, float value)
+{
+  SpinItem* item = new SpinItem(id);
+  item->setBackColor(COLOR_MENU_ITEM);
+  item->setFocusBorderColor(THEME_FOCUS_BORDER);
+  item->setFocusBackColor(COLOR_FOCUS_BACK);
+  item->setChangingBorder(true);
+  item->setChangingBack(true);
+  item->setLabel(WidgetCreator::getItemLabel(label, font_10x20));
+  item->getSpin()->setFont(font_10x20);
+  item->getSpin()->setWidth(50);
+  item->getSpin()->setBackColor(COLOR_MENU_ITEM);
+  item->getSpin()->setTextColor(THEME_TEXT);
+  item->getSpin()->setStep(1.0f);
+  item->setMin(min);
+  item->setMax(max);
+  item->setValue(value);
+  return item;
+}
 
 static const char STR_ERR_MODULE_BROKEN[] = "Модуль пошкоджено, негайно від'єднайте АКБ!";
 static const char STR_ERR_VOLT_DIFF[] = "Помилка читання напруги АКБ";
 static const char STR_ERR_PWM[] = "Помилка керування ШІМ";
 
-static const char STR_MAIN_HINT[] =
-    "Click A -> Контекстне меню\n"
-    "Press B -> Вихід";
-static const char STR_MANUAL_TEST_HINT[] =
-    "Press B -> Вихід\n"
-    "Hold Left/Right -> Змінити навантаження\n"
-    "Hold Up/Down -> Змінити швидкість вентилятора";
-static const char STR_PROFILE_EDIT_HINT[] =
-    "Press A -> Зберегти\n"
-    "Press B -> Вихід";
-static const char STR_PROFILE_EDIT_SPIN_HINT[] =
-    "Hold UP/DOWN -> Змінити значення\n"
-    "Click A -> Зафіксувати\n"
-    "Click B -> Вихід";
+static const char STR_MAIN_HINT[] = "OK: меню   Hold BACK: вихід";
+static const char STR_MANUAL_TEST_HINT[] = "< >: струм  ^ v: кулер  BACK: стоп";
+static const char STR_PROFILE_EDIT_HINT[] = "Hold OK: збер.  BACK: вихід";
+static const char STR_PROFILE_EDIT_SPIN_HINT[] = "^ v: зміна  OK: ок  BACK: вихід";
 
 static const char STR_ITEM_SEL_PROFILE[] = "Обрати профіль тестування";
 static const char STR_ITEM_MANUAL_TESTING[] = "Ручне тестування";
@@ -64,6 +106,7 @@ static const float TEMP_PROF_MIN_VOLT = 3.0f;  // Мінімальна напр�
 
 static const unsigned long UPD_READINGS_DELAY_MS = 100LU;  // Затримка між оновленням показників в UI
 static const unsigned long WDT_CHECK_DELAY_MS = 2000UL;
+static constexpr uint32_t PG_SETTLE_DELAY_MS = 1;
 static constexpr uint32_t WDT_STOP = 1;
 
 static const uint32_t FUN_PWM_FREQ = 40000;
@@ -98,26 +141,26 @@ BattTestContext::~BattTestContext()
   if (_wdt_task_handle)
     stopTest();
 
-  if (!ledcWrite(PIN_OPA_PWM, 0))
-    log_e("%s", STR_ERR_PWM);
+  if (_pwm_attached)
+  {
+    if (!ledcWrite(PIN_OPA_PWM, 0))
+      log_e("%s", STR_ERR_PWM);
 
-  if (!ledcWrite(PIN_FUN_PWM, 0))
-    log_e("%s", STR_ERR_PWM);
+    if (!ledcWrite(PIN_FUN_PWM, 0))
+      log_e("%s", STR_ERR_PWM);
 
-  ledcDetach(PIN_FUN_PWM);
-  ledcDetach(PIN_OPA_PWM);
+    ledcDetach(PIN_FUN_PWM);
+    ledcDetach(PIN_OPA_PWM);
+  }
 
-  const I2C_BusGuard lock(_i2c, pdMS_TO_TICKS(I2C_AWAIT_TIME_MS));
-  if (lock)
-    _i2c.end();
-  else
-    log_e("Шина I2C зайнята");
+  releaseI2c();
 }
 
 BattTestContext::BattTestContext() : _ina{INA_ADDR},
                                      _min_test_voltage{TEMP_PROF_MIN_VOLT}
 {
   pinMode(PIN_PG, INPUT);
+  loadI2cConfig();
 
   if (!ledcAttach(PIN_FUN_PWM, FUN_PWM_FREQ, PWM_FUN_RES) || !ledcAttach(PIN_OPA_PWM, OPA_PWM_FREQ, PWM_OPA_RES) ||
       !ledcWrite(PIN_OPA_PWM, 0) || !ledcWrite(PIN_FUN_PWM, 0))
@@ -126,15 +169,80 @@ BattTestContext::BattTestContext() : _ina{INA_ADDR},
     return;
   }
 
-  const float pg_voltage = readPG();
+  _pwm_attached = true;
+  initHardware();
+}
 
-  bool bus_ready;
+void BattTestContext::loadI2cConfig()
+{
+  const String saved = SettingsManager::get(STR_I2C_SETTINGS_KEY);
+  unsigned port, sda, scl;
+  char tail;
+  if (sscanf(saved.c_str(), "%1u,%2u,%2u%c", &port, &sda, &scl, &tail) != 3 ||
+      port > 1 || sda == scl || !digitalPinIsValid(sda) || !digitalPinIsValid(scl))
+    return;
+
+  _i2c_port = static_cast<uint8_t>(port);
+  _i2c_sda = static_cast<uint8_t>(sda);
+  _i2c_scl = static_cast<uint8_t>(scl);
+}
+
+void BattTestContext::saveI2cConfig()
+{
+  if (!_fs.isMounted())
+    return;
+
+  const String value = String(_i2c_port) + ',' + _i2c_sda + ',' + _i2c_scl;
+  if (!SettingsManager::set(STR_I2C_SETTINGS_KEY, value))
+    showToast(STR_FAIL);
+}
+
+void BattTestContext::releaseI2c()
+{
+  if (!_i2c_started || !_i2c_bus)
+    return;
+
+  const I2C_BusGuard lock(*_i2c_bus, pdMS_TO_TICKS(I2C_AWAIT_TIME_MS));
+  if (lock)
+    _i2c_bus->end();
+  else
+    log_e("Шина I2C зайнята");
+
+  _i2c_started = false;
+  _i2c_bus = nullptr;
+}
+
+void BattTestContext::initHardware()
+{
+  _hw_ready = false;
+  releaseI2c();
+
+  pinMode(PIN_PG, INPUT_PULLDOWN);
+  delay(PG_SETTLE_DELAY_MS);
+  pinMode(PIN_PG, INPUT);
+  delay(PG_SETTLE_DELAY_MS);
+  analogReadMilliVolts(PIN_PG);
+
+  const float pg_voltage = readPG();
+  _i2c_bus = I2C_Bus::getBus(_i2c_port);
+
+  bool bus_ready = false;
+  if (_i2c_bus)
   {
-    const I2C_BusGuard lock(_i2c, pdMS_TO_TICKS(I2C_AWAIT_TIME_MS));
-    bus_ready = lock && _i2c.begin();
+    const I2C_BusGuard lock(*_i2c_bus, pdMS_TO_TICKS(I2C_AWAIT_TIME_MS));
+    bus_ready = lock && _i2c_bus->begin(static_cast<int8_t>(_i2c_sda), static_cast<int8_t>(_i2c_scl), I2C_FREQ);
   }
 
-  if (!bus_ready || !_ina.begin() || !_ina.setMaxCurrentShunt(INA_MAX_CURR, INA_SHUNT_R) ||
+  if (!bus_ready)
+  {
+    _i2c_bus = nullptr;
+    showErrLabelTmpl(STR_ERR_I2C);
+    return;
+  }
+
+  _i2c_started = true;
+
+  if (!_ina.begin(_i2c_bus) || !_ina.setMaxCurrentShunt(INA_MAX_CURR, INA_SHUNT_R) ||
       !_ina.setShuntSamples(5) || !_ina.setBusSamples(5))
   {
     log_e("Модуль INA219 не відповідає за вказаною адресою: 0x%02X", INA_ADDR);
@@ -170,7 +278,115 @@ BattTestContext::BattTestContext() : _ina{INA_ADDR},
     return;
   }
 
+  _hw_ready = true;
   showMainTmpl();
+}
+
+void BattTestContext::showI2cSettingsTmpl()
+{
+  _state_handler = &BattTestContext::handleI2cSettingsState;
+  _i2c_editing = false;
+
+  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+  setLayout(layout);
+
+  Label* header = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, STR_ITEM_I2C_SETTINGS);
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
+  layout->addWidget(header);
+
+  _menu = new FixedMenu(ID_MENU);
+  layout->addWidget(_menu);
+  _menu->setBackColor(COLOR_MAIN_BACK);
+  _menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
+  _menu->setHeight(UI_HEIGHT - HEADER_H - FOOTER_H);
+  _menu->setItemHeight((_menu->getHeight() - 2) / MENU_ITEMS_NUM);
+  _menu->setPos(DISPLAY_PADDING, HEADER_H);
+  _menu->setLooped(true);
+
+  _menu->addItem(createI2cSpinItem(ID_ITEM_I2C_PORT, "Порт I2C", 0.0f, 1.0f, _i2c_port));
+  _menu->addItem(createI2cSpinItem(ID_ITEM_I2C_SDA, "SDA GPIO", 0.0f, MAX_GPIO_PIN, _i2c_sda));
+  _menu->addItem(createI2cSpinItem(ID_ITEM_I2C_SCL, "SCL GPIO", 0.0f, MAX_GPIO_PIN, _i2c_scl));
+
+  addInstruction(STR_I2C_SETTINGS_HINT, 1);
+}
+
+void BattTestContext::toggleI2cEditItem()
+{
+  _i2c_editing = !_i2c_editing;
+  const uint16_t color = _i2c_editing ? THEME_TEXT_ACCENT : THEME_TEXT;
+  SpinItem* item = _menu->getCurrItem()->castTo<SpinItem>();
+  item->getLabel()->setTextColor(color);
+  item->getSpin()->setTextColor(color);
+}
+
+void BattTestContext::handleI2cSettingsState()
+{
+  if (_input.isReleased(BTN_BACK))
+  {
+    if (_i2c_editing)
+    {
+      toggleI2cEditItem();
+      return;
+    }
+
+    if (_i2c_changed)
+    {
+      saveI2cConfig();
+      _i2c_changed = false;
+      initHardware();
+      return;
+    }
+
+    if (_hw_ready)
+      showMainTmpl();
+    else
+      initHardware();
+
+    return;
+  }
+
+  if (_input.isReleased(BTN_OK))
+  {
+    toggleI2cEditItem();
+    return;
+  }
+
+  if (!_i2c_editing)
+  {
+    if (_input.isHolded(BTN_UP))
+      _menu->focusUp();
+    else if (_input.isHolded(BTN_DOWN))
+      _menu->focusDown();
+
+    return;
+  }
+
+  const bool forward = _input.isHolded(BTN_UP) || _input.isHolded(BTN_RIGHT);
+  const bool backward = !forward && (_input.isHolded(BTN_DOWN) || _input.isHolded(BTN_LEFT));
+  if (!forward && !backward)
+    return;
+
+  SpinItem* item = _menu->getCurrItem()->castTo<SpinItem>();
+  const uint16_t id = item->getID();
+  if (id == ID_ITEM_I2C_PORT)
+  {
+    _i2c_port = _i2c_port == 0 ? 1 : 0;
+    item->setValue(_i2c_port);
+  }
+  else if (id == ID_ITEM_I2C_SDA)
+  {
+    stepGpioPin(_i2c_sda, forward, _i2c_scl);
+    item->setValue(_i2c_sda);
+  }
+  else
+  {
+    stepGpioPin(_i2c_scl, forward, _i2c_sda);
+    item->setValue(_i2c_scl);
+  }
+
+  _i2c_changed = true;
 }
 
 // -----------------------------------------------------------------------------------------------------------------------
@@ -182,40 +398,37 @@ void BattTestContext::showErrLabelTmpl(const String& msg_str)
 
   _state_handler = &BattTestContext::handleErrState;
 
-  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+  EmptyLayout* layout = WidgetCreator::createStatusCardLayout(
+      "Тестер АКБ",
+      STR_FAIL,
+      msg_str.c_str(),
+      _pwm_attached ? STR_ERR_HINT : STR_ERR_EXIT_HINT,
+      THEME_ERROR);
   setLayout(layout);
-
-  Label* state_lbl = new Label(ID_STATE_LBL);
-  layout->addWidget(state_lbl);
-
-  state_lbl->setText(msg_str);
-  state_lbl->setFont(font_inr24);
-  state_lbl->setWidth(UI_WIDTH);
-  state_lbl->setMultiline(true);
-  state_lbl->setHeight(state_lbl->getCharHgt() * 4);
-  state_lbl->setPos(0, getCenterY(state_lbl));
-  state_lbl->setBackColor(layout->getBackColor());
-  state_lbl->setTextColor(THEME_ERROR);
 }
 
 void BattTestContext::handleErrState()
 {
   if (_input.isReleased(BTN_BACK))
     openContext(new AppsContext());
+  else if (_pwm_attached && _input.isReleased(BTN_OK))
+    showI2cSettingsTmpl();
 }
 
 // -----------------------------------------------------------------------------------------------------------------------
 
 void BattTestContext::addInstruction(const String& text, uint8_t line_num)
 {
+  (void)line_num;
   Label* instruction_lbl = new Label(ID_INSTRUCTION_LBL);
   getLayout()->addWidget(instruction_lbl);
   instruction_lbl->setText(text);
   instruction_lbl->setFont(font_6x12);
-  instruction_lbl->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
-  instruction_lbl->setMultiline(true);
-  instruction_lbl->setHeight(instruction_lbl->getCharHgt() * line_num);
-  instruction_lbl->setPos(DISPLAY_CUTOUT, UI_HEIGHT - instruction_lbl->getHeight());
+  instruction_lbl->setWidth(UI_WIDTH - SAFE_X * 2);
+  instruction_lbl->setHeight(FOOTER_H);
+  instruction_lbl->setAlign(IWidget::ALIGN_CENTER);
+  instruction_lbl->setGravity(IWidget::GRAVITY_CENTER);
+  instruction_lbl->setPos(SAFE_X, UI_HEIGHT - FOOTER_H);
   instruction_lbl->setBackColor(getLayout()->getBackColor());
 }
 
@@ -228,19 +441,25 @@ void BattTestContext::showMainTmpl()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  Label* header = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, "Тестер АКБ");
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
+  layout->addWidget(header);
+
   _voltage_lbl = new Label(ID_VOLTAGE_LBL);
   layout->addWidget(_voltage_lbl);
 
   _voltage_lbl->setText(STR_EMPTY_BAT);
   _voltage_lbl->setFont(font_inr30);
-  _voltage_lbl->setWidth(UI_WIDTH);
-  _voltage_lbl->setPos(0, getCenterY(_voltage_lbl));
+  _voltage_lbl->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
+  _voltage_lbl->setPos(DISPLAY_PADDING, getCenterY(_voltage_lbl));
   _voltage_lbl->setBackColor(layout->getBackColor());
   _voltage_lbl->setTextColor(THEME_ERROR);
   _voltage_lbl->setAlign(IWidget::ALIGN_CENTER);
   _voltage_lbl->setGravity(IWidget::GRAVITY_CENTER);
 
-  addInstruction(STR_MAIN_HINT, 3);
+  addInstruction(STR_MAIN_HINT, 1);
 }
 
 void BattTestContext::handleMainState()
@@ -296,8 +515,16 @@ void BattTestContext::showContextMenu()
   manual_test_item->setLabel(manual_test_lbl);
   manual_test_lbl->setHPadding(1);
 
+  // Налаштування I2C
+  MenuItem* i2c_settings_item = WidgetCreator::getMenuItem(ID_ITEM_I2C_SETTINGS);
+  _context_menu->addItem(i2c_settings_item);
+
+  Label* i2c_settings_lbl = WidgetCreator::getItemLabel(STR_ITEM_I2C_SETTINGS, font_unifont);
+  i2c_settings_item->setLabel(i2c_settings_lbl);
+  i2c_settings_lbl->setHPadding(1);
+
   _context_menu->setHeight(_context_menu->getItemHeight() * _context_menu->getSize() + 4);
-  _context_menu->setPos(UI_WIDTH - _context_menu->getWidth(), UI_HEIGHT - _context_menu->getHeight() - DISPLAY_CUTOUT);
+  _context_menu->setPos(UI_WIDTH - _context_menu->getWidth() - DISPLAY_PADDING, UI_HEIGHT - _context_menu->getHeight() - FOOTER_H);
 }
 
 void BattTestContext::hideContextMenu()
@@ -333,6 +560,10 @@ void BattTestContext::handleContextMenuState()
         showManualTestTmpl();
         break;
 
+      case ID_ITEM_I2C_SETTINGS:
+        showI2cSettingsTmpl();
+        break;
+
       default:
         log_e("%s", STR_ERR_UNIMPLEMENTED_FUNC);
         break;
@@ -349,20 +580,27 @@ void BattTestContext::showProfileSelectTmpl()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  Label* header = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, "Профілі тесту");
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
+  layout->addWidget(header);
+
   _menu = new FixedMenu(ID_MENU);
   layout->addWidget(_menu);
   _menu->setBackColor(COLOR_MAIN_BACK);
-  _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - DISPLAY_PADDING * 2);
-  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2 - DISPLAY_PADDING * 2);
-  _menu->setItemHeight(_menu->getHeight() / MENU_ITEMS_NUM - 2);
-  _menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT + DISPLAY_PADDING);
+  _menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
+  _menu->setHeight(UI_HEIGHT - HEADER_H - FOOTER_H);
+  _menu->setItemHeight((_menu->getHeight() - 2) / MENU_ITEMS_NUM);
+  _menu->setPos(DISPLAY_PADDING, HEADER_H);
   _menu->setLooped(true);
 
   _prof_hint_lbl = new Label(ID_PROF_HINT_LBL);
   layout->addWidget(_prof_hint_lbl);
-  _prof_hint_lbl->setFont(font_8x13);
-  _prof_hint_lbl->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
-  _prof_hint_lbl->setPos(DISPLAY_CUTOUT, UI_HEIGHT - _prof_hint_lbl->getHeight());
+  _prof_hint_lbl->setFont(font_6x12);
+  _prof_hint_lbl->setWidth(UI_WIDTH - SAFE_X * 2);
+  _prof_hint_lbl->setHeight(FOOTER_H);
+  _prof_hint_lbl->setPos(SAFE_X, UI_HEIGHT - FOOTER_H);
   _prof_hint_lbl->setAlign(IWidget::ALIGN_CENTER);
   _prof_hint_lbl->setGravity(IWidget::GRAVITY_CENTER);
   _prof_hint_lbl->setBackColor(layout->getBackColor());
@@ -441,8 +679,8 @@ bool BattTestContext::loadProfile(ProfileSetup& profile) const
   }
 
   return isfinite(profile.min_voltage) && profile.min_voltage >= MIN_TEST_VOLT && profile.min_voltage <= MAX_TEST_VOLT &&
-         isfinite(profile.max_current) && profile.max_current >= 0.0f && profile.max_current <= INA_MAX_CURR &&
-         profile.fun_duty <= MAX_FUN_DUTY;
+      isfinite(profile.max_current) && profile.max_current >= 0.0f && profile.max_current <= INA_MAX_CURR &&
+      profile.fun_duty <= MAX_FUN_DUTY;
 }
 
 void BattTestContext::updateProfileHint()
@@ -512,7 +750,7 @@ void BattTestContext::showProfileContextMenu()
   }
 
   _context_menu->setHeight(_context_menu->getItemHeight() * _context_menu->getSize() + 4);
-  _context_menu->setPos(UI_WIDTH - _context_menu->getWidth(), UI_HEIGHT - _context_menu->getHeight() - DISPLAY_CUTOUT);
+  _context_menu->setPos(UI_WIDTH - _context_menu->getWidth() - DISPLAY_PADDING, UI_HEIGHT - _context_menu->getHeight() - FOOTER_H);
 }
 
 void BattTestContext::hideProfileContextMenu()
@@ -607,16 +845,22 @@ void BattTestContext::showProfileEditTmpl()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  Label* header = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, "Профіль тесту");
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
+  layout->addWidget(header);
+
   _menu = new FixedMenu(ID_MENU);
   layout->addWidget(_menu);
   _menu->setBackColor(COLOR_MAIN_BACK);
-  _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - DISPLAY_PADDING * 2);
-  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2 - DISPLAY_PADDING * 2);
-  _menu->setItemHeight(_menu->getHeight() / MENU_ITEMS_NUM - 2);
-  _menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT + DISPLAY_PADDING);
+  _menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
+  _menu->setHeight(UI_HEIGHT - HEADER_H - FOOTER_H);
+  _menu->setItemHeight((_menu->getHeight() - 2) / MENU_ITEMS_NUM);
+  _menu->setPos(DISPLAY_PADDING, HEADER_H);
   _menu->setLooped(true);
 
-  addInstruction(STR_PROFILE_EDIT_HINT, 3);
+  addInstruction(STR_PROFILE_EDIT_HINT, 1);
 
   // Ім'я профіля
   MenuItem* prof_name_item = WidgetCreator::getMenuItem(ID_ITEM_PROF_EDIT_NAME);
@@ -745,7 +989,7 @@ void BattTestContext::showProfileNameDialog()
   _profile_name_tb->setBackColor(THEME_INPUT_BACK);
   _profile_name_tb->setTextColor(THEME_INPUT_TEXT);
   _profile_name_tb->setTextSize(2);
-  _profile_name_tb->setPos(5, DISPLAY_CUTOUT);
+  _profile_name_tb->setPos(DISPLAY_PADDING, HEADER_H);
   _profile_name_tb->setCornerRadius(3);
 
   _keyboard = _input_keyboard.createDialog(ID_PROF_NAME_KB);
@@ -784,6 +1028,9 @@ void BattTestContext::showProfileMinVoltDialog()
   setLayout(layout);
 
   Label* title_lbl = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, STR_VOLTAGE_TITLE);
+  title_lbl->setPos(SAFE_X, 0);
+  title_lbl->setWidth(UI_WIDTH - SAFE_X * 2);
+  title_lbl->setHeight(HEADER_H);
   layout->addWidget(title_lbl);
 
   _spinbox = new SpinBox(ID_PROF_SPINBOX);
@@ -799,11 +1046,11 @@ void BattTestContext::showProfileMinVoltDialog()
   _spinbox->setMin(MIN_TEST_VOLT);
   _spinbox->setMax(MAX_TEST_VOLT);
   _spinbox->setValue(_profile_edit_min_voltage);
-  _spinbox->setWidth(130);
+  _spinbox->setWidth(std::min<uint16_t>(140, UI_WIDTH - DISPLAY_PADDING * 4));
   _spinbox->setHeight(_spinbox->getHeight() + 5);
   _spinbox->setPos(getCenterX(_spinbox), getCenterY(_spinbox));
 
-  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 4);
+  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 1);
 }
 
 void BattTestContext::handleProfileMinVoltDialogState()
@@ -835,6 +1082,9 @@ void BattTestContext::showProfileMaxCurrDialog()
   setLayout(layout);
 
   Label* title_lbl = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, STR_CURRENT_TITLE);
+  title_lbl->setPos(SAFE_X, 0);
+  title_lbl->setWidth(UI_WIDTH - SAFE_X * 2);
+  title_lbl->setHeight(HEADER_H);
   layout->addWidget(title_lbl);
 
   _spinbox = new SpinBox(ID_PROF_SPINBOX);
@@ -850,11 +1100,11 @@ void BattTestContext::showProfileMaxCurrDialog()
   _spinbox->setMin(0.0f);
   _spinbox->setMax(INA_MAX_CURR);
   _spinbox->setValue(_profile_edit_max_current);
-  _spinbox->setWidth(130);
+  _spinbox->setWidth(std::min<uint16_t>(140, UI_WIDTH - DISPLAY_PADDING * 4));
   _spinbox->setHeight(_spinbox->getHeight() + 5);
   _spinbox->setPos(getCenterX(_spinbox), getCenterY(_spinbox));
 
-  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 4);
+  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 1);
 }
 
 void BattTestContext::handleProfileMaxCurrDialogState()
@@ -886,6 +1136,9 @@ void BattTestContext::showProfileFunPwmDialog()
   setLayout(layout);
 
   Label* title_lbl = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, STR_FUN_TITLE);
+  title_lbl->setPos(SAFE_X, 0);
+  title_lbl->setWidth(UI_WIDTH - SAFE_X * 2);
+  title_lbl->setHeight(HEADER_H);
   layout->addWidget(title_lbl);
 
   _spinbox = new SpinBox(ID_PROF_SPINBOX);
@@ -901,11 +1154,11 @@ void BattTestContext::showProfileFunPwmDialog()
   _spinbox->setMin(0.0f);
   _spinbox->setMax(MAX_FUN_DUTY);
   _spinbox->setValue(_profile_edit_fun_pwm);
-  _spinbox->setWidth(130);
+  _spinbox->setWidth(std::min<uint16_t>(140, UI_WIDTH - DISPLAY_PADDING * 4));
   _spinbox->setHeight(_spinbox->getHeight() + 5);
   _spinbox->setPos(getCenterX(_spinbox), getCenterY(_spinbox));
 
-  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 4);
+  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 1);
 }
 
 void BattTestContext::handleProfileFunPwmDialogState()
@@ -938,42 +1191,48 @@ void BattTestContext::showManualTestTmpl()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  constexpr uint16_t gap = DISPLAY_PADDING;
+  constexpr uint16_t col_w = (UI_WIDTH - gap * 3) / 2;
+  constexpr uint16_t row_h = (UI_HEIGHT - CARD_TOP - FOOTER_H - gap * 3) / 3;
+  const uint8_t* big_font = col_w >= 130 ? font_inr24 : font_10x20;
+
   _voltage_lbl = new Label(ID_VOLTAGE_LBL);
   layout->addWidget(_voltage_lbl);
   _voltage_lbl->setText(STR_EMPTY_BAT);
-  _voltage_lbl->setFont(font_inr30);
-  _voltage_lbl->setWidth(UI_WIDTH / 2 - 5);
-  _voltage_lbl->setHeight((UI_HEIGHT - 16) / 4);
+  _voltage_lbl->setFont(big_font);
+  _voltage_lbl->setWidth(col_w);
+  _voltage_lbl->setHeight(row_h);
+  _voltage_lbl->setPos(gap, CARD_TOP);
   _voltage_lbl->setBackColor(THEME_ERROR);
   _voltage_lbl->setAlign(IWidget::ALIGN_CENTER);
   _voltage_lbl->setGravity(IWidget::GRAVITY_CENTER);
-  _voltage_lbl->setCornerRadius(10);
+  _voltage_lbl->setCornerRadius(8);
 
   _current_lbl = _voltage_lbl->clone(ID_CURRENT_LBL);
   layout->addWidget(_current_lbl);
-  _current_lbl->setPos(0, _voltage_lbl->getBottomYPos() + 5);
+  _current_lbl->setPos(gap, _voltage_lbl->getBottomYPos() + gap);
   _current_lbl->setBackColor(THEME_BATTERY_CURRENT);
 
   _power_lbl = _voltage_lbl->clone(ID_POWER_LBL);
   layout->addWidget(_power_lbl);
-  _power_lbl->setPos(0, _current_lbl->getBottomYPos() + 5);
+  _power_lbl->setPos(gap, _current_lbl->getBottomYPos() + gap);
   _power_lbl->setBackColor(THEME_SUCCESS);
 
   _fun_pwm_lbl = _voltage_lbl->clone(ID_FUN_PWM_LBL);
   layout->addWidget(_fun_pwm_lbl);
   _fun_pwm_lbl->setFont(font_10x20);
-  _fun_pwm_lbl->setPos(_voltage_lbl->getRightXPos() + 5, _voltage_lbl->getYPos());
+  _fun_pwm_lbl->setPos(_voltage_lbl->getRightXPos() + gap, _voltage_lbl->getYPos());
   _fun_pwm_lbl->setBackColor(THEME_BATTERY_LIMIT);
 
   _opa_pwm_lbl = _fun_pwm_lbl->clone(ID_OPA_PWM_LBL);
   layout->addWidget(_opa_pwm_lbl);
-  _opa_pwm_lbl->setPos(_current_lbl->getRightXPos() + 5, _current_lbl->getYPos());
+  _opa_pwm_lbl->setPos(_current_lbl->getRightXPos() + gap, _current_lbl->getYPos());
 
   _test_time_lbl = _fun_pwm_lbl->clone(ID_TEST_TIME_LBL);
   layout->addWidget(_test_time_lbl);
-  _test_time_lbl->setPos(_power_lbl->getRightXPos() + 5, _power_lbl->getYPos());
+  _test_time_lbl->setPos(_power_lbl->getRightXPos() + gap, _power_lbl->getYPos());
 
-  addInstruction(STR_MANUAL_TEST_HINT, 5);
+  addInstruction(STR_MANUAL_TEST_HINT, 1);
 
   updateFunPwmLbl();
   updateOpaPwmLbl();
@@ -1021,31 +1280,37 @@ void BattTestContext::showTestTmpl()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  constexpr uint16_t gap = DISPLAY_PADDING;
+  constexpr uint16_t col_w = (UI_WIDTH - gap * 3) / 2;
+  constexpr uint16_t row_h = (UI_HEIGHT - CARD_TOP * 2 - gap * 3) / 4;
+  const uint8_t* big_font = col_w >= 130 ? font_inr24 : font_10x20;
+
   _voltage_lbl = new Label(ID_VOLTAGE_LBL);
   layout->addWidget(_voltage_lbl);
   _voltage_lbl->setText(STR_EMPTY_BAT);
-  _voltage_lbl->setFont(font_inr30);
-  _voltage_lbl->setWidth(UI_WIDTH / 2 - 5);
-  _voltage_lbl->setHeight((UI_HEIGHT - 16) / 4);
+  _voltage_lbl->setFont(big_font);
+  _voltage_lbl->setWidth(col_w);
+  _voltage_lbl->setHeight(row_h);
+  _voltage_lbl->setPos(gap, CARD_TOP);
   _voltage_lbl->setBackColor(THEME_ERROR);
   _voltage_lbl->setAlign(IWidget::ALIGN_CENTER);
   _voltage_lbl->setGravity(IWidget::GRAVITY_CENTER);
-  _voltage_lbl->setCornerRadius(10);
+  _voltage_lbl->setCornerRadius(8);
 
   _current_lbl = _voltage_lbl->clone(ID_CURRENT_LBL);
   layout->addWidget(_current_lbl);
-  _current_lbl->setPos(0, _voltage_lbl->getBottomYPos() + 5);
+  _current_lbl->setPos(gap, _voltage_lbl->getBottomYPos() + gap);
   _current_lbl->setBackColor(THEME_BATTERY_CURRENT);
 
   _power_lbl = _voltage_lbl->clone(ID_POWER_LBL);
   layout->addWidget(_power_lbl);
-  _power_lbl->setPos(0, _current_lbl->getBottomYPos() + 5);
+  _power_lbl->setPos(gap, _current_lbl->getBottomYPos() + gap);
   _power_lbl->setBackColor(THEME_SUCCESS);
 
   Label* min_voltage_lbl = _voltage_lbl->clone(ID_MIN_VOLTAGE_LBL);
   layout->addWidget(min_voltage_lbl);
   min_voltage_lbl->setFont(font_10x20);
-  min_voltage_lbl->setPos(_voltage_lbl->getRightXPos() + 5, _voltage_lbl->getYPos());
+  min_voltage_lbl->setPos(_voltage_lbl->getRightXPos() + gap, _voltage_lbl->getYPos());
   min_voltage_lbl->setBackColor(THEME_BATTERY_LIMIT);
 
   String min_volt_str = "Min: ";
@@ -1055,7 +1320,7 @@ void BattTestContext::showTestTmpl()
 
   Label* max_current_lbl = min_voltage_lbl->clone(ID_MAX_CURRENT_LBL);
   layout->addWidget(max_current_lbl);
-  max_current_lbl->setPos(min_voltage_lbl->getXPos(), min_voltage_lbl->getBottomYPos() + 5);
+  max_current_lbl->setPos(min_voltage_lbl->getXPos(), min_voltage_lbl->getBottomYPos() + gap);
 
   String max_cur_str = "Max: ";
   max_cur_str += _max_current;
@@ -1064,11 +1329,11 @@ void BattTestContext::showTestTmpl()
 
   _capacity_lbl = min_voltage_lbl->clone(ID_CAPACITY_LBL);
   layout->addWidget(_capacity_lbl);
-  _capacity_lbl->setPos(max_current_lbl->getXPos(), max_current_lbl->getBottomYPos() + 5);
+  _capacity_lbl->setPos(max_current_lbl->getXPos(), max_current_lbl->getBottomYPos() + gap);
 
   _test_time_lbl = min_voltage_lbl->clone(ID_TEST_TIME_LBL);
   layout->addWidget(_test_time_lbl);
-  _test_time_lbl->setPos(_capacity_lbl->getXPos(), _capacity_lbl->getBottomYPos() + 5);
+  _test_time_lbl->setPos(_capacity_lbl->getXPos(), _capacity_lbl->getBottomYPos() + gap);
 
   if (xTaskCreatePinnedToCore(wdtTask, "test_wdt", 4 * 512, nullptr, 10, &_wdt_task_handle, 0) != pdPASS)
   {

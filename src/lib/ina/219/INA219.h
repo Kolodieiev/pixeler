@@ -9,6 +9,7 @@
 //  Read the datasheet for the details how to connect!
 
 #include "Arduino.h"
+#include "bus/I2C_Bus.h"
 
 #define INA219_LIB_VERSION (F("0.4.2"))
 
@@ -18,7 +19,7 @@ public:
   //  address between 0x40 and 0x4F
   explicit INA219(uint8_t address);
 
-  bool begin();
+  bool begin(pixeler::I2C_Bus* bus = nullptr);
   bool isConnected();
   uint8_t getAddress();
 
@@ -177,6 +178,7 @@ public:
   int getLastError();
 
 private:
+  pixeler::I2C_Bus* _i2c{nullptr};
   float _current_LSB;
   float _shunt;
   float _maxCurrent;

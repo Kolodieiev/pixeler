@@ -10,11 +10,17 @@
 #include "bus/I2C_Bus.h"
 #include "manager/FileManager.h"
 #include "manager/SettingsManager.h"
+#include "widget/menu/item/SpinItem.h"
 #include "widget/text/TextBox.h"
 
 using namespace pixeler;
 
-static constexpr uint8_t PINS[] = {12, 13, 14, PIN_I2C_SDA, PIN_I2C_SCL, 48};
+static constexpr uint8_t MAX_GPIO_PIN = SOC_GPIO_PIN_COUNT - 1;
+static constexpr uint8_t DEFAULT_I2C_PORT = 0;
+static constexpr uint32_t DEFAULT_I2C_FREQ = 100000;
+static constexpr uint32_t DEFAULT_UART_BAUD = 115200;
+static constexpr uint8_t DEFAULT_UART_RX_PIN = 13;
+static constexpr uint8_t DEFAULT_UART_TX_PIN = 12;
 static constexpr uint32_t I2C_RATES[] = {10000, 50000, 100000, 400000, 1000000};
 static constexpr uint32_t UART_RATES[] = {1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600};
 static constexpr const char* SETTINGS_KEYS[] = {"i2c_scan", "uart1"};
@@ -22,8 +28,11 @@ static constexpr size_t CACHE_SIZE = 64 * 1024;
 static constexpr size_t RX_SIZE = 4096;
 static constexpr uint32_t DRAW_INTERVAL_MS = 100;
 static constexpr uint32_t ECHO_TIMEOUT_MS = 150;
+static constexpr uint16_t HEADER_H = DISPLAY_CUTOUT > 24 ? DISPLAY_CUTOUT : 26;
+static constexpr uint16_t FOOTER_H = DISPLAY_CUTOUT > 18 ? DISPLAY_CUTOUT : 20;
+static constexpr uint16_t SAFE_X = DISPLAY_CUTOUT > 0 ? DISPLAY_CUTOUT : DISPLAY_PADDING;
 static constexpr uint8_t COLUMNS = (UI_WIDTH - DISPLAY_PADDING * 2 - 2) / 6;
-static constexpr uint8_t ROWS = (UI_HEIGHT - DISPLAY_CUTOUT * 2 - 4) / 12;
+static constexpr uint8_t ROWS = (UI_HEIGHT - HEADER_H - FOOTER_H - 4) / 12;
 static constexpr size_t PAGE_CAPACITY = CACHE_SIZE / ROWS + 2;
 static_assert(CACHE_SIZE - 1 <= UINT16_MAX, "Зміщення сторінок повинні вміщатися в uint16_t");
 static constexpr uint16_t ID_HEADER = 1;
@@ -33,27 +42,73 @@ static constexpr uint16_t ID_SCROLL = 4;
 static constexpr uint16_t ID_KEYBOARD = 5;
 
 /**
- * @brief Переміщує вибір по колу, пропускаючи зайнятий пін.
+ * @brief Переміщує вибір по колу.
  *
  * @param values Доступні значення.
  * @param[in,out] value Поточний вибір.
  * @param forward Напрямок переміщення.
- * @param skip Значення, недоступне для вибору.
  */
 template <typename T, size_t N>
-static void stepValue(const T (&values)[N], T& value, bool forward, T skip = 0)
+static void stepValue(const T (&values)[N], T& value, bool forward)
 {
   size_t index = std::find(values, values + N, value) - values;
-  do
-  {
-    index = (index + (forward ? 1 : N - 1)) % N;
-  } while (values[index] == skip);
-
+  index = (index + (forward ? 1 : N - 1)) % N;
   value = values[index];
 }
 
+/**
+ * @brief Знаходить наступний допустимий GPIO, відмінний від skip.
+ *
+ * @param[in,out] pin Поточний номер піна.
+ * @param forward Напрямок перебору.
+ * @param skip Пін, який потрібно пропустити.
+ */
+static void stepGpioPin(uint8_t& pin, bool forward, uint8_t skip)
+{
+  int32_t next = pin;
+  for (int32_t i = 0; i <= MAX_GPIO_PIN; ++i)
+  {
+    next = forward ? (next >= MAX_GPIO_PIN ? 0 : next + 1) : (next <= 0 ? MAX_GPIO_PIN : next - 1);
+    if (next != skip && digitalPinIsValid(next))
+    {
+      pin = static_cast<uint8_t>(next);
+      return;
+    }
+  }
+}
+
+/**
+ * @brief Створює SpinItem у стилі налаштувань.
+ *
+ * @param id Ідентифікатор пункту меню.
+ * @param label Підпис параметра.
+ * @param min Мінімальне значення.
+ * @param max Максимальне значення.
+ * @param value Початкове значення.
+ * @return Новий SpinItem.
+ */
+static SpinItem* createSpinItem(uint16_t id, const char* label, float min, float max, float value)
+{
+  SpinItem* item = new SpinItem(id);
+  item->setBackColor(COLOR_MENU_ITEM);
+  item->setFocusBorderColor(THEME_FOCUS_BORDER);
+  item->setFocusBackColor(COLOR_FOCUS_BACK);
+  item->setChangingBorder(true);
+  item->setChangingBack(true);
+  item->setLabel(WidgetCreator::getItemLabel(label, font_10x20));
+  item->getSpin()->setFont(font_10x20);
+  item->getSpin()->setWidth(50);
+  item->getSpin()->setBackColor(COLOR_MENU_ITEM);
+  item->getSpin()->setTextColor(THEME_TEXT);
+  item->getSpin()->setStep(1.0f);
+  item->setMin(min);
+  item->setMax(max);
+  item->setValue(value);
+  return item;
+}
+
 PortContext::PortContext(Mode mode)
-    : _config{mode == I2C_SCANNER ? Config{100000, PIN_I2C_SDA, PIN_I2C_SCL} : Config{115200, 13, 12}},
+    : _config{mode == I2C_SCANNER ? Config{DEFAULT_I2C_FREQ, PIN_I2C_SDA, PIN_I2C_SCL, DEFAULT_I2C_PORT} : Config{DEFAULT_UART_BAUD, DEFAULT_UART_RX_PIN, DEFAULT_UART_TX_PIN, DEFAULT_I2C_PORT}},
       _MODE{mode}
 {
   loadConfig();
@@ -87,17 +142,26 @@ PortContext::~PortContext()
 void PortContext::loadConfig()
 {
   const String saved = SettingsManager::get(SETTINGS_KEYS[_MODE]);
-  unsigned first, second, rate;
   char tail;
+  if (_MODE == I2C_SCANNER)
+  {
+    unsigned port, sda, scl, rate;
+    if (sscanf(saved.c_str(), "%1u,%2u,%2u,%7u%c", &port, &sda, &scl, &rate, &tail) != 4 ||
+        port > 1 || sda == scl || !digitalPinIsValid(sda) || !digitalPinIsValid(scl) ||
+        std::find(std::begin(I2C_RATES), std::end(I2C_RATES), rate) == std::end(I2C_RATES))
+      return;
+
+    _config = {rate, static_cast<uint8_t>(sda), static_cast<uint8_t>(scl), static_cast<uint8_t>(port)};
+    return;
+  }
+
+  unsigned first, second, rate;
   if (sscanf(saved.c_str(), "%2u,%2u,%7u%c", &first, &second, &rate, &tail) != 3 ||
-      first == second || std::find(std::begin(PINS), std::end(PINS), first) == std::end(PINS) ||
-      std::find(std::begin(PINS), std::end(PINS), second) == std::end(PINS))
+      first == second || !digitalPinIsValid(first) || !digitalPinIsValid(second) ||
+      std::find(std::begin(UART_RATES), std::end(UART_RATES), rate) == std::end(UART_RATES))
     return;
 
-  const uint32_t* begin = _MODE == I2C_SCANNER ? std::begin(I2C_RATES) : std::begin(UART_RATES);
-  const uint32_t* end = _MODE == I2C_SCANNER ? std::end(I2C_RATES) : std::end(UART_RATES);
-  if (std::find(begin, end, rate) != end)
-    _config = {rate, static_cast<uint8_t>(first), static_cast<uint8_t>(second)};
+  _config = {rate, static_cast<uint8_t>(first), static_cast<uint8_t>(second), 0};
 }
 
 void PortContext::applyConfig()
@@ -112,7 +176,7 @@ void PortContext::applyConfig()
       return;
   }
 
-  const String value = String(_config.first_pin) + ',' + _config.second_pin + ',' + _config.rate;
+  const String value = _MODE == I2C_SCANNER ? String(_config.port) + ',' + _config.first_pin + ',' + _config.second_pin + ',' + _config.rate : String(_config.first_pin) + ',' + _config.second_pin + ',' + _config.rate;
   if (_fs.isMounted() && !SettingsManager::set(SETTINGS_KEYS[_MODE], value))
     showToast(STR_FAIL);
 
@@ -123,13 +187,14 @@ String PortContext::itemText(uint16_t id) const
 {
   switch (id)
   {
+    case PORT:
+      return String("Порт: I2C") + _config.port;
     case FIRST_PIN:
       return String(_MODE == I2C_SCANNER ? "SDA: GPIO " : "RX: GPIO ") + _config.first_pin;
     case SECOND_PIN:
       return String(_MODE == I2C_SCANNER ? "SCL: GPIO " : "TX: GPIO ") + _config.second_pin;
     case RATE:
-      return _MODE == I2C_SCANNER ? String("Частота: ") + _config.rate / 1000 + " кГц" :
-                                    String("Швидкість: ") + _config.rate + " бод";
+      return _MODE == I2C_SCANNER ? String("Частота: ") + _config.rate / 1000 + " кГц" : String("Швидкість: ") + _config.rate + " бод";
     case ECHO:
       return "Ехо: з'єднайте TX і RX";
     default:
@@ -140,15 +205,16 @@ String PortContext::itemText(uint16_t id) const
 void PortContext::showScreen(Screen screen)
 {
   _screen = screen;
+  _editing = false;
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
   const bool uart = _MODE == UART_MONITOR;
   const char* title = uart ? "UART-монітор" : "Сканер I2C";
-  const char* hint = uart ? "OK: параметри" : "OK: параметри   >: скан";
+  const char* hint = uart ? "OK: параметри" : "OK: меню   >: скан";
   if (screen == SETTINGS)
   {
     title = uart ? "Параметри Serial1" : "Параметри I2C";
-    hint = "< >: зміна   BACK: готово";
+    hint = "OK: ред.   BACK: готово";
   }
   else if (screen == FILENAME)
   {
@@ -157,12 +223,15 @@ void PortContext::showScreen(Screen screen)
   }
 
   Label* header = WidgetCreator::getWindowHeader(ID_HEADER, title);
-  header->setHeight(DISPLAY_CUTOUT);
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
   layout->addWidget(header);
   Label* footer = WidgetCreator::getWindowHeader(ID_HINT, hint);
   footer->setFont(font_6x12);
-  footer->setPos(DISPLAY_CUTOUT, UI_HEIGHT - DISPLAY_CUTOUT);
-  footer->setHeight(DISPLAY_CUTOUT);
+  footer->setPos(SAFE_X, UI_HEIGHT - FOOTER_H);
+  footer->setWidth(UI_WIDTH - SAFE_X * 2);
+  footer->setHeight(FOOTER_H);
   layout->addWidget(footer);
 
   if (screen == FILENAME)
@@ -173,7 +242,7 @@ void PortContext::showScreen(Screen screen)
     _filename->setHPadding(DISPLAY_PADDING);
     _filename->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
     _filename->setHeight(40);
-    _filename->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT);
+    _filename->setPos(DISPLAY_PADDING, HEADER_H);
     _filename->setText("uart.log");
     layout->addWidget(_filename);
     _keyboard = _input_keyboard.createDialog(ID_KEYBOARD);
@@ -190,9 +259,9 @@ void PortContext::showScreen(Screen screen)
     _page->setBackColor(COLOR_MAIN_BACK);
     _page->setTextColor(THEME_TEXT);
     _page->setMultiline(true);
-    _page->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT);
+    _page->setPos(DISPLAY_PADDING, HEADER_H);
     _page->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
-    _page->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
+    _page->setHeight(UI_HEIGHT - HEADER_H - FOOTER_H);
     layout->addWidget(_page);
     renderPage();
     return;
@@ -200,8 +269,8 @@ void PortContext::showScreen(Screen screen)
 
   _menu = new FixedMenu(ID_CONTENT);
   _menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2 - SCROLLBAR_WIDTH);
-  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2);
-  _menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT);
+  _menu->setHeight(UI_HEIGHT - HEADER_H - FOOTER_H);
+  _menu->setPos(DISPLAY_PADDING, HEADER_H);
   _menu->setItemHeight((_menu->getHeight() - 2) / MENU_ITEMS_NUM);
   _menu->setBackColor(COLOR_MAIN_BACK);
   layout->addWidget(_menu);
@@ -211,7 +280,14 @@ void PortContext::showScreen(Screen screen)
   }
   else
   {
-    for (uint16_t id = FIRST_PIN; id <= (uart ? EXPORT : RATE); ++id)
+    if (!uart)
+      _menu->addItem(createSpinItem(PORT, "Порт I2C", 0.0f, 1.0f, _config.port));
+
+    _menu->addItem(createSpinItem(FIRST_PIN, uart ? "RX GPIO" : "SDA GPIO", 0.0f, MAX_GPIO_PIN, _config.first_pin));
+    _menu->addItem(createSpinItem(SECOND_PIN, uart ? "TX GPIO" : "SCL GPIO", 0.0f, MAX_GPIO_PIN, _config.second_pin));
+
+    const uint16_t last_item = uart ? EXPORT : RATE;
+    for (uint16_t id = RATE; id <= last_item; ++id)
     {
       MenuItem* item = WidgetCreator::getMenuItem(id);
       item->setLabel(WidgetCreator::getItemLabel(itemText(id), font_10x20));
@@ -224,15 +300,16 @@ void PortContext::showScreen(Screen screen)
   _scrollbar->setBackColor(COLOR_MAIN_BACK);
   _scrollbar->setWidth(SCROLLBAR_WIDTH);
   _scrollbar->setHeight(_menu->getHeight());
-  _scrollbar->setPos(UI_WIDTH - DISPLAY_PADDING - SCROLLBAR_WIDTH, DISPLAY_CUTOUT);
+  _scrollbar->setPos(UI_WIDTH - DISPLAY_PADDING - SCROLLBAR_WIDTH, HEADER_H);
   _scrollbar->setMax(_menu->getSize());
   layout->addWidget(_scrollbar);
 }
 
 void PortContext::scan()
 {
+  I2C_Bus* bus = I2C_Bus::getBus(_config.port);
   std::vector<uint8_t> addresses;
-  const bool success = _i2c.scanBus(_config.first_pin, _config.second_pin, _config.rate, addresses);
+  const bool success = bus && bus->scanBus(_config.first_pin, _config.second_pin, _config.rate, addresses);
   if (!success || addresses.empty())
   {
     MenuItem* item = WidgetCreator::getMenuItem();
@@ -508,7 +585,7 @@ bool PortContext::saveBuffer(const char* path) const
   const size_t first = std::min(_size, CACHE_SIZE - start);
   const size_t second = _size - first;
   const bool written = _fs.writeToFile(file, _cache + start, first) == first &&
-                       (!second || _fs.writeToFile(file, _cache, second) == second);
+      (!second || _fs.writeToFile(file, _cache, second) == second);
   if (_fs.closeFile(file) && written)
     return true;
 
@@ -552,57 +629,102 @@ void PortContext::handleFilename()
   showScreen(SETTINGS);
 }
 
+void PortContext::toggleEditItem()
+{
+  const uint16_t id = _menu->getCurrItemID();
+  _editing = !_editing;
+  const uint16_t color = _editing ? THEME_TEXT_ACCENT : THEME_TEXT;
+  if (id == PORT || id == FIRST_PIN || id == SECOND_PIN)
+  {
+    SpinItem* item = _menu->getCurrItem()->castTo<SpinItem>();
+    item->getLabel()->setTextColor(color);
+    item->getSpin()->setTextColor(color);
+  }
+  else
+  {
+    MenuItem* item = _menu->getCurrItem()->castTo<MenuItem>();
+    item->getLabel()->setTextColor(color);
+  }
+}
+
 void PortContext::handleSettings()
 {
   if (_input.isReleased(BtnID::BTN_BACK))
   {
+    if (_editing)
+    {
+      toggleEditItem();
+      return;
+    }
+
     applyConfig();
     showScreen(MAIN);
     return;
   }
 
   const uint16_t id = _menu->getCurrItemID();
-  const bool select = _input.isReleased(BtnID::BTN_OK);
-  if (id == ECHO || id == EXPORT)
+  if (_input.isReleased(BtnID::BTN_OK))
   {
-    if (!select)
+    if (id == ECHO || id == EXPORT)
+    {
+      if (id == ECHO)
+      {
+        applyConfig();
+        testEcho();
+      }
+      else if (!_size)
+      {
+        showToast("Буфер порожній");
+      }
+      else if (!_fs.isMounted())
+      {
+        showToast(STR_SD_ERR);
+      }
+      else
+      {
+        showScreen(FILENAME);
+      }
       return;
+    }
 
-    if (id == ECHO)
-    {
-      applyConfig();
-      testEcho();
-    }
-    else if (!_size)
-    {
-      showToast("Буфер порожній");
-    }
-    else if (!_fs.isMounted())
-    {
-      showToast(STR_SD_ERR);
-    }
-    else
-    {
-      showScreen(FILENAME);
-    }
+    toggleEditItem();
     return;
   }
 
-  const bool forward = select || _input.isReleased(BtnID::BTN_RIGHT);
-  if (!forward && !_input.isReleased(BtnID::BTN_LEFT))
+  if (!_editing)
     return;
 
-  if (id == FIRST_PIN)
-    stepValue(PINS, _config.first_pin, forward, _config.second_pin);
+  const bool forward = _input.isHolded(BtnID::BTN_UP) || _input.isHolded(BtnID::BTN_RIGHT);
+  const bool backward = !forward && (_input.isHolded(BtnID::BTN_DOWN) || _input.isHolded(BtnID::BTN_LEFT));
+  if (!forward && !backward)
+    return;
+
+  if (id == PORT)
+  {
+    _config.port = _config.port == 0 ? 1 : 0;
+    _menu->getCurrItem()->castTo<SpinItem>()->setValue(_config.port);
+  }
+  else if (id == FIRST_PIN)
+  {
+    stepGpioPin(_config.first_pin, forward, _config.second_pin);
+    _menu->getCurrItem()->castTo<SpinItem>()->setValue(_config.first_pin);
+  }
   else if (id == SECOND_PIN)
-    stepValue(PINS, _config.second_pin, forward, _config.first_pin);
-  else if (_MODE == I2C_SCANNER)
-    stepValue(I2C_RATES, _config.rate, forward);
+  {
+    stepGpioPin(_config.second_pin, forward, _config.first_pin);
+    _menu->getCurrItem()->castTo<SpinItem>()->setValue(_config.second_pin);
+  }
   else
-    stepValue(UART_RATES, _config.rate, forward);
+  {
+    if (_MODE == I2C_SCANNER)
+      stepValue(I2C_RATES, _config.rate, forward);
+    else
+      stepValue(UART_RATES, _config.rate, forward);
+
+    _menu->getCurrItem()->castTo<MenuItem>()->setText(itemText(id));
+  }
 
   _changed = true;
-  _menu->getCurrItem()->castTo<MenuItem>()->setText(itemText(id));
 }
 
 void PortContext::update()
@@ -613,7 +735,7 @@ void PortContext::update()
     return;
   }
 
-  if (_screen == SETTINGS || _MODE == I2C_SCANNER)
+  if ((_screen == SETTINGS && !_editing) || (_screen == MAIN && _MODE == I2C_SCANNER))
   {
     if (_input.isHolded(BtnID::BTN_UP))
     {

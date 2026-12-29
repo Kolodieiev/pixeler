@@ -3,6 +3,8 @@
 
 namespace pixeler
 {
+  class I2C_Bus;
+
   struct BmpSample
   {
     float temperature_c;
@@ -17,9 +19,10 @@ namespace pixeler
     /**
      * @brief Ініціалізує датчик і зчитує його калібрувальні коефіцієнти.
      *
+     * @param bus Вказівник на шину I2C (nullptr — шина за замовчуванням, порт 0).
      * @return true Якщо датчик ініціалізовано. false - інакше.
      */
-    virtual bool begin() = 0;
+    virtual bool begin(I2C_Bus* bus = nullptr) = 0;
 
     /**
      * @brief Виконує вимірювання температури й атмосферного тиску.

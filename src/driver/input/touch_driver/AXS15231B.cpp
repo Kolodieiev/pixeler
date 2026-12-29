@@ -39,9 +39,10 @@ namespace pixeler
 
   bool AXS15231B::__begin()
   {
-    log_e("AXS15231B Init:");
+    log_i("AXS15231B Init:");
 
-    if (!_i2c.ensureBufferSize(I2C_BUFF_SIZE) || !_i2c.begin())
+    _i2c = I2C_Bus::getBus(0);
+    if (!_i2c || !_i2c->ensureBufferSize(I2C_BUFF_SIZE) || !_i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL))
     {
       log_e("Fail");
       return false;
@@ -49,9 +50,9 @@ namespace pixeler
 
     resetChip();
 
-    if (_i2c.hasConnect(AXS15231B_ADDR))
+    if (_i2c->hasConnect(AXS15231B_ADDR))
     {
-      log_e("Successful");
+      log_i("Successful");
       return true;
     }
 
@@ -73,11 +74,11 @@ namespace pixeler
     // if (!int_active && !_is_holded)
     //   return;
 
-    if (!_i2c.write(AXS15231B_ADDR, READ_CMD, sizeof(READ_CMD)))
+    if (!_i2c || !_i2c->write(AXS15231B_ADDR, READ_CMD, sizeof(READ_CMD)))
       return;
 
     uint8_t data[AXS_BUF_SIZE]{0};
-    if (!_i2c.read(AXS15231B_ADDR, data, (uint8_t)AXS_BUF_SIZE))
+    if (!_i2c->read(AXS15231B_ADDR, data, (uint8_t)AXS_BUF_SIZE))
       return;
 
     if (data[0] == 0x0A && data[1] == 0x0A)

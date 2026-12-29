@@ -14,6 +14,14 @@ namespace pixeler
   {
   public:
     /**
+     * @brief Прив'язує будильник до шини I2C та за потреби ініціалізує її.
+     *
+     * @param bus Вказівник на шину I2C (nullptr — шина за замовчуванням, порт 0).
+     * @return true Якщо шина готова до роботи. false - інакше.
+     */
+    bool begin(I2C_Bus* bus = nullptr);
+
+    /**
      * @brief Зчитує стан переривання будильника 2.
      *
      * @param[out] enabled true, якщо переривання ввімкнено.
@@ -66,5 +74,8 @@ namespace pixeler
      * @return true Якщо прапорець скинуто. false - інакше.
      */
     bool procAlarm() const;
+
+  private:
+    I2C_Bus* _i2c{nullptr};
   };
 }  // namespace pixeler

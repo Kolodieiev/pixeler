@@ -1,9 +1,62 @@
 #include "BattChargerContext.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <iterator>
+
 #include "../../WidgetCreator.h"
 #include "bus/I2C_BusGuard.h"
 #include "context/apps/AppsContext.h"
 #include "manager/SettingsManager.h"
+#include "widget/menu/item/SpinItem.h"
+
+static constexpr uint8_t MAX_GPIO_PIN = SOC_GPIO_PIN_COUNT - 1;
+static constexpr uint32_t I2C_FREQ = 100000;
+static constexpr uint16_t HEADER_H = DISPLAY_CUTOUT > 24 ? DISPLAY_CUTOUT : 26;
+static constexpr uint16_t FOOTER_H = DISPLAY_CUTOUT > 20 ? DISPLAY_CUTOUT : 26;
+static constexpr uint16_t SAFE_X = DISPLAY_CUTOUT > 0 ? DISPLAY_CUTOUT : DISPLAY_PADDING;
+static constexpr uint16_t CARD_TOP = DISPLAY_CUTOUT > 0 ? DISPLAY_CUTOUT / 2 : DISPLAY_PADDING;
+
+static constexpr char STR_I2C_SETTINGS_KEY[] = "batt_charger_i2c";
+static constexpr char STR_ITEM_I2C_SETTINGS[] = "Налаштування I2C";
+static constexpr char STR_ERR_I2C[] = "Помилка шини I2C";
+static constexpr char STR_ERR_HINT[] = "OK: I2C   BACK: вихід";
+static constexpr char STR_ERR_EXIT_HINT[] = "BACK: вихід";
+static constexpr char STR_I2C_SETTINGS_HINT[] = "OK: ред.   BACK: застосувати";
+
+static void stepGpioPin(uint8_t& pin, bool forward, uint8_t skip)
+{
+  int32_t next = pin;
+  for (int32_t i = 0; i <= MAX_GPIO_PIN; ++i)
+  {
+    next = forward ? (next >= MAX_GPIO_PIN ? 0 : next + 1) : (next <= 0 ? MAX_GPIO_PIN : next - 1);
+    if (next != skip && digitalPinIsValid(next))
+    {
+      pin = static_cast<uint8_t>(next);
+      return;
+    }
+  }
+}
+
+static SpinItem* createI2cSpinItem(uint16_t id, const char* label, float min, float max, float value)
+{
+  SpinItem* item = new SpinItem(id);
+  item->setBackColor(COLOR_MENU_ITEM);
+  item->setFocusBorderColor(THEME_FOCUS_BORDER);
+  item->setFocusBackColor(COLOR_FOCUS_BACK);
+  item->setChangingBorder(true);
+  item->setChangingBack(true);
+  item->setLabel(WidgetCreator::getItemLabel(label, font_10x20));
+  item->getSpin()->setFont(font_10x20);
+  item->getSpin()->setWidth(50);
+  item->getSpin()->setBackColor(COLOR_MENU_ITEM);
+  item->getSpin()->setTextColor(THEME_TEXT);
+  item->getSpin()->setStep(1.0f);
+  item->setMin(min);
+  item->setMax(max);
+  item->setValue(value);
+  return item;
+}
 
 static const char STR_ERR_ADS[] = "ADS не відповідає";
 static const char STR_ERR_PWM[] = "Помилка керування ШІМ";
@@ -40,18 +93,11 @@ static const char STR_CHARGE_STAGE_STABILIZATION[] = "Стабілізація";
 static const char STR_CHARGE_STAGE_CHARGED[] = "Заряджено";
 static const char STR_CHARGE_STAGE_STOPPED[] = "Перервано";
 
-static const char STR_PROFILE_EDIT_HINT[] =
-    "Press A -> Зберегти\n"
-    "Press B -> Вихід";
+static const char STR_PROFILE_EDIT_HINT[] = "Hold OK: збер.  BACK: вихід";
 
-static const char STR_SELECT_ITEM_HINT[] =
-    "Click A -> Зберегти\n"
-    "Click B -> Вихід";
+static const char STR_SELECT_ITEM_HINT[] = "OK: обрати   BACK: вихід";
 
-static const char STR_PROFILE_EDIT_SPIN_HINT[] =
-    "Hold UP/DOWN -> Змінити значення\n"
-    "Click A -> Зафіксувати\n"
-    "Click B -> Вихід";
+static const char STR_PROFILE_EDIT_SPIN_HINT[] = "^ v: зміна  OK: ок  BACK: вихід";
 
 static const float INA_MAX_CURR = 3.2f;           // Максимальний можливий струм для шунта INA219
 static const float INA_SHUNT_R = 0.1f;            // Значення опору шунта INA219
@@ -108,6 +154,7 @@ BattChargerContext::BattChargerContext() : _ina{INA_ADDR}, _profile{.max_voltage
   pinMode(PIN_DC_OUT_EN, OUTPUT);
 
   turnOffDcIn();
+  loadI2cConfig();
 
   if (!ledcAttach(PIN_VOUT_PWM, PWM_VOUT_FREQ, PWM_VOUT_RES) || !ledcWrite(PIN_VOUT_PWM, 0))
   {
@@ -115,14 +162,88 @@ BattChargerContext::BattChargerContext() : _ina{INA_ADDR}, _profile{.max_voltage
     return;
   }
 
-  if (!_ads.begin())
+  _pwm_attached = true;
+  initHardware();
+}
+
+BattChargerContext::~BattChargerContext()
+{
+  turnOffDcIn();
+  if (_pwm_attached)
+  {
+    if (!ledcWrite(PIN_VOUT_PWM, 0))
+      log_e("%s", STR_ERR_PWM);
+
+    if (!ledcDetach(PIN_VOUT_PWM))
+      log_e("%s", STR_ERR_PWM);
+  }
+
+  releaseI2c();
+}
+
+void BattChargerContext::loadI2cConfig()
+{
+  const String saved = SettingsManager::get(STR_I2C_SETTINGS_KEY);
+  unsigned port, sda, scl;
+  char tail;
+  if (sscanf(saved.c_str(), "%1u,%2u,%2u%c", &port, &sda, &scl, &tail) != 3 ||
+      port > 1 || sda == scl || !digitalPinIsValid(sda) || !digitalPinIsValid(scl))
+    return;
+
+  _i2c_port = static_cast<uint8_t>(port);
+  _i2c_sda = static_cast<uint8_t>(sda);
+  _i2c_scl = static_cast<uint8_t>(scl);
+}
+
+void BattChargerContext::saveI2cConfig()
+{
+  if (!_fs.isMounted())
+    return;
+
+  const String value = String(_i2c_port) + ',' + _i2c_sda + ',' + _i2c_scl;
+  if (!SettingsManager::set(STR_I2C_SETTINGS_KEY, value))
+    showToast(STR_FAIL);
+}
+
+void BattChargerContext::releaseI2c()
+{
+  if (!_i2c_started || !_i2c_bus)
+    return;
+
+  const I2C_BusGuard lock(*_i2c_bus, pdMS_TO_TICKS(I2C_AWAIT_TIME_MS));
+  if (lock)
+    _i2c_bus->end();
+  else
+    log_e("Шина I2C зайнята");
+
+  _i2c_started = false;
+  _i2c_bus = nullptr;
+}
+
+void BattChargerContext::initHardware()
+{
+  _hw_ready = false;
+  turnOffDcIn();
+  releaseI2c();
+
+  _i2c_bus = I2C_Bus::getBus(_i2c_port);
+  if (!_i2c_bus || !_i2c_bus->begin(static_cast<int8_t>(_i2c_sda), static_cast<int8_t>(_i2c_scl), I2C_FREQ))
+  {
+    _i2c_bus = nullptr;
+    showErrLabelTmpl(STR_ERR_I2C);
+    return;
+  }
+
+  _i2c_started = true;
+
+  if (!_ads.begin(ADS1X15_ADDRESS, _i2c_bus))
   {
     log_e("Модуль ADS не відповідає за вказаною адресою: 0x%02X", ADS1X15_ADDRESS);
     showErrLabelTmpl(STR_ERR_ADS);
     return;
   }
 
-  if (!_ina.begin() || !_ina.setMaxCurrentShunt(INA_MAX_CURR, INA_SHUNT_R) ||
+  if (!_ina.begin(_i2c_bus) || !_ina.setMaxCurrentShunt(INA_MAX_CURR, INA_SHUNT_R) ||
       !_ina.setShuntSamples(5) || !_ina.setBusSamples(5))
   {
     log_e("Помилка налаштування INA219: 0x%02X", INA_ADDR);
@@ -143,23 +264,115 @@ BattChargerContext::BattChargerContext() : _ina{INA_ADDR}, _profile{.max_voltage
   if (!checkOutVoltageDiff())
     return;
 
+  _hw_ready = true;
   showMainTmpl();
 }
 
-BattChargerContext::~BattChargerContext()
+void BattChargerContext::showI2cSettingsTmpl()
 {
-  turnOffDcIn();
-  if (!ledcWrite(PIN_VOUT_PWM, 0))
-    log_e("%s", STR_ERR_PWM);
+  _state_handler = &BattChargerContext::handleI2cSettingsState;
+  _i2c_editing = false;
 
-  if (!ledcDetach(PIN_VOUT_PWM))
-    log_e("%s", STR_ERR_PWM);
+  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+  setLayout(layout);
 
-  const I2C_BusGuard lock(_i2c, pdMS_TO_TICKS(I2C_AWAIT_TIME_MS));
-  if (lock)
-    _i2c.end();
+  Label* header = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, STR_ITEM_I2C_SETTINGS);
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
+  layout->addWidget(header);
+
+  _menu = new FixedMenu(ID_MENU);
+  layout->addWidget(_menu);
+  _menu->setBackColor(COLOR_MAIN_BACK);
+  _menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
+  _menu->setHeight(UI_HEIGHT - HEADER_H - FOOTER_H);
+  _menu->setItemHeight((_menu->getHeight() - 2) / MENU_ITEMS_NUM);
+  _menu->setPos(DISPLAY_PADDING, HEADER_H);
+  _menu->setLooped(true);
+
+  _menu->addItem(createI2cSpinItem(ID_ITEM_I2C_PORT, "Порт I2C", 0.0f, 1.0f, _i2c_port));
+  _menu->addItem(createI2cSpinItem(ID_ITEM_I2C_SDA, "SDA GPIO", 0.0f, MAX_GPIO_PIN, _i2c_sda));
+  _menu->addItem(createI2cSpinItem(ID_ITEM_I2C_SCL, "SCL GPIO", 0.0f, MAX_GPIO_PIN, _i2c_scl));
+
+  addInstruction(STR_I2C_SETTINGS_HINT, 1);
+}
+
+void BattChargerContext::toggleI2cEditItem()
+{
+  _i2c_editing = !_i2c_editing;
+  const uint16_t color = _i2c_editing ? THEME_TEXT_ACCENT : THEME_TEXT;
+  SpinItem* item = _menu->getCurrItem()->castTo<SpinItem>();
+  item->getLabel()->setTextColor(color);
+  item->getSpin()->setTextColor(color);
+}
+
+void BattChargerContext::handleI2cSettingsState()
+{
+  if (_input.isReleased(BTN_BACK))
+  {
+    if (_i2c_editing)
+    {
+      toggleI2cEditItem();
+      return;
+    }
+
+    if (_i2c_changed)
+    {
+      saveI2cConfig();
+      _i2c_changed = false;
+      initHardware();
+      return;
+    }
+
+    if (_hw_ready)
+      showMainTmpl();
+    else
+      initHardware();
+
+    return;
+  }
+
+  if (_input.isReleased(BTN_OK))
+  {
+    toggleI2cEditItem();
+    return;
+  }
+
+  if (!_i2c_editing)
+  {
+    if (_input.isHolded(BTN_UP))
+      _menu->focusUp();
+    else if (_input.isHolded(BTN_DOWN))
+      _menu->focusDown();
+
+    return;
+  }
+
+  const bool forward = _input.isHolded(BTN_UP) || _input.isHolded(BTN_RIGHT);
+  const bool backward = !forward && (_input.isHolded(BTN_DOWN) || _input.isHolded(BTN_LEFT));
+  if (!forward && !backward)
+    return;
+
+  SpinItem* item = _menu->getCurrItem()->castTo<SpinItem>();
+  const uint16_t id = item->getID();
+  if (id == ID_ITEM_I2C_PORT)
+  {
+    _i2c_port = _i2c_port == 0 ? 1 : 0;
+    item->setValue(_i2c_port);
+  }
+  else if (id == ID_ITEM_I2C_SDA)
+  {
+    stepGpioPin(_i2c_sda, forward, _i2c_scl);
+    item->setValue(_i2c_sda);
+  }
   else
-    log_e("Шина I2C зайнята");
+  {
+    stepGpioPin(_i2c_scl, forward, _i2c_sda);
+    item->setValue(_i2c_scl);
+  }
+
+  _i2c_changed = true;
 }
 
 // -----------------------------------------------------------------------------------------------------------------------
@@ -170,40 +383,37 @@ void BattChargerContext::showErrLabelTmpl(const String& msg_str)
 
   _state_handler = &BattChargerContext::handleErrState;
 
-  EmptyLayout* layout = WidgetCreator::getEmptyLayout();
+  EmptyLayout* layout = WidgetCreator::createStatusCardLayout(
+      "Зарядник АКБ",
+      STR_FAIL,
+      msg_str.c_str(),
+      _pwm_attached ? STR_ERR_HINT : STR_ERR_EXIT_HINT,
+      THEME_ERROR);
   setLayout(layout);
-
-  Label* state_lbl = new Label(ID_STATE_LBL);
-  layout->addWidget(state_lbl);
-
-  state_lbl->setText(msg_str);
-  state_lbl->setFont(font_inr24);
-  state_lbl->setWidth(UI_WIDTH);
-  state_lbl->setMultiline(true);
-  state_lbl->setHeight(state_lbl->getCharHgt() * 4);
-  state_lbl->setPos(0, getCenterY(state_lbl));
-  state_lbl->setBackColor(layout->getBackColor());
-  state_lbl->setTextColor(THEME_ERROR);
 }
 
 void BattChargerContext::handleErrState()
 {
   if (_input.isReleased(BTN_BACK))
     openContext(new AppsContext());
+  else if (_pwm_attached && _input.isReleased(BTN_OK))
+    showI2cSettingsTmpl();
 }
 
 // -----------------------------------------------------------------------------------------------------------------------
 
 void BattChargerContext::addInstruction(const String& text, uint8_t line_num)
 {
+  (void)line_num;
   Label* instruction_lbl = new Label(ID_INSTRUCTION_LBL);
   getLayout()->addWidget(instruction_lbl);
   instruction_lbl->setText(text);
   instruction_lbl->setFont(font_6x12);
-  instruction_lbl->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
-  instruction_lbl->setMultiline(true);
-  instruction_lbl->setHeight(instruction_lbl->getCharHgt() * line_num);
-  instruction_lbl->setPos(DISPLAY_CUTOUT, UI_HEIGHT - instruction_lbl->getHeight());
+  instruction_lbl->setWidth(UI_WIDTH - SAFE_X * 2);
+  instruction_lbl->setHeight(FOOTER_H);
+  instruction_lbl->setAlign(IWidget::ALIGN_CENTER);
+  instruction_lbl->setGravity(IWidget::GRAVITY_CENTER);
+  instruction_lbl->setPos(SAFE_X, UI_HEIGHT - FOOTER_H);
   instruction_lbl->setBackColor(getLayout()->getBackColor());
 }
 
@@ -216,20 +426,27 @@ void BattChargerContext::showMainTmpl()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  Label* header = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, "Зарядник АКБ");
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
+  layout->addWidget(header);
+
   _menu = new FixedMenu(ID_MENU);
   layout->addWidget(_menu);
   _menu->setBackColor(COLOR_MAIN_BACK);
-  _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - DISPLAY_PADDING * 2);
-  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2 - DISPLAY_PADDING * 2);
-  _menu->setItemHeight(_menu->getHeight() / MENU_ITEMS_NUM - 2);
-  _menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT + DISPLAY_PADDING);
+  _menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
+  _menu->setHeight(UI_HEIGHT - HEADER_H - FOOTER_H);
+  _menu->setItemHeight((_menu->getHeight() - 2) / MENU_ITEMS_NUM);
+  _menu->setPos(DISPLAY_PADDING, HEADER_H);
   _menu->setLooped(true);
 
   _prof_hint_lbl = new Label(ID_PROF_HINT_LBL);
   layout->addWidget(_prof_hint_lbl);
-  _prof_hint_lbl->setFont(font_8x13);
-  _prof_hint_lbl->setWidth(UI_WIDTH - DISPLAY_CUTOUT * 2);
-  _prof_hint_lbl->setPos(DISPLAY_CUTOUT, UI_HEIGHT - _prof_hint_lbl->getHeight());
+  _prof_hint_lbl->setFont(font_6x12);
+  _prof_hint_lbl->setWidth(UI_WIDTH - SAFE_X * 2);
+  _prof_hint_lbl->setHeight(FOOTER_H);
+  _prof_hint_lbl->setPos(SAFE_X, UI_HEIGHT - FOOTER_H);
   _prof_hint_lbl->setAlign(IWidget::ALIGN_CENTER);
   _prof_hint_lbl->setGravity(IWidget::GRAVITY_CENTER);
   _prof_hint_lbl->setBackColor(layout->getBackColor());
@@ -389,8 +606,16 @@ void BattChargerContext::showProfileContextMenu()
     new_profile_lbl->setHPadding(1);
   }
 
+  // Налаштування I2C
+  MenuItem* i2c_settings_item = WidgetCreator::getMenuItem(ID_ITEM_I2C_SETTINGS);
+  _context_menu->addItem(i2c_settings_item);
+
+  Label* i2c_settings_lbl = WidgetCreator::getItemLabel(STR_ITEM_I2C_SETTINGS, font_unifont);
+  i2c_settings_item->setLabel(i2c_settings_lbl);
+  i2c_settings_lbl->setHPadding(1);
+
   _context_menu->setHeight(_context_menu->getItemHeight() * _context_menu->getSize() + 4);
-  _context_menu->setPos(UI_WIDTH - _context_menu->getWidth(), UI_HEIGHT - _context_menu->getHeight() - DISPLAY_CUTOUT);
+  _context_menu->setPos(UI_WIDTH - _context_menu->getWidth() - DISPLAY_PADDING, UI_HEIGHT - _context_menu->getHeight() - FOOTER_H);
 }
 
 void BattChargerContext::hideProfileContextMenu()
@@ -466,6 +691,10 @@ void BattChargerContext::handleProfileContextMenuState()
         showProfileEditTmpl();
         break;
 
+      case ID_ITEM_I2C_SETTINGS:
+        showI2cSettingsTmpl();
+        break;
+
       default:
         log_e("%s", STR_ERR_UNIMPLEMENTED_FUNC);
         break;
@@ -482,16 +711,22 @@ void BattChargerContext::showProfileEditTmpl()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  Label* header = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, "Профіль АКБ");
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
+  layout->addWidget(header);
+
   _menu = new FixedMenu(ID_MENU);
   layout->addWidget(_menu);
   _menu->setBackColor(COLOR_MAIN_BACK);
-  _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - DISPLAY_PADDING * 2);
-  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2 - DISPLAY_PADDING * 2);
-  _menu->setItemHeight(_menu->getHeight() / MENU_ITEMS_NUM - 2);
-  _menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT + DISPLAY_PADDING);
+  _menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
+  _menu->setHeight(UI_HEIGHT - HEADER_H - FOOTER_H);
+  _menu->setItemHeight((_menu->getHeight() - 2) / MENU_ITEMS_NUM);
+  _menu->setPos(DISPLAY_PADDING, HEADER_H);
   _menu->setLooped(true);
 
-  addInstruction(STR_PROFILE_EDIT_HINT, 3);
+  addInstruction(STR_PROFILE_EDIT_HINT, 1);
 
   // Ім'я профіля
   MenuItem* prof_name_item = WidgetCreator::getMenuItem(ID_ITEM_PROF_EDIT_NAME);
@@ -612,7 +847,7 @@ void BattChargerContext::showProfileNameDialog()
   _profile_name_tb->setBackColor(THEME_INPUT_BACK);
   _profile_name_tb->setTextColor(THEME_INPUT_TEXT);
   _profile_name_tb->setTextSize(2);
-  _profile_name_tb->setPos(5, DISPLAY_CUTOUT);
+  _profile_name_tb->setPos(DISPLAY_PADDING, HEADER_H);
   _profile_name_tb->setCornerRadius(3);
 
   _keyboard = _input_keyboard.createDialog(ID_PROF_NAME_KB);
@@ -653,6 +888,9 @@ void BattChargerContext::showProfileMaxVoltDialog()
   setLayout(layout);
 
   Label* title_lbl = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, STR_VOLTAGE_TITLE);
+  title_lbl->setPos(SAFE_X, 0);
+  title_lbl->setWidth(UI_WIDTH - SAFE_X * 2);
+  title_lbl->setHeight(HEADER_H);
   layout->addWidget(title_lbl);
 
   _spinbox = new SpinBox(ID_PROF_SPINBOX);
@@ -671,11 +909,11 @@ void BattChargerContext::showProfileMaxVoltDialog()
   _spinbox->setMax(limits.max_voltage);
 
   _spinbox->setValue(_profile_edit.max_voltage);
-  _spinbox->setWidth(130);
+  _spinbox->setWidth(std::min<uint16_t>(140, UI_WIDTH - DISPLAY_PADDING * 4));
   _spinbox->setHeight(_spinbox->getHeight() + 5);
   _spinbox->setPos(getCenterX(_spinbox), getCenterY(_spinbox));
 
-  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 4);
+  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 1);
 }
 
 void BattChargerContext::handleProfileMaxVoltDialogState()
@@ -709,6 +947,9 @@ void BattChargerContext::showProfileMaxCurrDialog()
   setLayout(layout);
 
   Label* title_lbl = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, STR_CURRENT_TITLE);
+  title_lbl->setPos(SAFE_X, 0);
+  title_lbl->setWidth(UI_WIDTH - SAFE_X * 2);
+  title_lbl->setHeight(HEADER_H);
   layout->addWidget(title_lbl);
 
   _spinbox = new SpinBox(ID_PROF_SPINBOX);
@@ -724,11 +965,11 @@ void BattChargerContext::showProfileMaxCurrDialog()
   _spinbox->setMin(MIN_CHARGE_CURRENT);
   _spinbox->setMax(MAX_CHARGE_CURRENT);
   _spinbox->setValue(_profile_edit.max_current);
-  _spinbox->setWidth(130);
+  _spinbox->setWidth(std::min<uint16_t>(140, UI_WIDTH - DISPLAY_PADDING * 4));
   _spinbox->setHeight(_spinbox->getHeight() + 5);
   _spinbox->setPos(getCenterX(_spinbox), getCenterY(_spinbox));
 
-  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 4);
+  addInstruction(STR_PROFILE_EDIT_SPIN_HINT, 1);
 }
 
 void BattChargerContext::handleProfileMaxCurrDialogState()
@@ -761,16 +1002,22 @@ void BattChargerContext::showProfileBatTypeDialog()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  Label* header = WidgetCreator::getWindowHeader(ID_PROF_EDIT_TITILE_LBL, "Тип АКБ");
+  header->setPos(SAFE_X, 0);
+  header->setWidth(UI_WIDTH - SAFE_X * 2);
+  header->setHeight(HEADER_H);
+  layout->addWidget(header);
+
   _menu = new FixedMenu(ID_MENU);
   layout->addWidget(_menu);
   _menu->setBackColor(COLOR_MAIN_BACK);
-  _menu->setWidth(UI_WIDTH - SCROLLBAR_WIDTH - DISPLAY_PADDING * 2);
-  _menu->setHeight(UI_HEIGHT - DISPLAY_CUTOUT * 2 - DISPLAY_PADDING * 2);
-  _menu->setItemHeight(_menu->getHeight() / MENU_ITEMS_NUM - 2);
-  _menu->setPos(DISPLAY_PADDING, DISPLAY_CUTOUT + DISPLAY_PADDING);
+  _menu->setWidth(UI_WIDTH - DISPLAY_PADDING * 2);
+  _menu->setHeight(UI_HEIGHT - HEADER_H - FOOTER_H);
+  _menu->setItemHeight((_menu->getHeight() - 2) / MENU_ITEMS_NUM);
+  _menu->setPos(DISPLAY_PADDING, HEADER_H);
   _menu->setLooped(true);
 
-  addInstruction(STR_SELECT_ITEM_HINT, 3);
+  addInstruction(STR_SELECT_ITEM_HINT, 1);
 
   // Літій
   MenuItem* item_lip_type = WidgetCreator::getMenuItem(ID_ITEM_LIP);
@@ -928,43 +1175,48 @@ void BattChargerContext::showChargeTmpl()
   EmptyLayout* layout = WidgetCreator::getEmptyLayout();
   setLayout(layout);
 
+  constexpr uint16_t gap = DISPLAY_PADDING;
+  constexpr uint16_t col_w = (UI_WIDTH - gap * 3) / 2;
+  constexpr uint16_t row_h = (UI_HEIGHT - CARD_TOP * 2 - gap * 3) / 4;
+  const uint8_t* big_font = col_w >= 130 ? font_inr24 : font_10x20;
+
   // Поточна напруга акб
   _voltage_lbl = new Label(ID_VOLTAGE_LBL);
   layout->addWidget(_voltage_lbl);
   _voltage_lbl->setText(STR_EMPTY_BAT);
-  _voltage_lbl->setFont(font_inr30);
-  _voltage_lbl->setWidth(UI_WIDTH / 2 - 5);
-  _voltage_lbl->setHeight((UI_HEIGHT - 16) / 4);
+  _voltage_lbl->setFont(big_font);
+  _voltage_lbl->setWidth(col_w);
+  _voltage_lbl->setHeight(row_h);
+  _voltage_lbl->setPos(gap, CARD_TOP);
   _voltage_lbl->setBackColor(THEME_ERROR);
   _voltage_lbl->setAlign(IWidget::ALIGN_CENTER);
   _voltage_lbl->setGravity(IWidget::GRAVITY_CENTER);
-  _voltage_lbl->setCornerRadius(10);
+  _voltage_lbl->setCornerRadius(8);
 
   // Поточний струм заряду
   _current_lbl = _voltage_lbl->clone(ID_CURRENT_LBL);
   layout->addWidget(_current_lbl);
-  _current_lbl->setPos(0, _voltage_lbl->getBottomYPos() + 5);
+  _current_lbl->setPos(gap, _voltage_lbl->getBottomYPos() + gap);
   _current_lbl->setBackColor(THEME_BATTERY_CURRENT);
-  _current_lbl->setFont(font_inr24);
 
   // Отриманий заряд
   _capacity_lbl = _voltage_lbl->clone(ID_CAPACITY_LBL);
   layout->addWidget(_capacity_lbl);
   _capacity_lbl->setFont(font_10x20);
-  _capacity_lbl->setPos(_current_lbl->getXPos(), _current_lbl->getBottomYPos() + 5);
+  _capacity_lbl->setPos(gap, _current_lbl->getBottomYPos() + gap);
   _capacity_lbl->setBackColor(THEME_BATTERY_CAPACITY);
 
   // Час заряджання
   _charge_time_lbl = _capacity_lbl->clone(ID_CHARGE_TIME_LBL);
   layout->addWidget(_charge_time_lbl);
-  _charge_time_lbl->setPos(_capacity_lbl->getXPos(), _capacity_lbl->getBottomYPos() + 5);
+  _charge_time_lbl->setPos(gap, _capacity_lbl->getBottomYPos() + gap);
   _charge_time_lbl->setBackColor(THEME_BATTERY_TIME);
 
   // Очікувана напруга
   Label* max_voltage_lbl = _voltage_lbl->clone(ID_MAX_VOLTAGE_LBL);
   layout->addWidget(max_voltage_lbl);
   max_voltage_lbl->setFont(font_10x20);
-  max_voltage_lbl->setPos(_voltage_lbl->getRightXPos() + 5, _voltage_lbl->getYPos());
+  max_voltage_lbl->setPos(_voltage_lbl->getRightXPos() + gap, _voltage_lbl->getYPos());
   max_voltage_lbl->setBackColor(THEME_BATTERY_LIMIT);
 
   String max_volt_str = "Max: ";
@@ -975,7 +1227,7 @@ void BattChargerContext::showChargeTmpl()
   // Максимальний струм
   Label* max_current_lbl = max_voltage_lbl->clone(ID_MAX_CURRENT_LBL);
   layout->addWidget(max_current_lbl);
-  max_current_lbl->setPos(max_voltage_lbl->getXPos(), max_voltage_lbl->getBottomYPos() + 5);
+  max_current_lbl->setPos(max_voltage_lbl->getXPos(), max_voltage_lbl->getBottomYPos() + gap);
 
   String max_cur_str = "Max: ";
   max_cur_str += _profile.max_current;
@@ -985,7 +1237,7 @@ void BattChargerContext::showChargeTmpl()
   // Стан процесу
   _charge_state_lbl = max_current_lbl->clone(ID_CHARG_STATE_LBL);
   layout->addWidget(_charge_state_lbl);
-  _charge_state_lbl->setPos(max_current_lbl->getXPos(), max_current_lbl->getBottomYPos() + 5);
+  _charge_state_lbl->setPos(max_current_lbl->getXPos(), max_current_lbl->getBottomYPos() + gap);
   _charge_state_lbl->setText(STR_CHARGE_STAGE_SETUP);
 
   setupCharging();

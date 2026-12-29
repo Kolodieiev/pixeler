@@ -24,18 +24,20 @@ namespace pixeler
 {
   BMP280::BMP280(uint8_t address) : _ADDRESS{address} {}
 
-  bool BMP280::begin()
+  bool BMP280::begin(I2C_Bus* bus)
   {
     _is_inited = false;
-    if ((_ADDRESS != BMP280_ADDRESS_LOW && _ADDRESS != BMP280_ADDRESS_HIGH) || !_i2c.begin())
+    _i2c = bus ? bus : I2C_Bus::getBus(0);
+    if ((_ADDRESS != BMP280_ADDRESS_LOW && _ADDRESS != BMP280_ADDRESS_HIGH) ||
+        !_i2c || (!_i2c->isInited() && !_i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL)))
       return false;
 
     uint8_t id;
-    if (!_i2c.readRegister8RepeatedStart(_ADDRESS, BMP280_ID_REGISTER, &id) || id != BMP280_CHIP_ID)
+    if (!_i2c->readRegister8RepeatedStart(_ADDRESS, BMP280_ID_REGISTER, &id) || id != BMP280_CHIP_ID)
       return false;
 
     const uint8_t reset = BMP280_RESET_COMMAND;
-    if (!_i2c.writeRegister8(_ADDRESS, BMP280_RESET_REGISTER, &reset, sizeof(reset)))
+    if (!_i2c->writeRegister8(_ADDRESS, BMP280_RESET_REGISTER, &reset, sizeof(reset)))
       return false;
 
     delay(2);
@@ -43,7 +45,7 @@ namespace pixeler
     uint8_t status;
     do
     {
-      if (!_i2c.readRegister8RepeatedStart(_ADDRESS, BMP280_STATUS_REGISTER, &status))
+      if (!_i2c->readRegister8RepeatedStart(_ADDRESS, BMP280_STATUS_REGISTER, &status))
         return false;
 
       if ((status & BMP280_STATUS_CALIBRATING) == 0u)
@@ -56,7 +58,7 @@ namespace pixeler
     } while (true);
 
     uint8_t data[24];
-    if (!_i2c.readRegister8RepeatedStart(_ADDRESS, BMP280_CALIBRATION_REGISTER, data, sizeof(data)))
+    if (!_i2c->readRegister8RepeatedStart(_ADDRESS, BMP280_CALIBRATION_REGISTER, data, sizeof(data)))
       return false;
 
     const auto word = [&data](uint8_t offset) -> uint16_t
@@ -104,7 +106,7 @@ namespace pixeler
 
     const uint8_t control = (static_cast<uint8_t>(_temperature_oversampling) << 5) |
         (static_cast<uint8_t>(_pressure_oversampling) << 2) | BMP280_FORCED_MODE;
-    if (!_i2c.writeRegister8(_ADDRESS, BMP280_CONTROL_REGISTER, &control, sizeof(control)))
+    if (!_i2c->writeRegister8(_ADDRESS, BMP280_CONTROL_REGISTER, &control, sizeof(control)))
       return false;
 
     const uint32_t temperature_count = 1u << (static_cast<uint8_t>(_temperature_oversampling) - 1u);
@@ -115,7 +117,7 @@ namespace pixeler
       return false;
 
     uint8_t data[6];
-    if (!_i2c.readRegister8RepeatedStart(_ADDRESS, BMP280_DATA_REGISTER, data, sizeof(data)))
+    if (!_i2c->readRegister8RepeatedStart(_ADDRESS, BMP280_DATA_REGISTER, data, sizeof(data)))
       return false;
 
     const uint32_t raw_pressure = (static_cast<uint32_t>(data[0]) << 12) |
@@ -153,7 +155,7 @@ namespace pixeler
   bool BMP280::isReady() const
   {
     uint8_t status;
-    return _i2c.readRegister8RepeatedStart(_ADDRESS, BMP280_STATUS_REGISTER, &status) &&
+    return _i2c && _i2c->readRegister8RepeatedStart(_ADDRESS, BMP280_STATUS_REGISTER, &status) &&
         (status & BMP280_STATUS_BUSY) == 0u;
   }
 }  // namespace pixeler

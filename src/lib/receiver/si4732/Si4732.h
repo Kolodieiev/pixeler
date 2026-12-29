@@ -4,6 +4,8 @@
 
 namespace pixeler
 {
+  class I2C_Bus;
+
   class Si4732
   {
   public:
@@ -112,9 +114,10 @@ namespace pixeler
      *
      * @param address Адреса I²C: 0x11 або 0x63.
      * @param reset_pin GPIO, підключений до RST, або -1 без програмного скидання.
+     * @param bus Вказівник на шину I2C (nullptr — шина за замовчуванням, порт 0).
      * @return true Якщо шину ініціалізовано і пристрій відповідає. false - інакше.
      */
-    bool begin(uint8_t address, int32_t reset_pin);
+    bool begin(uint8_t address, int32_t reset_pin, I2C_Bus* bus = nullptr);
 
     /**
      * @brief Вмикає режим прийому.
@@ -599,6 +602,7 @@ namespace pixeler
      */
     void clearRds();
 
+    I2C_Bus* _i2c{nullptr};
     char _station_name[9]{};
     char _station_buffer[8]{};
     char _radio_text[65]{};

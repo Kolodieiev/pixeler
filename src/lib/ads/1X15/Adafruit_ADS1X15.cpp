@@ -68,11 +68,19 @@ Adafruit_ADS1115::Adafruit_ADS1115()
     @return true if successful, otherwise false
 */
 /**************************************************************************/
-bool Adafruit_ADS1X15::begin(uint8_t i2c_addr)
+bool Adafruit_ADS1X15::begin(uint8_t i2c_addr, pixeler::I2C_Bus* bus)
 {
+  _i2c = bus ? bus : pixeler::I2C_Bus::getBus(0);
+  if (!_i2c)
+  {
+    _error = Error::I2C_FAILURE;
+    return false;
+  }
+
   _i2c_addr = i2c_addr;
-  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
-  const bool connected = lock && pixeler::_i2c.begin() && pixeler::_i2c.hasConnect(_i2c_addr);
+  const pixeler::I2C_BusGuard lock(*_i2c, BUS_TIMEOUT);
+  const bool ready = lock && (_i2c->isInited() || _i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL));
+  const bool connected = ready && _i2c->hasConnect(_i2c_addr);
   _error = connected ? Error::NONE : Error::I2C_FAILURE;
   return connected;
 }
@@ -439,8 +447,8 @@ bool Adafruit_ADS1X15::conversionComplete()
 void Adafruit_ADS1X15::writeRegister(uint8_t reg, uint16_t value)
 {
   const uint8_t data[] = {static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value)};
-  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
-  const bool written = lock && pixeler::_i2c.writeRegister8(_i2c_addr, reg, data, sizeof(data));
+  const pixeler::I2C_BusGuard lock(*_i2c, BUS_TIMEOUT);
+  const bool written = lock && _i2c->writeRegister8(_i2c_addr, reg, data, sizeof(data));
   _error = written ? Error::NONE : Error::I2C_FAILURE;
 }
 
@@ -456,8 +464,8 @@ void Adafruit_ADS1X15::writeRegister(uint8_t reg, uint16_t value)
 uint16_t Adafruit_ADS1X15::readRegister(uint8_t reg)
 {
   uint8_t data[2];
-  const pixeler::I2C_BusGuard lock(pixeler::_i2c, BUS_TIMEOUT);
-  if (!lock || !pixeler::_i2c.readRegister8(_i2c_addr, reg, data, sizeof(data)))
+  const pixeler::I2C_BusGuard lock(*_i2c, BUS_TIMEOUT);
+  if (!lock || !_i2c->readRegister8(_i2c_addr, reg, data, sizeof(data)))
   {
     _error = Error::I2C_FAILURE;
     return 0;

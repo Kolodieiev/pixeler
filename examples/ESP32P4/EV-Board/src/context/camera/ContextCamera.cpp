@@ -29,7 +29,8 @@ ContextCamera::ContextCamera() : _server(80, "Камера")
   }
 
   i2c_master_bus_handle_t bus_handle{nullptr};
-  if (!pixeler::_i2c.begin() || i2c_master_get_bus_handle(I2C_NUM_0, &bus_handle) != ESP_OK)
+  pixeler::I2C_Bus* i2c_bus = pixeler::I2C_Bus::getBus(0);
+  if (!i2c_bus || !i2c_bus->begin(PIN_I2C_SDA, PIN_I2C_SCL) || i2c_master_get_bus_handle(I2C_NUM_0, &bus_handle) != ESP_OK)
   {
     layout->addWidget(WidgetCreator::getStatusMsgLable(1, "Не вдалося отримати шину I2C"));
     return;

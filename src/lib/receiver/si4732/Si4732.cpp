@@ -60,7 +60,7 @@ static constexpr uint32_t CRYSTAL_START_MS = 500;
 
 namespace pixeler
 {
-  bool Si4732::begin(uint8_t address, int32_t reset_pin)
+  bool Si4732::begin(uint8_t address, int32_t reset_pin, I2C_Bus* bus)
   {
     if ((address != 0x11u && address != 0x63u) ||
         (reset_pin != -1 && (reset_pin < 0 || !digitalPinIsValid(reset_pin))))
@@ -70,7 +70,8 @@ namespace pixeler
     _powered = false;
     _ssb = false;
     clearRds();
-    if (!_i2c.begin())
+    _i2c = bus ? bus : I2C_Bus::getBus(0);
+    if (!_i2c || (!_i2c->isInited() && !_i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL)))
       return false;
 
     if (reset_pin >= 0)
@@ -82,7 +83,7 @@ namespace pixeler
       delay(10);
     }
 
-    if (!_i2c.hasConnect(address))
+    if (!_i2c->hasConnect(address))
       return false;
 
     _address = address;
@@ -92,11 +93,11 @@ namespace pixeler
   bool Si4732::command(const uint8_t* data, uint8_t size, uint8_t* response,
                        uint8_t response_size, uint32_t timeout_ms)
   {
-    if (!_address || !data || size == 0u || size > MAX_COMMAND_SIZE ||
+    if (!_i2c || !_address || !data || size == 0u || size > MAX_COMMAND_SIZE ||
         response_size > MAX_RESPONSE_SIZE || (response_size != 0u && !response))
       return false;
 
-    I2C_BusGuard lock(_i2c);
+    I2C_BusGuard lock(*_i2c);
     if (!lock)
       return false;
 
@@ -104,7 +105,7 @@ namespace pixeler
     uint32_t start = millis();
     do
     {
-      if (!_i2c.read(_address, &status, sizeof(status)))
+      if (!_i2c->read(_address, &status, sizeof(status)))
         return false;
       if (status & STATUS_CTS)
         break;
@@ -121,13 +122,13 @@ namespace pixeler
     if (data[0] == COMMAND_POWER_UP || data[0] == COMMAND_POWER_DOWN ||
         data[0] == COMMAND_FM_TUNE || data[0] == COMMAND_FM_SEEK)
       clearRds();
-    if (!_i2c.write(_address, data, size))
+    if (!_i2c->write(_address, data, size))
       return false;
 
     start = millis();
     do
     {
-      if (!_i2c.read(_address, &status, sizeof(status)))
+      if (!_i2c->read(_address, &status, sizeof(status)))
         return false;
       if (status & STATUS_CTS)
         break;
@@ -142,7 +143,7 @@ namespace pixeler
       return true;
 
     uint8_t result[MAX_RESPONSE_SIZE];
-    if (!_i2c.read(_address, result, response_size) || !(result[0] & STATUS_CTS) || (result[0] & STATUS_ERR))
+    if (!_i2c->read(_address, result, response_size) || !(result[0] & STATUS_CTS) || (result[0] & STATUS_ERR))
       return false;
 
     memcpy(response, result, response_size);

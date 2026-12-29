@@ -49,9 +49,10 @@ namespace pixeler
 
   bool GT911::__begin()
   {
-    log_e("GT911 Init:");
+    log_i("GT911 Init:");
 
-    if (!_i2c.ensureBufferSize(GT911_CONFIG_SIZE + 2) || !_i2c.begin())
+    _i2c = I2C_Bus::getBus(0);
+    if (!_i2c || !_i2c->ensureBufferSize(GT911_CONFIG_SIZE + 2) || !_i2c->begin(PIN_I2C_SDA, PIN_I2C_SCL))
     {
       log_e("Fail");
       return false;
@@ -59,15 +60,15 @@ namespace pixeler
 
     resetChip();
 
-    const bool primary_responds = _i2c.hasConnect(_chip_addr);
+    const bool primary_responds = _i2c->hasConnect(_chip_addr);
     log_i("GT911 startup: I2C 0x%02X %s", static_cast<unsigned>(_chip_addr), primary_responds ? "ACK" : "NACK");
     if (primary_responds)
     {
       uint8_t conf_buf[GT911_CONFIG_SIZE]{0};
-      if (_i2c.readRegister16(_chip_addr, GT911_CONFIG_START, conf_buf, GT911_CONFIG_SIZE))
+      if (_i2c->readRegister16(_chip_addr, GT911_CONFIG_START, conf_buf, GT911_CONFIG_SIZE))
       {
         setResolution(conf_buf, _WIDTH, _HEIGHT);
-        log_e("Successful");
+        log_i("Successful");
         return true;
       }
 
@@ -75,7 +76,7 @@ namespace pixeler
     }
     else
     {
-      const bool alternate_responds = _i2c.hasConnect(GT911_ADDR2);
+      const bool alternate_responds = _i2c->hasConnect(GT911_ADDR2);
       log_i("GT911 startup: I2C 0x%02X %s; адресу пристрою не перевірено", static_cast<unsigned>(GT911_ADDR2), alternate_responds ? "ACK" : "NACK");
     }
 
@@ -98,7 +99,7 @@ namespace pixeler
     //   return;
 
     uint8_t point_info = 0;
-    if (!_i2c.readRegister16(_chip_addr, GT911_POINT_INFO, &point_info, 1))
+    if (!_i2c || !_i2c->readRegister16(_chip_addr, GT911_POINT_INFO, &point_info, 1))
       return;
 
     const bool buffer_status = (point_info >> 7) & 1;
@@ -113,13 +114,13 @@ namespace pixeler
     if (points > 0)
     {
       uint8_t data[7];
-      if (!_i2c.readRegister16(_chip_addr, GT911_POINT_1, data, 7))
+      if (!_i2c->readRegister16(_chip_addr, GT911_POINT_1, data, 7))
         return;
 
       if (data[0] == 0x0A && data[1] == 0x0A)
       {
         const uint8_t reset_val = 0;
-        _i2c.writeRegister16(_chip_addr, GT911_POINT_INFO, &reset_val, sizeof(reset_val));
+        _i2c->writeRegister16(_chip_addr, GT911_POINT_INFO, &reset_val, sizeof(reset_val));
         return;
       }
 
@@ -137,7 +138,7 @@ namespace pixeler
 
     // Обов'язкове скидання статусу для отримання наступного кадру
     const uint8_t reset_val = 0;
-    _i2c.writeRegister16(_chip_addr, GT911_POINT_INFO, &reset_val, sizeof(reset_val));
+    _i2c->writeRegister16(_chip_addr, GT911_POINT_INFO, &reset_val, sizeof(reset_val));
   }
 
   void GT911::setResolution(uint8_t* out_conf_buf, uint16_t width, uint16_t height)
@@ -167,11 +168,11 @@ namespace pixeler
   void GT911::reflashConfig(uint8_t* out_conf_buf)
   {
     calculateChecksum(out_conf_buf);
-    if (!_i2c.writeRegister16(_chip_addr, GT911_CONFIG_START, out_conf_buf, GT911_CONFIG_SIZE))
+    if (!_i2c || !_i2c->writeRegister16(_chip_addr, GT911_CONFIG_START, out_conf_buf, GT911_CONFIG_SIZE))
       return;
 
     const uint8_t reflash_val = 1;
-    _i2c.writeRegister16(_chip_addr, GT911_CONFIG_FRESH, &reflash_val, sizeof(reflash_val));
+    _i2c->writeRegister16(_chip_addr, GT911_CONFIG_FRESH, &reflash_val, sizeof(reflash_val));
   }
 
 }  // namespace pixeler
