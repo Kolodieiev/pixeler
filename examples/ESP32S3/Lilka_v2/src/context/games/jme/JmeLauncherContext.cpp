@@ -86,14 +86,7 @@ JmeLauncherContext::JmeLauncherContext(const String& directory, const String& ja
   }
 
   if (!SettingsManager::load(&_prefs, sizeof(_prefs), PREF_VM))
-  {
     _prefs = {};
-    if (!SettingsManager::load(&_prefs, offsetof(Preferences, encoding), PREF_VM))
-      if (!SettingsManager::load(&_prefs, offsetof(Preferences, reserved), PREF_VM))
-        if (!SettingsManager::load(&_prefs, offsetof(Preferences, frame_delay_ms), PREF_VM))
-          if (!SettingsManager::load(&_prefs, offsetof(Preferences, volume), PREF_VM))
-            _prefs = {};
-  }
   if (!fitsScreen(_prefs.screen))
     _prefs.screen = 0;
   if (!_prefs.heap_mib || _prefs.heap_mib > MAX_HEAP_MIB)
