@@ -42,10 +42,9 @@ GitHub репозиторій <https://github.com/Kolodieiev/pixeler>
 about.md
 start.md
 config.md
-display.md
+drivers.md
 context.md
 gui.md
-input.md
 async.md
 sd.md
 libs.md
