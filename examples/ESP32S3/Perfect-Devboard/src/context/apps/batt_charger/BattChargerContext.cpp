@@ -538,7 +538,7 @@ bool BattChargerContext::loadProfile(ProfileSetup& profile) const
 
   const BatChargeProfile limits = getVoltageLimits(profile.batt_type);
   return limits.max_voltage > 0.0f && profile.max_voltage >= limits.min_voltage && profile.max_voltage <= limits.max_voltage &&
-      profile.max_current >= MIN_CHARGE_CURRENT && profile.max_current <= MAX_CHARGE_CURRENT;
+         profile.max_current >= MIN_CHARGE_CURRENT && profile.max_current <= MAX_CHARGE_CURRENT;
 }
 
 void BattChargerContext::updateProfileHint()

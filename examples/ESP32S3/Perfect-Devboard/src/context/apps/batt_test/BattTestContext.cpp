@@ -680,8 +680,8 @@ bool BattTestContext::loadProfile(ProfileSetup& profile) const
   }
 
   return isfinite(profile.min_voltage) && profile.min_voltage >= MIN_TEST_VOLT && profile.min_voltage <= MAX_TEST_VOLT &&
-      isfinite(profile.max_current) && profile.max_current >= 0.0f && profile.max_current <= INA_MAX_CURR &&
-      profile.fun_duty <= MAX_FUN_DUTY;
+         isfinite(profile.max_current) && profile.max_current >= 0.0f && profile.max_current <= INA_MAX_CURR &&
+         profile.fun_duty <= MAX_FUN_DUTY;
 }
 
 void BattTestContext::updateProfileHint()

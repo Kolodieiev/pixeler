@@ -109,7 +109,8 @@ static SpinItem* createSpinItem(uint16_t id, const char* label, float min, float
 }
 
 PortContext::PortContext(Mode mode)
-    : _config{mode == I2C_SCANNER ? Config{DEFAULT_I2C_FREQ, PIN_I2C_SDA, PIN_I2C_SCL, DEFAULT_I2C_PORT} : Config{DEFAULT_UART_BAUD, DEFAULT_UART_RX_PIN, DEFAULT_UART_TX_PIN, DEFAULT_I2C_PORT}},
+    : _config{mode == I2C_SCANNER ? Config{DEFAULT_I2C_FREQ, PIN_I2C_SDA, PIN_I2C_SCL, DEFAULT_I2C_PORT}
+                                  : Config{DEFAULT_UART_BAUD, DEFAULT_UART_RX_PIN, DEFAULT_UART_TX_PIN, DEFAULT_I2C_PORT}},
       _MODE{mode}
 {
   loadConfig();
@@ -177,7 +178,9 @@ void PortContext::applyConfig()
       return;
   }
 
-  const String value = _MODE == I2C_SCANNER ? String(_config.port) + ',' + _config.first_pin + ',' + _config.second_pin + ',' + _config.rate : String(_config.first_pin) + ',' + _config.second_pin + ',' + _config.rate;
+  const String value = _MODE == I2C_SCANNER
+                           ? String(_config.port) + ',' + _config.first_pin + ',' + _config.second_pin + ',' + _config.rate
+                           : String(_config.first_pin) + ',' + _config.second_pin + ',' + _config.rate;
   if (_fs.isMounted() && !SettingsManager::set(SETTINGS_KEYS[_MODE], value))
     showToast(STR_FAIL);
 
@@ -195,7 +198,8 @@ String PortContext::itemText(uint16_t id) const
     case SECOND_PIN:
       return String(_MODE == I2C_SCANNER ? "SCL: GPIO " : "TX: GPIO ") + _config.second_pin;
     case RATE:
-      return _MODE == I2C_SCANNER ? String("Частота: ") + _config.rate / 1000 + " кГц" : String("Швидкість: ") + _config.rate + " бод";
+      return _MODE == I2C_SCANNER ? String("Частота: ") + _config.rate / 1000 + " кГц"
+                                  : String("Швидкість: ") + _config.rate + " бод";
     case ECHO:
       return "Ехо: з'єднайте TX і RX";
     default:
@@ -586,7 +590,7 @@ bool PortContext::saveBuffer(const char* path) const
   const size_t first = std::min(_size, CACHE_SIZE - start);
   const size_t second = _size - first;
   const bool written = _fs.writeToFile(file, _cache + start, first) == first &&
-      (!second || _fs.writeToFile(file, _cache, second) == second);
+                       (!second || _fs.writeToFile(file, _cache, second) == second);
   if (_fs.closeFile(file) && written)
     return true;
 
