@@ -24,14 +24,10 @@ SplashContext::SplashContext()
   uint16_t y_pos{DISPLAY_CUTOUT};
 
   // SDCARD
-  if (_fs.mount(_display.getMutex()))
-  {
+  if (_fs.mount())
     addLabel(OFFSET_LBL_INFO, y_pos, STR_SUCCESS, THEME_SUCCESS);
-  }
   else
-  {
     addLabel(OFFSET_LBL_INFO, y_pos, STR_FAIL, THEME_ERROR);
-  }
 
   addLabel(OFFSET_LBL_RESULT, y_pos, STR_INIT_SD, THEME_TEXT);
 

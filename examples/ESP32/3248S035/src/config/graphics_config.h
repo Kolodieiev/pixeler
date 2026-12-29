@@ -50,9 +50,8 @@
 #define IS_IPS_DISPLAY true  // Тип матриці дисплея.
 #define INVERT_COLORS true   // Чи потрібно інвертувати кольори пікселів.
 
-#define BUS_TYPE Arduino_ESP32SPI                                                         // Клас шини.
-#define IS_COMMON_BUS false                                                               // Парапор, який вказує чи є шина спільною для декількох пристроїв.
-#define BUS_PARAMS TFT_DC, TFT_CS, TFT_SCLK, TFT_MOSI, TFT_MISO, SPI_PORT, IS_COMMON_BUS  // Параметри класу шини.
+#define BUS_TYPE Arduino_ESP32SPI                                          // Клас шини.
+#define BUS_PARAMS TFT_DC, TFT_CS, TFT_SCLK, TFT_MOSI, TFT_MISO, SPI_PORT  // Параметри класу шини.
 
 #define DISP_DRIVER_TYPE Arduino_ST7796                                                              // Клас драйвера дисплея.
 #define DISP_DRIVER_PARAMS TFT_RST, DISPLAY_ROTATION, IS_IPS_DISPLAY, DISPLAY_WIDTH, DISPLAY_HEIGHT  // Параметри класу драйвера дисплея БЕЗ адреси шини.

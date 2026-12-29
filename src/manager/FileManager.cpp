@@ -1510,20 +1510,22 @@ namespace pixeler
     pinMode(SDSPI_PIN_CS, OUTPUT);
     digitalWrite(SDSPI_PIN_CS, HIGH);
 
-    if (!SPI_Bus::init(SDSPI_BUS, SDSPI_PIN_SCLK, SDSPI_PIN_MISO, SDSPI_PIN_MOSI))
+    if (!SPI_Bus::init(SDSPI_BUS, SDSPI_PIN_SCLK, SDSPI_PIN_MISO, SDSPI_PIN_MOSI, SDSPI_FREQUENCY))
       return false;
 
     SPIClass* spi = SPI_Bus::getSpi4Bus(SDSPI_BUS);
-    if (!spi || !spi->begin())
+    if (!spi)
     {
       log_e("%s", SPI_ERROR);
+      SPI_Bus::deinitBus(SDSPI_BUS);
       return false;
     }
 
-    _pdrv = sdcard_init(SDSPI_PIN_CS, spi, SDSPI_FREQUENCY);
+    _pdrv = sdcard_init(SDSPI_PIN_CS, spi, SPI_Bus::getFreq4Bus(SDSPI_BUS));
     if (_pdrv == INVALID_DRIVE)
     {
       log_e("%s", SD_INIT_ERROR);
+      SPI_Bus::deinitBus(SDSPI_BUS);
       return false;
     }
 
@@ -1547,6 +1549,7 @@ namespace pixeler
       log_i("%s", UNMOUNT_DONE);
 
     _pdrv = INVALID_DRIVE;
+    SPI_Bus::deinitBus(SDSPI_BUS);
   }
 #else
   /**
@@ -1765,6 +1768,7 @@ namespace pixeler
         {
           sdcard_uninit(_pdrv);
           _pdrv = INVALID_DRIVE;
+          SPI_Bus::deinitBus(SDSPI_BUS);
           mountCardUnlocked();
         }
       }
@@ -1929,6 +1933,7 @@ namespace pixeler
 #ifdef SD_TYPE_SPI
       sdcard_uninit(_pdrv);
       _pdrv = INVALID_DRIVE;
+      SPI_Bus::deinitBus(SDSPI_BUS);
       mounted = mountCardUnlocked();
 #else
       if (_card)

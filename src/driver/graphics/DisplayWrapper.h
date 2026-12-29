@@ -373,14 +373,6 @@ namespace pixeler
     uint16_t getFontHeight(const uint8_t* font, uint8_t size = 1);
 
     /**
-     * @brief Повертає мютекс, який захищає буфер кадру та вивід зображення по SPI.
-     *
-     * @return SemaphoreHandle_t - якщо драйвер ініціалізовано в режимі буферизованого виводу зображення.
-     * @return nullptr - інакше.
-     */
-    SemaphoreHandle_t getMutex();
-
-    /**
      * @brief Розвертає в буфері зображення частину, що обмежена заданим квадратом.
      *
      * @param x Кородината верхнього лівого кута квадрата.

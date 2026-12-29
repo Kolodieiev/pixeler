@@ -443,19 +443,6 @@ namespace pixeler
 #endif  // #ifdef GRAPHICS_ENABLED
   }
 
-  SemaphoreHandle_t DisplayWrapper::getMutex()
-  {
-#ifdef GRAPHICS_ENABLED
-#ifdef DIRECT_DRAWING
-    return nullptr;
-#else
-    return _sync_mutex;
-#endif  // #ifdef DIRECT_DRAWING
-#else   // not def GRAPHICS_ENABLED
-    return nullptr;
-#endif  // #ifdef GRAPHICS_ENABLED
-  }
-
   void DisplayWrapper::rotateDisplaySquare(uint16_t x, uint16_t y, uint16_t side_len, RotateAngle angle)
   {
 #ifdef GRAPHICS_ENABLED

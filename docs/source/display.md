@@ -14,14 +14,10 @@ Pixeler підтримує вивід зображення на дисплей �
 
 ```cpp
 // Клас шини передачі даних
-#define BUS_TYPE Arduino_ESP32SPI   
-
-// Прапор, який вказує, чи є шина спільною для декількох пристроїв 
-// (насамперед актуально для SPI, коли на одній шині висять дисплей та SD-карта)
-#define IS_COMMON_BUS false    
+#define BUS_TYPE Arduino_ESP32SPI
 
 // Параметри, які передаються до конструктора класу шини
-#define BUS_PARAMS TFT_DC, TFT_CS, TFT_SCLK, TFT_MOSI, TFT_MISO, SPI_PORT, IS_COMMON_BUS  
+#define BUS_PARAMS TFT_DC, TFT_CS, TFT_SCLK, TFT_MOSI, TFT_MISO, SPI_PORT
 
 // У коді ініціалізації ці макроси розгортаються у створення об'єкта:
 BUS_TYPE _bus{BUS_PARAMS};
