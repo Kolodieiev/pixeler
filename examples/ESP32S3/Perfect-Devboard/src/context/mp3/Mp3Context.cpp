@@ -95,10 +95,13 @@ void Mp3Context::updateCpuFrequency(bool radio_mode)
 void Mp3Context::savePref()
 {
   bool saved = SettingsManager::set(STR_VOLUME_PREF, String(_volume));
-  saved = SettingsManager::set(STR_TRACK_POS_PREF, String(_track_pos)) && saved;
-  saved = SettingsManager::set(STR_TRACK_TIME_PREF, String(_track_time)) && saved;
-  saved = SettingsManager::set(STR_PLAYLIST_PREF, _playlist_name) && saved;
-  saved = SettingsManager::set(STR_TRACK_NAME_PREF, _track_name) && saved;
+  if (!_track_name.isEmpty())
+  {
+    saved = SettingsManager::set(STR_TRACK_POS_PREF, String(_track_pos)) && saved;
+    saved = SettingsManager::set(STR_TRACK_TIME_PREF, String(_track_time)) && saved;
+    saved = SettingsManager::set(STR_PLAYLIST_PREF, _playlist_name) && saved;
+    saved = SettingsManager::set(STR_TRACK_NAME_PREF, _track_name) && saved;
+  }
   if (!saved)
     showToast(MP3_POSITION_SAVE_ERROR);
 }

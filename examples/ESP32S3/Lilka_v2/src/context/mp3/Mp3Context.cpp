@@ -1,8 +1,9 @@
 #include "Mp3Context.h"
 
-#include <algorithm>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
+
+#include <algorithm>
 #include <iterator>
 
 #include "../WidgetCreator.h"
@@ -45,7 +46,6 @@ static constexpr int16_t NEOPIXEL_PINS[] = {48, 47, 21, 14, 13, 12};
 static const char STR_VISUALIZER_PREF[] = "visualizer";
 static const char STR_STOP_TIMER_ENABLED_PREF[] = "stoptimer";
 static const char STR_STOP_TIMER_MINUTES_PREF[] = "stoptimemin";
-
 
 static const char STR_ZERO_TRACK_TIME[] = "000:00";
 static constexpr char TRACK_TIME_FORMAT[] = "%03lu:%02lu";
@@ -91,10 +91,13 @@ void Mp3Context::updateCpuFrequency(bool radio_mode)
 void Mp3Context::savePref()
 {
   bool saved = SettingsManager::set(STR_VOLUME_PREF, String(_volume));
-  saved = SettingsManager::set(STR_TRACK_POS_PREF, String(_track_pos)) && saved;
-  saved = SettingsManager::set(STR_TRACK_TIME_PREF, String(_track_time)) && saved;
-  saved = SettingsManager::set(STR_PLAYLIST_PREF, _playlist_name) && saved;
-  saved = SettingsManager::set(STR_TRACK_NAME_PREF, _track_name) && saved;
+  if (!_track_name.isEmpty())
+  {
+    saved = SettingsManager::set(STR_TRACK_POS_PREF, String(_track_pos)) && saved;
+    saved = SettingsManager::set(STR_TRACK_TIME_PREF, String(_track_time)) && saved;
+    saved = SettingsManager::set(STR_PLAYLIST_PREF, _playlist_name) && saved;
+    saved = SettingsManager::set(STR_TRACK_NAME_PREF, _track_name) && saved;
+  }
   if (!saved)
     showToast(MP3_POSITION_SAVE_ERROR);
 }
@@ -385,7 +388,8 @@ void Mp3Context::showNeoPixelSettings()
     item->setFocusBackColor(COLOR_FOCUS_BACK);
     item->setChangingBorder(true);
     item->setChangingBack(true);
-    const String label = i == 0 ? String("Довжина") : i == 7 ? String("Яскравість LED") : String("GPIO ") + String(NEOPIXEL_PINS[i - 1]);
+    const String label = i == 0 ? String("Довжина") : i == 7 ? String("Яскравість LED") :
+                                                               String("GPIO ") + String(NEOPIXEL_PINS[i - 1]);
     item->setLabel(WidgetCreator::getItemLabel(label, font_10x20));
     item->getSpin()->setFont(font_10x20);
     item->getSpin()->setWidth(50);
@@ -393,8 +397,10 @@ void Mp3Context::showNeoPixelSettings()
     item->getSpin()->setTextColor(THEME_TEXT);
     item->getSpin()->setStep(1.0f);
     item->setMin(i == 0 ? 1.0f : 0.0f);
-    item->setMax(i == 0 ? 256.0f : i == 7 ? 255.0f : 16.0f);
-    item->setValue(i == 0 ? _neo_length : i == 7 ? _neo_brightness : _neo_bands[i - 1] + 1);
+    item->setMax(i == 0 ? 256.0f : i == 7 ? 255.0f :
+                                            16.0f);
+    item->setValue(i == 0 ? _neo_length : i == 7 ? _neo_brightness :
+                                                   _neo_bands[i - 1] + 1);
   }
   _visualizer_editing = false;
   addSettingsScrollbar(layout);
