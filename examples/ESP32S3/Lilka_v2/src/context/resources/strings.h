@@ -137,10 +137,6 @@ const char STR_EMPTY_BAT[] = "0.00";
 //
 const char STR_WALLPP_FILENAME[] = "wallpp";
 
-//
-const char STR_CHESS_GAME_DIR[] = "chess";
-const char STR_CHESS_GAME_ID[] = "chess_server";
-
 const char STR_PREF_EN_VU_METR[] = "envumetr";
 const char STR_SERVER_IS_BUSY[] = "Сервер зайнятий";
 const char STR_ERR_INCORRECT_NAME[] = "Некоректне ім'я";

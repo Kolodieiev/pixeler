@@ -11,7 +11,7 @@
 #include "./res/wifi_ico.h"
 #include "context/files/FilesContext.h"
 #include "context/firmware/FirmwareContext.h"
-#include "context/games/GameListContext.h"
+#include "context/jme/JmeLauncherContext.h"
 #include "context/home/HomeContext.h"
 #include "context/map/MapContext.h"
 #include "context/apps/AppsContext.h"
@@ -33,7 +33,7 @@ static constexpr uint8_t MENU_ICON_SIZE{35};
 static const char STR_MUSIC_ITEM[] = "Музика";
 static const char STR_READER_ITEM[] = "Читалка";
 static const char STR_FILES_ITEM[] = "Файли";
-static const char STR_GAME_ITEM[] = "Ігри";
+static const char STR_JME_ITEM[] = "Java ME";
 static const char STR_WIFI_ITEM[] = "Підключення";
 static const char STR_FIRMWARE_ITEM[] = "Прошивка";
 static const char STR_MAP_ITEM[] = "Мапа";
@@ -74,7 +74,7 @@ MenuContext::MenuContext()
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
   addMenuItem(ID_ITEM_SYNTH, "Синтезатор", SYNTH_IMG);
 #endif
-  addMenuItem(ID_ITEM_GAMES, STR_GAME_ITEM, JOYSTICK_IMG);
+  addMenuItem(ID_ITEM_JME, STR_JME_ITEM, JOYSTICK_IMG);
   addMenuItem(ID_ITEM_READER, STR_READER_ITEM, BOOK_IMG);
   addMenuItem(ID_ITEM_WIFI, STR_WIFI_ITEM, WIFI_IMG);
   addMenuItem(ID_ITEM_PREF_SEL, STR_PREFERENCES, SETTINGS_IMG);
@@ -168,8 +168,8 @@ void MenuContext::ok()
       context = new SynthContext();
       break;
 #endif
-    case ID_ITEM_GAMES:
-      context = new GameListContext();
+    case ID_ITEM_JME:
+      context = new JmeLauncherContext();
       break;
     case ID_ITEM_READER:
       context = new ReaderContext();
