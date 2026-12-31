@@ -42,8 +42,22 @@ namespace pixeler
       VIEW_NORMAL = 0,
       VIEW_WIREFRAME,
       VIEW_HEAVY,
+      VIEW_RAYCAST,
       VIEW_MODE_COUNT
     };
+
+    // Параметри діагностичного стенда рейкастингу, просторових запитів та зондування рельєфу
+    static constexpr uint8_t SENSOR_RAY_COUNT{9};
+    static constexpr float SENSOR_RAY_HALF_FOV_RAD{1.0471976f};  // 60°
+    static constexpr float SENSOR_RAY_MAX_DIST{28.0f};
+    static constexpr float SENSOR_RAY_Y_OFFSET{0.55f};
+    static constexpr float SENSOR_CAM_RAY_DIST{45.0f};
+    static constexpr float SENSOR_SPHERE_RADIUS{14.0f};
+    static constexpr float SENSOR_BOX_HALF_W{4.5f};
+    static constexpr float SENSOR_BOX_HALF_H{2.5f};
+    static constexpr float SENSOR_BOX_DEPTH{14.0f};
+    static constexpr uint8_t TERRAIN_PROBE_COUNT{8};
+    static constexpr float TERRAIN_PROBE_RADIUS{18.0f};
 
     // Геометрія та текстури
     static constexpr uint16_t TEX_SIZE{32};
@@ -291,7 +305,7 @@ namespace pixeler
 
       void onDraw() override
       {
-        static constexpr const char* MODE_TAGS[VIEW_MODE_COUNT] = {"", " WF", " HVY"};
+        static constexpr const char* MODE_TAGS[VIEW_MODE_COUNT] = {"", " WF", " HVY", " RAY"};
         char buf[64];
         const int dist_i = static_cast<int>(_draw_dist + 0.5f);
         const int fog_pct = static_cast<int>(_fog_level * 100.0f + 0.5f);
@@ -1299,11 +1313,106 @@ namespace pixeler
       _river.render(_renderer);
       _waterfall.render(_renderer);
 
-      if (!_tree_tex)
+      if (_tree_tex)
+      {
+        for (const Vec3& pos : _billboard_pos)
+          _renderer.submitBillboard(pos, BILLBOARD_WIDTH, BILLBOARD_HEIGHT, _tree_billboard_mat);
+      }
+
+      runSensorBenchmark();
+    }
+
+    void DemoScene3D::runSensorBenchmark()
+    {
+      if (!_car)
         return;
 
-      for (const Vec3& pos : _billboard_pos)
-        _renderer.submitBillboard(pos, BILLBOARD_WIDTH, BILLBOARD_HEIGHT, _tree_billboard_mat);
+      const bool draw_debug = (_debug_view_mode == VIEW_RAYCAST);
+      const Vec3 car_pos = _car->getPos();
+      const Vec3 car_fwd = _car->getTransform().getForward();
+      const Vec3 car_right = _car->getTransform().getRight();
+      const Vec3 ray_origin = car_pos + Vec3{0.0f, SENSOR_RAY_Y_OFFSET, 0.0f};
+
+      // 1. Віяловий лідар-рейкастинг із бампера машинки (тестує AABB та сферичні колайдери)
+      const float step_rad = (SENSOR_RAY_COUNT > 1)
+          ? (2.0f * SENSOR_RAY_HALF_FOV_RAD / static_cast<float>(SENSOR_RAY_COUNT - 1))
+          : 0.0f;
+
+      for (uint8_t i = 0; i < SENSOR_RAY_COUNT; ++i)
+      {
+        const float angle = -SENSOR_RAY_HALF_FOV_RAD + static_cast<float>(i) * step_rad;
+        const Vec3 dir = (car_fwd * cosf(angle) + car_right * sinf(angle)).normalized();
+
+        RayHit3D hit{};
+        if (raycast(ray_origin, dir, SENSOR_RAY_MAX_DIST, hit, {}, true, _car))
+        {
+          if (draw_debug)
+          {
+            _renderer.drawLine3D(ray_origin, hit.point, COLOR_RED);
+            _renderer.drawAABB3D(hit.obj->getWorldAABB(), COLOR_YELLOW);
+          }
+        }
+        else if (draw_debug)
+        {
+          _renderer.drawLine3D(ray_origin, ray_origin + dir * SENSOR_RAY_MAX_DIST, COLOR_GREEN);
+        }
+      }
+
+      // 2. Промінь із центру екрана через Camera3D::screenToRay
+      const int16_t view_w = static_cast<int16_t>(_renderer.getViewWidth());
+      const int16_t view_h = static_cast<int16_t>(_renderer.getViewHeight());
+      const Vec3 cam_pos = _camera.getPosition();
+      const Vec3 cam_ray = _camera.screenToRay(static_cast<int16_t>(view_w / 2), static_cast<int16_t>(view_h / 2), view_w, view_h);
+      RayHit3D cam_hit{};
+      if (raycast(cam_pos, cam_ray, SENSOR_CAM_RAY_DIST, cam_hit, {}, true, _car) && draw_debug)
+      {
+        _renderer.drawLine3D(cam_pos + cam_ray * 1.5f, cam_hit.point, COLOR_CYAN);
+        _renderer.drawAABB3D(cam_hit.obj->getWorldAABB(), COLOR_MAGENTA);
+      }
+
+      // 3. Просторові запити навколо машинки (тестують AABB/Sphere-запити та heap-алокації)
+      const uint16_t obstacle_types[4] = {TYPE_CRATE, TYPE_PYRAMID, TYPE_SPHERE, TYPE_ANIMAL};
+      const uint16_t rare_type[1] = {TYPE_LAMP_BULB};
+      const Vec3 box_center = car_pos + car_fwd * (SENSOR_BOX_DEPTH * 0.5f);
+      const AABB ahead_box{
+          {box_center.x - SENSOR_BOX_HALF_W, box_center.y - SENSOR_BOX_HALF_H, box_center.z - SENSOR_BOX_HALF_W},
+          {box_center.x + SENSOR_BOX_HALF_W, box_center.y + SENSOR_BOX_HALF_H, box_center.z + SENSOR_BOX_HALF_W}};
+
+      const auto nearby_objs = getObjByTypeInSphere(obstacle_types, car_pos, SENSOR_SPHERE_RADIUS, _car);
+      const auto ahead_objs = getObjByTypeInBox(obstacle_types, ahead_box, _car);
+      const auto empty_probe = getObjByTypeInBox(rare_type, ahead_box, _car);
+      const bool has_ahead_collision = hasCollisionInBox(ahead_box, _car);
+      (void)nearby_objs;
+      (void)ahead_objs;
+      (void)empty_probe;
+
+      if (draw_debug)
+        _renderer.drawAABB3D(ahead_box, has_ahead_collision ? COLOR_ORANGE : COLOR_CYAN);
+
+      // 4. Зондування рельєфу (висота, нормаль, ray-march оклюзії)
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      const uint32_t t_tq = diagnostic3DMicros();
+      Diagnostics3D& diag = getDiagnostics();
+#endif
+      const float probe_step = TWO_PI_F / static_cast<float>(TERRAIN_PROBE_COUNT);
+      for (uint8_t i = 0; i < TERRAIN_PROBE_COUNT; ++i)
+      {
+        const float a = static_cast<float>(i) * probe_step;
+        const float px = car_pos.x + cosf(a) * TERRAIN_PROBE_RADIUS;
+        const float pz = car_pos.z + sinf(a) * TERRAIN_PROBE_RADIUS;
+        const float py = _terrain.getHeightAt(px, pz);
+        const Vec3 nrm = _terrain.getNormalAt(px, pz);
+        const Vec3 target{px, py + 0.5f, pz};
+        const Vec3 delta = target - cam_pos;
+        const bool occluded = _terrain.isRayOccluded(cam_pos, delta, delta.length());
+
+        if (draw_debug)
+          _renderer.drawLine3D(target, target + nrm * 1.2f, occluded ? COLOR_RED : COLOR_WHITE);
+      }
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      diag.physics.terrain_probes += TERRAIN_PROBE_COUNT;
+      diag.timings.terrain_query_us += diagnostic3DMicros() - t_tq;
+#endif
     }
 
     void DemoScene3D::handleTuningInput()

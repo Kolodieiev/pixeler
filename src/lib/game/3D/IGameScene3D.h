@@ -305,6 +305,11 @@ namespace pixeler
   private:
     void processPostedTasks();
 
+  private:
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    Diagnostics3D _diagnostics{};
+#endif
+
   protected:
     Terrain3D _terrain;
     Renderer3D _renderer;
@@ -314,9 +319,6 @@ namespace pixeler
     Audio3D _audio3d{_sfx_player};
 
   private:
-#if ENGINE3D_DIAGNOSTICS_ENABLED
-    Diagnostics3D _diagnostics{};
-#endif
     std::unordered_map<uint16_t, MeshTemplate> _mesh_templates;
     std::vector<IGameObject3D*> _game_objs;
 
@@ -329,7 +331,7 @@ namespace pixeler
   private:
     TaskHandle_t _owner_task_handle{nullptr};
     QueueHandle_t _task_queue{nullptr};
-    unsigned long _last_frame_ms{0};
+    uint32_t _last_frame_us{0};
     uint32_t _obj_id_counter{0};
     float _delta_time{0.016f};
 

@@ -76,14 +76,17 @@ namespace pixeler
     if (seg_z == 0)
       seg_z = 1;
 
-    const uint16_t vx_count = seg_x + 1;
-    const uint16_t vz_count = seg_z + 1;
-    const uint32_t total_verts = static_cast<uint32_t>(vx_count) * vz_count;
-    const uint32_t total_indices = static_cast<uint32_t>(seg_x) * seg_z * 6;
-
     Mesh3D mesh;
-    if (total_verts > 65535 || total_indices > 65535)
+    if (seg_x >= 65535u || seg_z >= 65535u)
       return mesh;
+
+    const uint32_t vx_count = static_cast<uint32_t>(seg_x) + 1u;
+    const uint32_t vz_count = static_cast<uint32_t>(seg_z) + 1u;
+    if (vx_count > 65535u / vz_count || static_cast<uint32_t>(seg_x) > (65535u / 6u) / static_cast<uint32_t>(seg_z))
+      return mesh;
+
+    const uint32_t total_verts = vx_count * vz_count;
+    const uint32_t total_indices = static_cast<uint32_t>(seg_x) * static_cast<uint32_t>(seg_z) * 6u;
 
     if (!mesh.allocate(static_cast<uint16_t>(total_verts), static_cast<uint16_t>(total_indices)))
       return mesh;
@@ -192,11 +195,14 @@ namespace pixeler
     if (sectors < 3)
       sectors = 3;
 
-    const uint16_t vert_count = static_cast<uint16_t>((rings + 1) * (sectors + 1));
-    const uint16_t index_count = static_cast<uint16_t>(rings * sectors * 6);
+    const uint32_t total_verts = static_cast<uint32_t>(rings + 1u) * static_cast<uint32_t>(sectors + 1u);
+    const uint32_t total_indices = static_cast<uint32_t>(rings) * static_cast<uint32_t>(sectors) * 6u;
 
     Mesh3D mesh;
-    if (!mesh.allocate(vert_count, index_count))
+    if (total_verts > 65535u || total_indices > 65535u)
+      return mesh;
+
+    if (!mesh.allocate(static_cast<uint16_t>(total_verts), static_cast<uint16_t>(total_indices)))
       return mesh;
 
     Vertex3D* verts = mesh.getMutableVertices();
@@ -206,14 +212,14 @@ namespace pixeler
     const float inv_s = 1.0f / static_cast<float>(sectors);
 
     uint16_t v_idx = 0;
-    for (uint8_t r = 0; r <= rings; ++r)
+    for (uint16_t r = 0; r <= rings; ++r)
     {
       const float v = static_cast<float>(r) * inv_r;
       const float phi = v * PI_F;
       const float sin_phi = sinf(phi);
       const float cos_phi = cosf(phi);
 
-      for (uint8_t s = 0; s <= sectors; ++s)
+      for (uint16_t s = 0; s <= sectors; ++s)
       {
         const float u = static_cast<float>(s) * inv_s;
         const float theta = u * 2.0f * PI_F;

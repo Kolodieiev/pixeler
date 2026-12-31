@@ -130,11 +130,19 @@ namespace pixeler
      */
     const Mat4& getMatrix() const;
 
+    /**
+     * @brief Повертає лічильник версії трансформації, що зростає при кожній зміні.
+     *
+     * @return uint32_t Номер версії трансформації.
+     */
+    uint32_t getVersion() const;
+
   private:
     mutable Mat4 _local_matrix{};
     Vec3 _position{0.0f, 0.0f, 0.0f};
     Vec3 _rotation{0.0f, 0.0f, 0.0f};
     Vec3 _scale{1.0f, 1.0f, 1.0f};
+    uint32_t _version{1};
     mutable bool _is_dirty{true};
   };
 }  // namespace pixeler

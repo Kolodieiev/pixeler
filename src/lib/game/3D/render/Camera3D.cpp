@@ -205,13 +205,18 @@ namespace pixeler
     const float ndc_x = clip.x * inv_w;
     const float ndc_y = clip.y * inv_w;
 
-    out_x = static_cast<int16_t>((ndc_x * 0.5f + 0.5f) * static_cast<float>(view_w));
-    out_y = static_cast<int16_t>((0.5f - ndc_y * 0.5f) * static_cast<float>(view_h));
+    const float sx = (ndc_x * 0.5f + 0.5f) * static_cast<float>(view_w);
+    const float sy = (0.5f - ndc_y * 0.5f) * static_cast<float>(view_h);
+    out_x = static_cast<int16_t>(fmaxf(-32768.0f, fminf(32767.0f, sx)));
+    out_y = static_cast<int16_t>(fmaxf(-32768.0f, fminf(32767.0f, sy)));
     return true;
   }
 
   Vec3 Camera3D::screenToRay(int16_t screen_x, int16_t screen_y, int16_t view_w, int16_t view_h) const
   {
+    if (view_w <= 0 || view_h <= 0)
+      return getForward();
+
     updateMatrices();
 
     const float ndc_x = (2.0f * static_cast<float>(screen_x) / static_cast<float>(view_w)) - 1.0f;

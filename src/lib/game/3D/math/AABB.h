@@ -77,6 +77,9 @@ namespace pixeler
      */
     bool intersectsSphere(const Vec3& center, float radius) const
     {
+      if (radius < 0.0f)
+        return false;
+
       const float cx = fmaxf(min.x, fminf(center.x, max.x));
       const float cy = fmaxf(min.y, fminf(center.y, max.y));
       const float cz = fmaxf(min.z, fminf(center.z, max.z));
@@ -86,6 +89,97 @@ namespace pixeler
       const float dz = center.z - cz;
 
       return (dx * dx + dy * dy + dz * dz) <= (radius * radius);
+    }
+
+    /**
+     * @brief Перевіряє перетин променя з AABB методом Slab із попередньо обчисленим inv_dir (без ділень).
+     *
+     * @param origin Початкова точка променя.
+     * @param dir Нормалізований вектор напрямку променя.
+     * @param inv_dir Покомпонентно обернений вектор напрямку (1 / dir).
+     * @param max_dist Максимальна дальність перевірки.
+     * @param[out] out_dist Відстань до точки входу променя в AABB (якщо є перетин).
+     * @return true - Якщо промінь перетинає AABB у межах [0, max_dist]. false - Інакше.
+     */
+    bool intersectsRayFast(const Vec3& origin, const Vec3& dir, const Vec3& inv_dir, float max_dist, float& out_dist) const
+    {
+      if (max_dist < 0.0f)
+        return false;
+
+      float t_min = 0.0f;
+      float t_max = max_dist;
+
+      if (fabsf(dir.x) < 1e-8f)
+      {
+        if (origin.x < min.x || origin.x > max.x)
+          return false;
+      }
+      else
+      {
+        float t1 = (min.x - origin.x) * inv_dir.x;
+        float t2 = (max.x - origin.x) * inv_dir.x;
+        if (t1 > t2)
+        {
+          const float tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        if (t1 > t_min)
+          t_min = t1;
+        if (t2 < t_max)
+          t_max = t2;
+        if (t_min > t_max)
+          return false;
+      }
+
+      if (fabsf(dir.y) < 1e-8f)
+      {
+        if (origin.y < min.y || origin.y > max.y)
+          return false;
+      }
+      else
+      {
+        float t1 = (min.y - origin.y) * inv_dir.y;
+        float t2 = (max.y - origin.y) * inv_dir.y;
+        if (t1 > t2)
+        {
+          const float tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        if (t1 > t_min)
+          t_min = t1;
+        if (t2 < t_max)
+          t_max = t2;
+        if (t_min > t_max)
+          return false;
+      }
+
+      if (fabsf(dir.z) < 1e-8f)
+      {
+        if (origin.z < min.z || origin.z > max.z)
+          return false;
+      }
+      else
+      {
+        float t1 = (min.z - origin.z) * inv_dir.z;
+        float t2 = (max.z - origin.z) * inv_dir.z;
+        if (t1 > t2)
+        {
+          const float tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        if (t1 > t_min)
+          t_min = t1;
+        if (t2 < t_max)
+          t_max = t2;
+        if (t_min > t_max)
+          return false;
+      }
+
+      out_dist = t_min;
+      return true;
     }
 
     /**
@@ -99,47 +193,14 @@ namespace pixeler
      */
     bool intersectsRay(const Vec3& origin, const Vec3& dir, float max_dist, float& out_dist) const
     {
-      float t_min = 0.0f;
-      float t_max = max_dist;
+      if (dir.lengthSq() < 1e-12f)
+        return false;
 
-      const float orig[3] = {origin.x, origin.y, origin.z};
-      const float d[3] = {dir.x, dir.y, dir.z};
-      const float b_min[3] = {min.x, min.y, min.z};
-      const float b_max[3] = {max.x, max.y, max.z};
-
-      for (int i = 0; i < 3; ++i)
-      {
-        if (fabsf(d[i]) < 1e-8f)
-        {
-          if (orig[i] < b_min[i] || orig[i] > b_max[i])
-            return false;
-        }
-        else
-        {
-          const float inv_d = 1.0f / d[i];
-          float t1 = (b_min[i] - orig[i]) * inv_d;
-          float t2 = (b_max[i] - orig[i]) * inv_d;
-
-          if (t1 > t2)
-          {
-            const float tmp = t1;
-            t1 = t2;
-            t2 = tmp;
-          }
-
-          if (t1 > t_min)
-            t_min = t1;
-
-          if (t2 < t_max)
-            t_max = t2;
-
-          if (t_min > t_max)
-            return false;
-        }
-      }
-
-      out_dist = t_min;
-      return true;
+      const Vec3 inv_dir{
+          fabsf(dir.x) >= 1e-8f ? (1.0f / dir.x) : 0.0f,
+          fabsf(dir.y) >= 1e-8f ? (1.0f / dir.y) : 0.0f,
+          fabsf(dir.z) >= 1e-8f ? (1.0f / dir.z) : 0.0f};
+      return intersectsRayFast(origin, dir, inv_dir, max_dist, out_dist);
     }
 
     /**

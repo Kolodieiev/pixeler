@@ -116,6 +116,17 @@ namespace pixeler
       return false;
     }
 
+    const uint16_t* inds = out_mesh.getIndices();
+    for (uint32_t i = 0; i < hdr.index_count; ++i)
+    {
+      if (inds[i] >= hdr.vertex_count)
+      {
+        out_mesh.clear();
+        log_e("MeshLoader3D: некоректний індекс вершини у .p3m: %s", path);
+        return false;
+      }
+    }
+
     out_mesh.recalculateBounds();
     return true;
   }
@@ -229,6 +240,8 @@ namespace pixeler
     // Прохід 2: прямий запис вершин та індексів у цільові буфери Mesh3D
     Vertex3D* dst_verts = out_mesh.getMutableVertices();
     uint16_t* dst_inds = out_mesh.getMutableIndices();
+    memset(dst_verts, 0, sizeof(Vertex3D) * out_vert_cnt);
+    memset(dst_inds, 0, sizeof(uint16_t) * out_ind_cnt);
 
     uint32_t pi = 0;
     uint32_t ti = 0;
@@ -280,13 +293,20 @@ namespace pixeler
         char* cur = ptr + 2;
         while (*cur && face_count < 16)
         {
-          while (*cur == ' ' || *cur == '\t')
+          while (*cur == ' ' || *cur == '\t' || *cur == '\r')
             ++cur;
 
-          if (!*cur)
+          if (!*cur || *cur == '#')
             break;
 
+          char* tok_start = cur;
           const int32_t v_raw = static_cast<int32_t>(strtol(cur, &cur, 10));
+          if (cur == tok_start)
+          {
+            while (*cur && *cur != ' ' && *cur != '\t' && *cur != '\r')
+              ++cur;
+            continue;
+          }
           int32_t vt_raw = 0;
           int32_t vn_raw = 0;
 

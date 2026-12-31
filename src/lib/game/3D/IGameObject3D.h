@@ -249,6 +249,8 @@ namespace pixeler
 
   private:
     friend class IGameScene3D;
+    uint32_t getWorldVersion() const;
+    const Mat4& getCachedWorldMatrix() const;
 
   protected:
     Transform3D _transform{};  // Позиція, поворот і масштаб об'єкта
@@ -257,9 +259,15 @@ namespace pixeler
     SfxPlayer& _sfx_player;    // Плеєр звукових ефектів
 
   private:
+    mutable Mat4 _world_matrix_cache{};
+    mutable AABB _world_aabb_cache{};
     const MeshTemplate* _mesh_tmpl{nullptr};  // Спільний шаблон ресурсів для _TYPE_ID
     const AABB* _local_collider{nullptr};     // Локальний бокс колізій із шаблону
     IGameObject3D* _parent{nullptr};          // Опціональний батьківський об'єкт
+    mutable const Mesh3D* _cached_aabb_mesh{nullptr};
+    mutable const AABB* _cached_aabb_collider{nullptr};
+    mutable uint32_t _cached_mat_ver{0};
+    mutable uint32_t _cached_aabb_ver{0};
 
   protected:
     const uint32_t _OBJ_ID;  // Унікальний ідентифікатор об'єкта

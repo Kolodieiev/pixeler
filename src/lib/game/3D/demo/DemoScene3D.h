@@ -24,7 +24,7 @@ namespace pixeler
      * Керування:
      *  - BTN_UP / BTN_DOWN          : газ / задній хід
      *  - BTN_LEFT / BTN_RIGHT       : поворот вліво / вправо
-     *  - BTN_OK (клік)              : перемикання режиму (Звичайний / Wireframe / Heavy)
+     *  - BTN_OK (клік)              : перемикання режиму (Звичайний / Wireframe / Heavy / Raycast)
      *  - BTN_OK + BTN_UP / BTN_DOWN : збільшити / зменшити дальність промальовки
      *  - BTN_OK + BTN_LEFT / RIGHT  : зменшити / збільшити інтенсивність туману
      *  - BTN_BACK (клік)            : увімкнути / вимкнути фару машинки
@@ -63,6 +63,7 @@ namespace pixeler
       void updateFollowCamera();
       void applyLodAndFog();
       void handleTuningInput();
+      void runSensorBenchmark();
 
     private:
       Water3D _lake{};

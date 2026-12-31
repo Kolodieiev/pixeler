@@ -247,8 +247,10 @@ namespace pixeler
     Camera3D& cam = scene.getCamera();
     cam.setPosition(hdr.cam_pos[0], hdr.cam_pos[1], hdr.cam_pos[2]);
     cam.setRotation(hdr.cam_rot[0], hdr.cam_rot[1], hdr.cam_rot[2]);
-    const float aspect = static_cast<float>(scene.getRenderer().getViewWidth()) /
-        static_cast<float>(scene.getRenderer().getViewHeight());
+    const uint16_t view_h = scene.getRenderer().getViewHeight();
+    const float aspect = (view_h > 0)
+        ? (static_cast<float>(scene.getRenderer().getViewWidth()) / static_cast<float>(view_h))
+        : 1.0f;
     cam.setPerspective(hdr.cam_fov > 5.0f ? hdr.cam_fov : 60.0f, aspect, 0.2f, 120.0f);
 
     Light3D& light = scene.getLight();
@@ -288,6 +290,15 @@ namespace pixeler
         light.point_lights[slot].cast_shadows = (pl.flags & LIGHT_FLAG_SHADOWS) != 0;
     }
 
+    // Перевіряємо цілісність секції об'єктів до зміни стану сцени та запуску аудіо
+    const size_t objs_bytes = static_cast<size_t>(hdr.object_count) * sizeof(P3SObjectDesc);
+    if (offset + objs_bytes > file_size)
+    {
+      free(raw);
+      clear();
+      return false;
+    }
+
     // Реєструємо просторові 3D-джерела звуку зі сцени
     Audio3D& audio3d = scene.getAudio3D();
     audio3d.clear();
@@ -310,13 +321,6 @@ namespace pixeler
     }
 
     // Створюємо об'єкти сцени
-    const size_t objs_bytes = static_cast<size_t>(hdr.object_count) * sizeof(P3SObjectDesc);
-    if (offset + objs_bytes > file_size)
-    {
-      free(raw);
-      clear();
-      return false;
-    }
 
     for (uint16_t i = 0; i < hdr.object_count; ++i)
     {
@@ -330,7 +334,9 @@ namespace pixeler
 
       Material3D mat{};
       mat.color = desc.color_565;
-      mat.mode = static_cast<RenderMode>(desc.render_mode);
+      mat.mode = (desc.render_mode <= RENDER_GOURAUD_SHADED)
+          ? static_cast<RenderMode>(desc.render_mode)
+          : RENDER_FLAT_SHADED;
       mat.double_sided = (desc.flags & FLAG_DOUBLE_SIDED) != 0;
       mat.has_transparency = (desc.flags & FLAG_TRANSPARENT) != 0;
       mat.is_translucent = (desc.flags & FLAG_TRANSLUCENT) != 0;

@@ -34,9 +34,37 @@ namespace pixeler
         if (max_dist < min_dist + 0.1f)
           max_dist = min_dist + 0.1f;
 
+        const uint8_t clamped_vol = (max_volume > 100) ? 100 : max_volume;
+        uint8_t init_vol = 0;
+        int8_t init_pan = 0;
+
+        if (_has_listener)
+        {
+          const Vec3 delta = pos - _last_listener_pos;
+          const float dist_sq = delta.lengthSq();
+          const float max_d_sq = max_dist * max_dist;
+          if (dist_sq < max_d_sq)
+          {
+            const float dist = sqrtf(dist_sq);
+            float atten = 1.0f;
+            if (dist > min_dist && max_dist > min_dist)
+            {
+              const float t = 1.0f - (dist - min_dist) / (max_dist - min_dist);
+              atten = t * t;
+            }
+
+            init_vol = static_cast<uint8_t>(static_cast<float>(clamped_vol) * atten + 0.5f);
+            if (enable_pan && dist > 0.1f)
+            {
+              const float dot_r = _last_listener_right.dot(delta) / dist;
+              init_pan = static_cast<int8_t>(fmaxf(-100.0f, fminf(100.0f, dot_r * 100.0f)));
+            }
+          }
+        }
+
         sfx->setOnRepeat(loop);
-        sfx->setVolume(0);
-        sfx->setPan(0);
+        sfx->setVolume(init_vol);
+        sfx->setPan(init_pan);
         sfx->play();
 
         const uint16_t track_id = _sfx_player.addSFX(sfx);
@@ -45,7 +73,7 @@ namespace pixeler
         src.min_dist = min_dist;
         src.max_dist = max_dist;
         src.track_id = track_id;
-        src.max_volume = (max_volume > 100) ? 100 : max_volume;
+        src.max_volume = clamped_vol;
         src.enable_pan = enable_pan;
         src.enabled = true;
         return static_cast<int8_t>(i);
@@ -116,6 +144,9 @@ namespace pixeler
   {
     const Vec3 listener_pos = listener.getPosition();
     const Vec3 listener_right = listener.getRight();
+    _last_listener_pos = listener_pos;
+    _last_listener_right = listener_right;
+    _has_listener = true;
 
     for (uint8_t i = 0; i < config3d::MAX_SOUND_SOURCES; ++i)
     {

@@ -139,10 +139,17 @@ namespace pixeler
         const uint16_t x1 = (x0 + chunk_cells > cells_x) ? cells_x : (x0 + chunk_cells);
         const uint16_t sub_x = x1 - x0;
 
-        const uint16_t vx_cnt = sub_x + 1;
-        const uint16_t vz_cnt = sub_z + 1;
+        const uint32_t vx_cnt = static_cast<uint32_t>(sub_x) + 1u;
+        const uint32_t vz_cnt = static_cast<uint32_t>(sub_z) + 1u;
+        if (sub_x == 0 || sub_z == 0 || vx_cnt > 65535u / vz_cnt ||
+            static_cast<uint32_t>(sub_x) > (65535u / 6u) / static_cast<uint32_t>(sub_z))
+        {
+          clear();
+          return false;
+        }
+
         const uint16_t vert_cnt = static_cast<uint16_t>(vx_cnt * vz_cnt);
-        const uint16_t ind_cnt = static_cast<uint16_t>(sub_x * sub_z * 6);
+        const uint16_t ind_cnt = static_cast<uint16_t>(static_cast<uint32_t>(sub_x) * static_cast<uint32_t>(sub_z) * 6u);
 
         Mesh3D chunk;
         if (!chunk.allocate(vert_cnt, ind_cnt))
@@ -246,11 +253,18 @@ namespace pixeler
     const float fx = (world_x - _origin_x) * _inv_cell_size;
     const float fz = (world_z - _origin_z) * _inv_cell_size;
 
-    if (fx < 0.0f || fz < 0.0f || fx >= static_cast<float>(_grid_w - 1) || fz >= static_cast<float>(_grid_d - 1))
+    const float max_fx = static_cast<float>(_grid_w - 1);
+    const float max_fz = static_cast<float>(_grid_d - 1);
+    if (fx < 0.0f || fz < 0.0f || fx > max_fx || fz > max_fz)
       return 0.0f;
 
-    const uint16_t gx = static_cast<uint16_t>(fx);
-    const uint16_t gz = static_cast<uint16_t>(fz);
+    uint16_t gx = static_cast<uint16_t>(fx);
+    uint16_t gz = static_cast<uint16_t>(fz);
+    if (gx >= _grid_w - 1)
+      gx = static_cast<uint16_t>(_grid_w - 2);
+    if (gz >= _grid_d - 1)
+      gz = static_cast<uint16_t>(_grid_d - 2);
+
     const float u = fx - static_cast<float>(gx);
     const float v = fz - static_cast<float>(gz);
 
@@ -286,9 +300,10 @@ namespace pixeler
 
     const float march_len = t_end - t_start;
     const float desired_step = _cell_size * 0.45f;
-    uint8_t steps = static_cast<uint8_t>(march_len / desired_step) + 1u;
-    if (steps > MAX_STEPS)
-      steps = MAX_STEPS;
+    const float raw_steps = march_len / desired_step + 1.0f;
+    const uint8_t steps = (raw_steps >= static_cast<float>(MAX_STEPS))
+        ? MAX_STEPS
+        : static_cast<uint8_t>(raw_steps);
 
     const float inv_dist = 1.0f / dist;
     const float start_frac = t_start * inv_dist;
@@ -342,20 +357,26 @@ namespace pixeler
       return Vec3::up();
 
     const float eps = _cell_size * 0.25f;
-    const float max_x = _origin_x + static_cast<float>(_grid_w - 1) * _cell_size - 1e-4f;
-    const float max_z = _origin_z + static_cast<float>(_grid_d - 1) * _cell_size - 1e-4f;
+    const float max_x = _origin_x + static_cast<float>(_grid_w - 1) * _cell_size;
+    const float max_z = _origin_z + static_cast<float>(_grid_d - 1) * _cell_size;
+    const float cx = fmaxf(_origin_x, fminf(max_x, world_x));
+    const float cz = fmaxf(_origin_z, fminf(max_z, world_z));
 
-    const float xl = fmaxf(_origin_x, world_x - eps);
-    const float xr = fminf(max_x, world_x + eps);
-    const float zd = fmaxf(_origin_z, world_z - eps);
-    const float zu = fminf(max_z, world_z + eps);
+    const float xl = fmaxf(_origin_x, cx - eps);
+    const float xr = fminf(max_x, cx + eps);
+    const float zd = fmaxf(_origin_z, cz - eps);
+    const float zu = fminf(max_z, cz + eps);
 
-    const float h_l = getHeightAt(xl, world_z);
-    const float h_r = getHeightAt(xr, world_z);
-    const float h_d = getHeightAt(world_x, zd);
-    const float h_u = getHeightAt(world_x, zu);
+    const float h_l = getHeightAt(xl, cz);
+    const float h_r = getHeightAt(xr, cz);
+    const float h_d = getHeightAt(cx, zd);
+    const float h_u = getHeightAt(cx, zu);
 
-    return Vec3{h_l - h_r, xr - xl, h_d - h_u}.normalized();
+    const float dx = xr - xl;
+    const float dz = zu - zd;
+    const float nx = (dx > 1e-6f) ? ((h_l - h_r) / dx) : 0.0f;
+    const float nz = (dz > 1e-6f) ? ((h_d - h_u) / dz) : 0.0f;
+    return Vec3{nx, 1.0f, nz}.normalized();
   }
 
   bool Terrain3D::isWalkable(float world_x, float world_z, float max_slope_deg) const

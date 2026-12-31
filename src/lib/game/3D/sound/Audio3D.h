@@ -136,5 +136,8 @@ namespace pixeler
   private:
     SfxPlayer& _sfx_player;
     SoundSource3D _sources[config3d::MAX_SOUND_SOURCES]{};
+    Vec3 _last_listener_pos{};
+    Vec3 _last_listener_right{1.0f, 0.0f, 0.0f};
+    bool _has_listener{false};
   };
 }  // namespace pixeler

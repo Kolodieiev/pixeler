@@ -87,8 +87,10 @@ namespace pixeler
     _frame_count = 0;
     _cur_clip = 0;
     _clip_time = 0.0f;
+    _speed_scale = 1.0f;
     _blend_duration = 0.0f;
     _blend_elapsed = 0.0f;
+    _loop = true;
     _finished = false;
   }
 
@@ -97,6 +99,10 @@ namespace pixeler
     clear();
 
     if (vertex_count == 0 || index_count < 3 || frame_count == 0)
+      return false;
+
+    const size_t max_frame_verts = static_cast<size_t>(-1) / sizeof(P3AFrameVert);
+    if (static_cast<size_t>(vertex_count) > max_frame_verts / static_cast<size_t>(frame_count))
       return false;
 
     if (!_mesh.allocate(vertex_count, index_count))
@@ -158,6 +164,15 @@ namespace pixeler
       return false;
     }
 
+    for (P3AClipDesc& clip : _clips)
+    {
+      clip.name[sizeof(clip.name) - 1] = '\0';
+      if (clip.frame_count == 0)
+        clip.frame_count = 1;
+      if (!(clip.fps > 0.1f))
+        clip.fps = 12.0f;
+    }
+
     // Читаємо спільні UV-координати
     Vec2* uv_tmp = static_cast<Vec2*>(allocAnimBuffer(sizeof(Vec2) * hdr.vertex_count));
     if (!uv_tmp || !readAnimExact(file, uv_tmp, sizeof(Vec2) * hdr.vertex_count))
@@ -180,6 +195,18 @@ namespace pixeler
       _fs.closeFile(file);
       clear();
       return false;
+    }
+
+    const uint16_t* inds = _mesh.getIndices();
+    for (uint32_t i = 0; i < hdr.index_count; ++i)
+    {
+      if (inds[i] >= hdr.vertex_count)
+      {
+        _fs.closeFile(file);
+        clear();
+        log_e("AnimatedMesh3D: некоректний індекс вершини у %s", p3a_path);
+        return false;
+      }
     }
 
     // Читаємо масив усіх ключових кадрів у PSRAM
@@ -236,6 +263,44 @@ namespace pixeler
 
     applyPose(0, 0, 0.0f, 0.0f);
     _mesh.recalculateBounds();
+
+    // Розширюємо AABB на всі ключові кадри, щоб анімація не відсікалась передчасно
+    if (_frame_count > 1)
+    {
+      Vertex3D* dst = _mesh.getMutableVertices();
+      Vec3 min_pt = _frames[0].pos;
+      Vec3 max_pt = _frames[0].pos;
+      const size_t total = static_cast<size_t>(_frame_count) * _vert_count;
+      for (size_t i = 1; i < total; ++i)
+      {
+        const Vec3& p = _frames[i].pos;
+        if (p.x < min_pt.x)
+          min_pt.x = p.x;
+        else if (p.x > max_pt.x)
+          max_pt.x = p.x;
+
+        if (p.y < min_pt.y)
+          min_pt.y = p.y;
+        else if (p.y > max_pt.y)
+          max_pt.y = p.y;
+
+        if (p.z < min_pt.z)
+          min_pt.z = p.z;
+        else if (p.z > max_pt.z)
+          max_pt.z = p.z;
+      }
+
+      if (_vert_count >= 2)
+      {
+        const Vec3 saved0 = dst[0].pos;
+        const Vec3 saved1 = dst[1].pos;
+        dst[0].pos = min_pt;
+        dst[1].pos = max_pt;
+        _mesh.recalculateBounds();
+        dst[0].pos = saved0;
+        dst[1].pos = saved1;
+      }
+    }
   }
 
   void AnimatedMesh3D::play(uint16_t clip_idx, bool loop, float blend_time)
@@ -299,7 +364,7 @@ namespace pixeler
   void AnimatedMesh3D::update(float dt)
 #endif
   {
-    if (!_frames || _clips.empty() || _vert_count == 0)
+    if (!_frames || _clips.empty() || _vert_count == 0 || dt < 0.0f)
       return;
 
     if (_finished && _blend_duration <= 0.0f)
@@ -350,6 +415,10 @@ namespace pixeler
           f_b = static_cast<uint16_t>(f_a + 1);
         }
       }
+    }
+    else if (!_loop)
+    {
+      _finished = true;
     }
 
     if (f_a >= _frame_count)

@@ -65,6 +65,18 @@ namespace pixeler
             timings.audio_us / frames,
             geometry.sound_sources_active / frames);
 
+    if (physics.raycasts > 0 || physics.spatial_queries > 0 || physics.shadow_casters > 0 || physics.terrain_probes > 0)
+      log_i("    raycast: %u (%u/%u hits) | query: %u (%u) | shadows: %u (%u) | terrain-q: %u (%u)",
+            timings.raycast_us / frames,
+            physics.raycast_hits / frames,
+            physics.raycasts / frames,
+            timings.query_us / frames,
+            physics.spatial_queries / frames,
+            timings.shadow_submit_us / frames,
+            physics.shadow_casters / frames,
+            timings.terrain_query_us / frames,
+            physics.terrain_probes / frames);
+
     log_i("  geometry (avg/frame):");
     log_i("    meshes: %u submitted, %u frustum-culled, %u dist-culled, %u occl, %u lod | billboards: %u",
           geometry.meshes_submitted / frames,
@@ -120,6 +132,7 @@ namespace pixeler
     timings = {};
     geometry = {};
     raster = {};
+    physics = {};
     _frame_count = 0;
   }
 }  // namespace pixeler

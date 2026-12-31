@@ -54,6 +54,10 @@ namespace pixeler
       uint32_t water_us{0};
       uint32_t anim_us{0};
       uint32_t audio_us{0};
+      uint32_t shadow_submit_us{0};
+      uint32_t raycast_us{0};
+      uint32_t query_us{0};
+      uint32_t terrain_query_us{0};
     };
 
     /**
@@ -96,6 +100,18 @@ namespace pixeler
     };
 
     /**
+     * @brief Лічильники фізики, рейкастингу та просторових запитів (сума за період).
+     */
+    struct Physics
+    {
+      uint32_t raycasts{0};
+      uint32_t raycast_hits{0};
+      uint32_t spatial_queries{0};
+      uint32_t shadow_casters{0};
+      uint32_t terrain_probes{0};
+    };
+
+    /**
      * @brief Знімок використання пам'яті та стану сцени.
      */
     struct Memory
@@ -135,6 +151,7 @@ namespace pixeler
     Timings timings{};
     Geometry geometry{};
     Raster raster{};
+    Physics physics{};
     Memory memory{};
 
   private:

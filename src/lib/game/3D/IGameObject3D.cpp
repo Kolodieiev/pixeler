@@ -64,6 +64,8 @@ namespace pixeler
     }
 
     _parent = parent;
+    _cached_mat_ver = 0;
+    _cached_aabb_ver = 0;
   }
 
   IGameObject3D* IGameObject3D::getParent() const
@@ -71,55 +73,81 @@ namespace pixeler
     return _parent;
   }
 
-  Mat4 IGameObject3D::getWorldMatrix() const
+  uint32_t IGameObject3D::getWorldVersion() const
+  {
+    const uint32_t local_v = _transform.getVersion();
+    if (!_parent)
+      return local_v;
+
+    return local_v ^ (_parent->getWorldVersion() * 2654435761u);
+  }
+
+  const Mat4& IGameObject3D::getCachedWorldMatrix() const
   {
     if (!_parent)
       return _transform.getMatrix();
 
-    return _parent->getWorldMatrix() * _transform.getMatrix();
+    const uint32_t ver = getWorldVersion();
+    if (_cached_mat_ver != ver)
+    {
+      _world_matrix_cache = _parent->getCachedWorldMatrix() * _transform.getMatrix();
+      _cached_mat_ver = ver;
+    }
+
+    return _world_matrix_cache;
+  }
+
+  Mat4 IGameObject3D::getWorldMatrix() const
+  {
+    return getCachedWorldMatrix();
   }
 
   AABB IGameObject3D::getWorldAABB() const
   {
-    if (!_parent)
+    const uint32_t ver = getWorldVersion();
+    if (_cached_aabb_ver == ver &&
+        _cached_aabb_collider == _local_collider &&
+        _cached_aabb_mesh == _mesh.mesh &&
+        ver != 0)
+      return _world_aabb_cache;
+
+    const Mat4& mat = getCachedWorldMatrix();
+    bool cacheable = true;
+    if (_local_collider)
+      _world_aabb_cache = _local_collider->transformed(mat);
+    else if (_mesh.mesh && _mesh.mesh->isValid())
+      _world_aabb_cache = _mesh.mesh->getLocalBounds().transformed(mat);
+    else
     {
-      const Mat4& mat = _transform.getMatrix();
-      if (_local_collider)
-        return _local_collider->transformed(mat);
-
-      if (_mesh.mesh && _mesh.mesh->isValid())
-        return _mesh.mesh->getLocalBounds().transformed(mat);
-
-      const Vec3& p = _transform.getPosition();
-      return {p, p};
+      const Vec3 p = !_parent ? _transform.getPosition() : mat.transformPoint({0.0f, 0.0f, 0.0f});
+      _world_aabb_cache = {p, p};
+      cacheable = (_mesh.mesh == nullptr);
     }
 
-    const Mat4 mat = getWorldMatrix();
-    if (_local_collider)
-      return _local_collider->transformed(mat);
-
-    if (_mesh.mesh && _mesh.mesh->isValid())
-      return _mesh.mesh->getLocalBounds().transformed(mat);
-
-    const Vec3 p = mat.transformPoint({0.0f, 0.0f, 0.0f});
-    return {p, p};
+    _cached_aabb_collider = _local_collider;
+    _cached_aabb_mesh = _mesh.mesh;
+    _cached_aabb_ver = cacheable ? ver : 0;
+    return _world_aabb_cache;
   }
 
   void IGameObject3D::getWorldSphere(Vec3& out_center, float& out_radius) const
   {
-    const Vec3 local_center = (_mesh.mesh && _mesh.mesh->isValid()) ? _mesh.mesh->getLocalBounds().getCenter() : Vec3{};
+    Vec3 local_center{};
+    if (_local_collider)
+      local_center = _local_collider->getCenter();
+    else if (_mesh.mesh && _mesh.mesh->isValid())
+      local_center = _mesh.mesh->getLocalBounds().getCenter();
+
+    const Mat4& mat = getCachedWorldMatrix();
+    out_center = mat.transformPoint(local_center);
 
     if (!_parent)
     {
       const Vec3& s = _transform.getScale();
-      const Mat4& mat = _transform.getMatrix();
-      out_center = mat.transformPoint(local_center);
       out_radius = _physics.collider_radius * fmaxf(fabsf(s.x), fmaxf(fabsf(s.y), fabsf(s.z)));
       return;
     }
 
-    const Mat4 mat = getWorldMatrix();
-    out_center = mat.transformPoint(local_center);
     const float sx_sq = mat.m[0] * mat.m[0] + mat.m[1] * mat.m[1] + mat.m[2] * mat.m[2];
     const float sy_sq = mat.m[4] * mat.m[4] + mat.m[5] * mat.m[5] + mat.m[6] * mat.m[6];
     const float sz_sq = mat.m[8] * mat.m[8] + mat.m[9] * mat.m[9] + mat.m[10] * mat.m[10];
@@ -131,10 +159,7 @@ namespace pixeler
     if (!_mesh.is_visible || !_mesh.mesh || !_mesh.material)
       return;
 
-    if (!_parent)
-      _scene.getRenderer().submitMesh(*_mesh.mesh, *_mesh.material, _transform.getMatrix(), _OBJ_ID);
-    else
-      _scene.getRenderer().submitMesh(*_mesh.mesh, *_mesh.material, getWorldMatrix(), _OBJ_ID);
+    _scene.getRenderer().submitMesh(*_mesh.mesh, *_mesh.material, getCachedWorldMatrix(), _OBJ_ID);
   }
 
   bool IGameObject3D::hasIntersectWithPoint(const Vec3& pt, bool rigid_only) const
@@ -191,7 +216,8 @@ namespace pixeler
     if (rigid_only && (!_physics.is_rigid || !other._physics.is_rigid))
       return false;
 
-    if ((_physics.collision_mask & other._physics.collision_layer) == 0)
+    if ((_physics.collision_mask & other._physics.collision_layer) == 0 ||
+        (other._physics.collision_mask & _physics.collision_layer) == 0)
       return false;
 
     const bool self_sphere = _physics.collider_radius > 0.0f;
@@ -230,12 +256,17 @@ namespace pixeler
 
   float IGameObject3D::calcDistToPoint(const Vec3& pt) const
   {
-    return _transform.getPosition().dist(pt);
+    const Vec3 pos = !_parent ? _transform.getPosition() : getCachedWorldMatrix().transformPoint({0.0f, 0.0f, 0.0f});
+    return pos.dist(pt);
   }
 
   bool IGameObject3D::isWithinDistance(const Vec3& pt, float distance) const
   {
-    return _transform.getPosition().distSq(pt) <= (distance * distance);
+    if (distance < 0.0f)
+      return false;
+
+    const Vec3 pos = !_parent ? _transform.getPosition() : getCachedWorldMatrix().transformPoint({0.0f, 0.0f, 0.0f});
+    return pos.distSq(pt) <= (distance * distance);
   }
 
   void IGameObject3D::stepToPoint(const Vec3& target, float step_dist)
@@ -270,7 +301,8 @@ namespace pixeler
     if (terrain.getWorldWidth() <= 0.0f)
       return true;
 
-    return terrain.canClimb(_transform.getPosition(), target_x, target_z, _physics.max_slope_deg);
+    const Vec3 pos = !_parent ? _transform.getPosition() : getCachedWorldMatrix().transformPoint({0.0f, 0.0f, 0.0f});
+    return terrain.canClimb(pos, target_x, target_z, _physics.max_slope_deg);
   }
 
   void IGameObject3D::setMeshVariant(uint8_t mesh_variant_id)

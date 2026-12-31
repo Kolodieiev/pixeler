@@ -10,6 +10,7 @@ namespace pixeler
   {
     _position = pos;
     _is_dirty = true;
+    ++_version;
   }
 
   void Transform3D::setPosition(float x, float y, float z)
@@ -18,12 +19,14 @@ namespace pixeler
     _position.y = y;
     _position.z = z;
     _is_dirty = true;
+    ++_version;
   }
 
   void Transform3D::translate(const Vec3& delta)
   {
     _position += delta;
     _is_dirty = true;
+    ++_version;
   }
 
   const Vec3& Transform3D::getPosition() const
@@ -35,6 +38,7 @@ namespace pixeler
   {
     _rotation = rot_deg;
     _is_dirty = true;
+    ++_version;
   }
 
   void Transform3D::setRotation(float pitch_deg, float yaw_deg, float roll_deg)
@@ -43,12 +47,14 @@ namespace pixeler
     _rotation.y = yaw_deg;
     _rotation.z = roll_deg;
     _is_dirty = true;
+    ++_version;
   }
 
   void Transform3D::rotate(const Vec3& delta_deg)
   {
     _rotation += delta_deg;
     _is_dirty = true;
+    ++_version;
   }
 
   const Vec3& Transform3D::getRotation() const
@@ -60,6 +66,7 @@ namespace pixeler
   {
     _scale = scl;
     _is_dirty = true;
+    ++_version;
   }
 
   void Transform3D::setScale(float uniform_scale)
@@ -68,6 +75,7 @@ namespace pixeler
     _scale.y = uniform_scale;
     _scale.z = uniform_scale;
     _is_dirty = true;
+    ++_version;
   }
 
   const Vec3& Transform3D::getScale() const
@@ -89,24 +97,52 @@ namespace pixeler
     _rotation.y = yaw;
     _rotation.z = 0.0f;
     _is_dirty = true;
+    ++_version;
   }
 
   Vec3 Transform3D::getForward() const
   {
     const Mat4& mat = getMatrix();
-    return Vec3{-mat.m[8], -mat.m[9], -mat.m[10]}.normalized();
+    if (fabsf(_scale.z - 1.0f) < 1e-5f)
+      return {-mat.m[8], -mat.m[9], -mat.m[10]};
+
+    if (fabsf(_scale.z) > 1e-6f)
+    {
+      const float inv = -1.0f / _scale.z;
+      return {mat.m[8] * inv, mat.m[9] * inv, mat.m[10] * inv};
+    }
+
+    return Vec3::forward();
   }
 
   Vec3 Transform3D::getRight() const
   {
     const Mat4& mat = getMatrix();
-    return Vec3{mat.m[0], mat.m[1], mat.m[2]}.normalized();
+    if (fabsf(_scale.x - 1.0f) < 1e-5f)
+      return {mat.m[0], mat.m[1], mat.m[2]};
+
+    if (fabsf(_scale.x) > 1e-6f)
+    {
+      const float inv = 1.0f / _scale.x;
+      return {mat.m[0] * inv, mat.m[1] * inv, mat.m[2] * inv};
+    }
+
+    return Vec3::right();
   }
 
   Vec3 Transform3D::getUp() const
   {
     const Mat4& mat = getMatrix();
-    return Vec3{mat.m[4], mat.m[5], mat.m[6]}.normalized();
+    if (fabsf(_scale.y - 1.0f) < 1e-5f)
+      return {mat.m[4], mat.m[5], mat.m[6]};
+
+    if (fabsf(_scale.y) > 1e-6f)
+    {
+      const float inv = 1.0f / _scale.y;
+      return {mat.m[4] * inv, mat.m[5] * inv, mat.m[6] * inv};
+    }
+
+    return Vec3::up();
   }
 
   const Mat4& Transform3D::getMatrix() const
@@ -118,5 +154,10 @@ namespace pixeler
     }
 
     return _local_matrix;
+  }
+
+  uint32_t Transform3D::getVersion() const
+  {
+    return _version;
   }
 }  // namespace pixeler

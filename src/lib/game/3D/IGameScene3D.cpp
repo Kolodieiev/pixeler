@@ -1,10 +1,27 @@
 #include "IGameScene3D.h"
 
+#ifdef ARDUINO
+#include <Arduino.h>
+#else
+#include <chrono>
+#endif
+
 namespace pixeler
 {
   static constexpr uint8_t SCENE_3D_TASK_QUEUE_DEPTH{20};
   static constexpr float MAX_DELTA_TIME_SEC{0.1f};
-  static constexpr float DEFAULT_DELTA_TIME_SEC{0.016f};
+  static constexpr float MIN_DELTA_TIME_SEC{0.0001f};
+
+  static uint32_t sceneNowMicros()
+  {
+#ifdef ARDUINO
+    return static_cast<uint32_t>(micros());
+#else
+    return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                     std::chrono::steady_clock::now().time_since_epoch())
+                                     .count());
+#endif
+  }
 
   static bool hasTypeID(uint16_t obj_type, std::span<const uint16_t> type_IDs)
   {
@@ -28,7 +45,7 @@ namespace pixeler
     }
 
     _owner_task_handle = xTaskGetCurrentTaskHandle();
-    _last_frame_ms = millis();
+    _last_frame_us = sceneNowMicros();
 #if ENGINE3D_DIAGNOSTICS_ENABLED
     _renderer.setDiagnostics(&_diagnostics);
 #endif
@@ -36,6 +53,9 @@ namespace pixeler
 
   IGameScene3D::~IGameScene3D()
   {
+    for (IGameObject3D* obj : _game_objs)
+      obj->_parent = nullptr;
+
     for (IGameObject3D* obj : _game_objs)
       delete obj;
 
@@ -51,21 +71,23 @@ namespace pixeler
 
   void IGameScene3D::update()
   {
-    const unsigned long now_ms = millis();
+    const uint32_t now_us = sceneNowMicros();
 
     if (_is_paused) [[unlikely]]
     {
-      _last_frame_ms = now_ms;
+      _last_frame_us = now_us;
       if (_game_menu)
         _game_menu->onDraw();
 
       return;
     }
 
-    const unsigned long elapsed_ms = now_ms - _last_frame_ms;
-    _last_frame_ms = now_ms;
-    _delta_time = (elapsed_ms > 0) ? (static_cast<float>(elapsed_ms) * 0.001f) : DEFAULT_DELTA_TIME_SEC;
-    if (_delta_time > MAX_DELTA_TIME_SEC)
+    const uint32_t elapsed_us = now_us - _last_frame_us;
+    _last_frame_us = now_us;
+    _delta_time = static_cast<float>(elapsed_us) * 1e-6f;
+    if (_delta_time < MIN_DELTA_TIME_SEC)
+      _delta_time = MIN_DELTA_TIME_SEC;
+    else if (_delta_time > MAX_DELTA_TIME_SEC)
       _delta_time = MAX_DELTA_TIME_SEC;
 
 #if ENGINE3D_DIAGNOSTICS_ENABLED
@@ -88,12 +110,16 @@ namespace pixeler
         for (IGameObject3D* child : _game_objs)
         {
           if (child->_parent == obj)
+          {
             child->_parent = nullptr;
+            child->_cached_mat_ver = 0;
+            child->_cached_aabb_ver = 0;
+          }
         }
 
-        delete obj;
         _game_objs[i] = _game_objs.back();
         _game_objs.pop_back();
+        delete obj;
         continue;
       }
 
@@ -129,9 +155,12 @@ namespace pixeler
 
     if (_renderer.hasShadowCastingLights())
     {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      const uint32_t t_shadow = diagnostic3DMicros();
+#endif
       for (const IGameObject3D* obj : _game_objs)
       {
-        if (!obj->_physics.is_rigid || !obj->_mesh.is_visible)
+        if (!obj->_is_alive || !obj->_physics.is_rigid || !obj->_mesh.is_visible)
           continue;
 
         if (obj->_physics.collider_radius > 0.0f)
@@ -145,7 +174,13 @@ namespace pixeler
         {
           _renderer.addShadowBox(obj->getWorldAABB(), obj->getID());
         }
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+        ++_diagnostics.physics.shadow_casters;
+#endif
       }
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      _diagnostics.timings.shadow_submit_us += diagnostic3DMicros() - t_shadow;
+#endif
     }
 
 #if ENGINE3D_DIAGNOSTICS_ENABLED
@@ -158,7 +193,10 @@ namespace pixeler
 #endif
 
     for (IGameObject3D* obj : _game_objs)
-      obj->__onDraw();
+    {
+      if (obj->_is_alive)
+        obj->__onDraw();
+    }
 
     onRenderExtra();
 #if ENGINE3D_DIAGNOSTICS_ENABLED
@@ -179,7 +217,7 @@ namespace pixeler
     }
 
 #if ENGINE3D_DIAGNOSTICS_ENABLED
-    _diagnostics.endFrame(static_cast<uint32_t>(now_ms),
+    _diagnostics.endFrame(static_cast<uint32_t>(millis()),
                           _renderer.getSramUsageBytes(),
                           _renderer.getPoolUsageBytes(),
                           static_cast<uint32_t>(_game_objs.size()));
@@ -188,6 +226,9 @@ namespace pixeler
 
   bool IGameScene3D::post(std::function<void()> task, unsigned long timeout_ms)
   {
+    if (!task)
+      return false;
+
     if (xTaskGetCurrentTaskHandle() == _owner_task_handle)
     {
       task();
@@ -336,11 +377,10 @@ namespace pixeler
       return {};
 
     std::vector<IGameObject3D*> result;
-    result.reserve(10);
 
     for (IGameObject3D* obj : _game_objs)
     {
-      if (obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs))
+      if (obj->_is_alive && obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs))
         result.push_back(obj);
     }
 
@@ -349,69 +389,140 @@ namespace pixeler
 
   std::vector<IGameObject3D*> IGameScene3D::getObjByTypeInBox(std::span<const uint16_t> type_IDs, const AABB& box, const IGameObject3D* exclude)
   {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    const uint32_t t_q = diagnostic3DMicros();
+    ++_diagnostics.physics.spatial_queries;
+#endif
     if (type_IDs.empty())
+    {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      _diagnostics.timings.query_us += diagnostic3DMicros() - t_q;
+#endif
       return {};
+    }
 
     std::vector<IGameObject3D*> result;
-    result.reserve(10);
 
     for (IGameObject3D* obj : _game_objs)
     {
-      if (obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithBox(box))
+      if (obj->_is_alive && obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithBox(box))
         result.push_back(obj);
     }
 
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    _diagnostics.timings.query_us += diagnostic3DMicros() - t_q;
+#endif
     return result;
   }
 
   bool IGameScene3D::hasObjByTypeInBox(std::span<const uint16_t> type_IDs, const AABB& box, const IGameObject3D* exclude)
   {
-    for (IGameObject3D* obj : _game_objs)
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    const uint32_t t_q = diagnostic3DMicros();
+    ++_diagnostics.physics.spatial_queries;
+#endif
+    if (type_IDs.empty())
     {
-      if (obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithBox(box))
-        return true;
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      _diagnostics.timings.query_us += diagnostic3DMicros() - t_q;
+#endif
+      return false;
     }
 
-    return false;
+    bool found = false;
+    for (IGameObject3D* obj : _game_objs)
+    {
+      if (obj->_is_alive && obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithBox(box))
+      {
+        found = true;
+        break;
+      }
+    }
+
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    _diagnostics.timings.query_us += diagnostic3DMicros() - t_q;
+#endif
+    return found;
   }
 
   std::vector<IGameObject3D*> IGameScene3D::getObjByTypeInSphere(std::span<const uint16_t> type_IDs, const Vec3& center, float radius, const IGameObject3D* exclude)
   {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    const uint32_t t_q = diagnostic3DMicros();
+    ++_diagnostics.physics.spatial_queries;
+#endif
     if (type_IDs.empty())
+    {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      _diagnostics.timings.query_us += diagnostic3DMicros() - t_q;
+#endif
       return {};
+    }
 
     std::vector<IGameObject3D*> result;
-    result.reserve(10);
 
     for (IGameObject3D* obj : _game_objs)
     {
-      if (obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithSphere(center, radius))
+      if (obj->_is_alive && obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithSphere(center, radius))
         result.push_back(obj);
     }
 
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    _diagnostics.timings.query_us += diagnostic3DMicros() - t_q;
+#endif
     return result;
   }
 
   bool IGameScene3D::hasObjByTypeInSphere(std::span<const uint16_t> type_IDs, const Vec3& center, float radius, const IGameObject3D* exclude)
   {
-    for (IGameObject3D* obj : _game_objs)
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    const uint32_t t_q = diagnostic3DMicros();
+    ++_diagnostics.physics.spatial_queries;
+#endif
+    if (type_IDs.empty())
     {
-      if (obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithSphere(center, radius))
-        return true;
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      _diagnostics.timings.query_us += diagnostic3DMicros() - t_q;
+#endif
+      return false;
     }
 
-    return false;
+    bool found = false;
+    for (IGameObject3D* obj : _game_objs)
+    {
+      if (obj->_is_alive && obj != exclude && hasTypeID(obj->_TYPE_ID, type_IDs) && obj->hasIntersectWithSphere(center, radius))
+      {
+        found = true;
+        break;
+      }
+    }
+
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    _diagnostics.timings.query_us += diagnostic3DMicros() - t_q;
+#endif
+    return found;
   }
 
   bool IGameScene3D::hasCollisionInBox(const AABB& box, const IGameObject3D* exclude)
   {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    const uint32_t t_q = diagnostic3DMicros();
+    ++_diagnostics.physics.spatial_queries;
+#endif
+    bool found = false;
     for (IGameObject3D* obj : _game_objs)
     {
-      if (obj != exclude && obj->hasIntersectWithBox(box, true))
-        return true;
+      if (obj->_is_alive && obj != exclude && obj->hasIntersectWithBox(box, true))
+      {
+        found = true;
+        break;
+      }
     }
 
-    return false;
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    _diagnostics.timings.query_us += diagnostic3DMicros() - t_q;
+#endif
+    return found;
   }
 
   bool IGameScene3D::raycast(const Vec3& origin,
@@ -422,12 +533,29 @@ namespace pixeler
                              bool rigid_only,
                              const IGameObject3D* exclude)
   {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    const uint32_t t_rc = diagnostic3DMicros();
+    ++_diagnostics.physics.raycasts;
+#endif
+    if (max_dist < 0.0f || dir.lengthSq() < 1e-12f)
+    {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      _diagnostics.timings.raycast_us += diagnostic3DMicros() - t_rc;
+#endif
+      return false;
+    }
+
+    const Vec3 inv_dir{
+        fabsf(dir.x) >= 1e-8f ? (1.0f / dir.x) : 0.0f,
+        fabsf(dir.y) >= 1e-8f ? (1.0f / dir.y) : 0.0f,
+        fabsf(dir.z) >= 1e-8f ? (1.0f / dir.z) : 0.0f};
+
     float best_dist = max_dist;
     IGameObject3D* best_obj = nullptr;
 
     for (IGameObject3D* obj : _game_objs)
     {
-      if (obj == exclude)
+      if (!obj->_is_alive || obj == exclude)
         continue;
 
       if (rigid_only && !obj->_physics.is_rigid)
@@ -436,20 +564,56 @@ namespace pixeler
       if (!type_IDs.empty() && !hasTypeID(obj->_TYPE_ID, type_IDs))
         continue;
 
-      float hit_dist = 0.0f;
-      if (obj->getWorldAABB().intersectsRay(origin, dir, best_dist, hit_dist))
+      if (obj->_physics.collider_radius > 0.0f)
       {
-        best_dist = hit_dist;
-        best_obj = obj;
+        Vec3 c;
+        float r = 0.0f;
+        obj->getWorldSphere(c, r);
+        const Vec3 oc = c - origin;
+        const float proj = oc.dot(dir);
+        if (proj < -r || proj > best_dist + r)
+          continue;
+
+        const float r_sq = r * r;
+        const float d2 = oc.lengthSq() - proj * proj;
+        if (d2 > r_sq)
+          continue;
+
+        const float thc = sqrtf(r_sq - d2);
+        const float t0 = proj - thc;
+        const float t_hit = (t0 >= 0.0f) ? t0 : (proj + thc);
+        if (t_hit >= 0.0f && t_hit <= best_dist)
+        {
+          best_dist = t_hit;
+          best_obj = obj;
+        }
+      }
+      else
+      {
+        float hit_dist = 0.0f;
+        if (obj->getWorldAABB().intersectsRayFast(origin, dir, inv_dir, best_dist, hit_dist))
+        {
+          best_dist = hit_dist;
+          best_obj = obj;
+        }
       }
     }
 
     if (!best_obj)
+    {
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+      _diagnostics.timings.raycast_us += diagnostic3DMicros() - t_rc;
+#endif
       return false;
+    }
 
     out_hit.obj = best_obj;
     out_hit.distance = best_dist;
     out_hit.point = origin + dir * best_dist;
+#if ENGINE3D_DIAGNOSTICS_ENABLED
+    ++_diagnostics.physics.raycast_hits;
+    _diagnostics.timings.raycast_us += diagnostic3DMicros() - t_rc;
+#endif
     return true;
   }
 

@@ -48,6 +48,12 @@ namespace pixeler
     _min_z = center_z - depth * 0.5f;
     _max_z = center_z + depth * 0.5f;
     _time = 0.0f;
+    _wave_amp = 0.14f;
+    _wave_freq = 0.45f;
+    _wave_speed = 2.6f;
+    _flow_velocity = {};
+    _uv_scroll_u = 0.0f;
+    _uv_scroll_v = 0.0f;
     _uv_offset_u = 0.0f;
     _uv_offset_v = 0.0f;
 
@@ -160,6 +166,7 @@ namespace pixeler
     _wave_speed = WATERFALL_FLOW_SPEED;
     _uv_scroll_u = 0.0f;
     _uv_scroll_v = -1.6f;
+    _flow_velocity = {};
     _time = 0.0f;
     _uv_offset_u = 0.0f;
     _uv_offset_v = 0.0f;
@@ -338,6 +345,9 @@ namespace pixeler
     {
       const float inv_cells_x = 1.0f / static_cast<float>(_verts_x - 1);
       const float inv_cells_y = 1.0f / static_cast<float>(_verts_z - 1);
+      const float phase_step_x = 3.14f * inv_cells_x;
+      const float cos_step_x = cosf(phase_step_x);
+      const float sin_step_x = sinf(phase_step_x);
       uint16_t v_idx = 0;
 
       for (uint16_t iy = 0; iy < _verts_z; ++iy)
@@ -345,24 +355,30 @@ namespace pixeler
         const float v_norm = static_cast<float>(iy) * inv_cells_y;
         const float y_pos = _wf_top_center.y - v_norm * _wf_height;
         const float arc_fwd = sinf(fminf(1.0f, v_norm * 2.5f) * 1.5707963f) * WATERFALL_LIP_ARC;
-        const float row_phase = v_norm * _wf_height * _wave_freq - _time;
+        const float row_phase = v_norm * _wf_height * _wave_freq - _time - 1.57f;
+        float sp = sinf(row_phase);
+        float cp = cosf(row_phase);
+        const float uv_v = static_cast<float>(iy) + _uv_offset_v;
 
         for (uint16_t ix = 0; ix < _verts_x; ++ix)
         {
           const float u_norm = static_cast<float>(ix) * inv_cells_x - 0.5f;
-          const float phase = row_phase + u_norm * 3.14f;
-          const float ripple = sinf(phase) * _wave_amp;
+          const float ripple = sp * _wave_amp;
           const Vec3 base = _wf_top_center + _wf_right * (u_norm * _wf_width) + _wf_forward * (arc_fwd + ripple);
 
           Vertex3D& v = verts[v_idx++];
           v.pos = {base.x, y_pos, base.z};
 
-          // Вертикальні переливи нормалей, що біжать згори вниз
-          const float ny = cosf(phase) * 0.65f;
-          v.normal = (_wf_forward + Vec3{0.0f, ny, 0.0f}).normalized();
+          const float ny = cp * 0.65f;
+          const float inv_nlen = 1.0f / sqrtf(1.0f + ny * ny);
+          v.normal = {_wf_forward.x * inv_nlen, ny * inv_nlen, _wf_forward.z * inv_nlen};
 
           if (scroll_uv)
-            v.uv = {static_cast<float>(ix) + _uv_offset_u, static_cast<float>(iy) + _uv_offset_v};
+            v.uv = {static_cast<float>(ix) + _uv_offset_u, uv_v};
+
+          const float next_sp = sp * cos_step_x + cp * sin_step_x;
+          cp = cp * cos_step_x - sp * sin_step_x;
+          sp = next_sp;
         }
       }
 
@@ -385,27 +401,66 @@ namespace pixeler
     const float nx_scale = -freq_x * amp_x * WAVE_NORMAL_STRENGTH;
     const float nz_scale = freq_z * amp_z * WAVE_NORMAL_STRENGTH;
 
+    const float px0 = verts[0].pos.x * freq_x + t_x;
+    const float step_px = (_verts_x > 1) ? ((verts[1].pos.x - verts[0].pos.x) * freq_x) : 0.0f;
+    const float s_x0 = sinf(px0);
+    const float c_x0 = cosf(px0);
+    const float cos_step = cosf(step_px);
+    const float sin_step = sinf(step_px);
+
     uint16_t v_idx = 0;
-    for (uint16_t iz = 0; iz < _verts_z; ++iz)
+    if (!scroll_uv)
     {
-      // Постійна по рядку Z-компонента хвилі обчислюється один раз на рядок (вдвічі менше sinf/cosf)
-      const float pz = verts[v_idx].pos.z * freq_z + t_z;
-      const float row_y_base = _water_level + cosf(pz) * amp_z;
-      const float nz = sinf(pz) * nz_scale;
-
-      for (uint16_t ix = 0; ix < _verts_x; ++ix)
+      for (uint16_t iz = 0; iz < _verts_z; ++iz)
       {
-        Vertex3D& v = verts[v_idx++];
-        const float px = v.pos.x * freq_x + t_x;
+        const float pz = verts[v_idx].pos.z * freq_z + t_z;
+        const float row_y_base = _water_level + cosf(pz) * amp_z;
+        const float nz = sinf(pz) * nz_scale;
+        const float row_len_base = 1.0f + nz * nz;
 
-        v.pos.y = row_y_base + sinf(px) * amp_x;
+        float sx = s_x0;
+        float cx = c_x0;
+        for (uint16_t ix = 0; ix < _verts_x; ++ix)
+        {
+          Vertex3D& v = verts[v_idx++];
+          v.pos.y = row_y_base + sx * amp_x;
 
-        // Посилена нормаль хвилі для живих переливів світла сонця й ліхтарів на воді (стиль PS1)
-        const float nx = cosf(px) * nx_scale;
-        v.normal = Vec3{nx, 1.0f, nz}.normalized();
+          const float nx = cx * nx_scale;
+          const float inv_len = 1.0f / sqrtf(nx * nx + row_len_base);
+          v.normal = {nx * inv_len, inv_len, nz * inv_len};
 
-        if (scroll_uv)
-          v.uv = {static_cast<float>(ix) + _uv_offset_u, static_cast<float>(iz) + _uv_offset_v};
+          const float next_sx = sx * cos_step + cx * sin_step;
+          cx = cx * cos_step - sx * sin_step;
+          sx = next_sx;
+        }
+      }
+    }
+    else
+    {
+      for (uint16_t iz = 0; iz < _verts_z; ++iz)
+      {
+        const float pz = verts[v_idx].pos.z * freq_z + t_z;
+        const float row_y_base = _water_level + cosf(pz) * amp_z;
+        const float nz = sinf(pz) * nz_scale;
+        const float row_len_base = 1.0f + nz * nz;
+        const float uv_v = static_cast<float>(iz) + _uv_offset_v;
+
+        float sx = s_x0;
+        float cx = c_x0;
+        for (uint16_t ix = 0; ix < _verts_x; ++ix)
+        {
+          Vertex3D& v = verts[v_idx++];
+          v.pos.y = row_y_base + sx * amp_x;
+
+          const float nx = cx * nx_scale;
+          const float inv_len = 1.0f / sqrtf(nx * nx + row_len_base);
+          v.normal = {nx * inv_len, inv_len, nz * inv_len};
+          v.uv = {static_cast<float>(ix) + _uv_offset_u, uv_v};
+
+          const float next_sx = sx * cos_step + cx * sin_step;
+          cx = cx * cos_step - sx * sin_step;
+          sx = next_sx;
+        }
       }
     }
 

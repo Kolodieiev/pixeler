@@ -4,7 +4,7 @@
   - .p3m  : компактний бінарний меш (Pixeler 3D Mesh)
   - .p3a  : компактна бінарна анімація вершин (Pixeler 3D Animation, запечена зі скелета/ключів Blender)
   - .p3s  : компактна бінарна сцена (Pixeler 3D Scene)
-  - .bmp  : 16-бітні RGB565 текстури (потрібен Pillow: sudo apt install python3-pil)
+  - .bmp  : 16-бітні RGB565 текстури (потрібен Pillow: pip install pillow)
   - .h    : (опціонально --header) C++ масиви вершин/індексів для Flash
 
 Приклад запуску:
@@ -137,35 +137,81 @@ def read_glb(path):
 
 def read_accessor(gltf, bin_data, acc_idx):
     acc = gltf["accessors"][acc_idx]
-    bv = gltf["bufferViews"][acc["bufferView"]]
-    comp_fmt, comp_size = COMPONENT_FORMATS[acc["componentType"]]
+    comp_type = acc["componentType"]
+    comp_fmt, comp_size = COMPONENT_FORMATS[comp_type]
     num_comp = TYPE_COUNTS[acc["type"]]
+    count = acc["count"]
 
+    if "bufferView" not in acc:
+        zero = 0.0 if comp_type == 5126 else 0
+        item = zero if num_comp == 1 else tuple([zero] * num_comp)
+        return [item] * count
+
+    bv = gltf["bufferViews"][acc["bufferView"]]
     base_off = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
     stride = bv.get("byteStride", comp_size * num_comp)
-    count = acc["count"]
     fmt = "<" + comp_fmt * num_comp
+    normalized = bool(acc.get("normalized", False))
+
+    def norm_val(v):
+        if comp_type == 5120:  # BYTE
+            return max(v / 127.0, -1.0)
+        if comp_type == 5121:  # UNSIGNED_BYTE
+            return v / 255.0
+        if comp_type == 5122:  # SHORT
+            return max(v / 32767.0, -1.0)
+        if comp_type == 5123:  # UNSIGNED_SHORT
+            return v / 65535.0
+        return float(v)
 
     out = []
     for i in range(count):
         vals = struct.unpack_from(fmt, bin_data, base_off + i * stride)
+        if normalized:
+            vals = tuple(norm_val(v) for v in vals)
         out.append(vals[0] if num_comp == 1 else vals)
     return out
 
 
-def save_rgb565_bmp(img_bytes, out_path, tex_size):
+def compute_vertex_normals(positions, indices):
+    nrms = [[0.0, 0.0, 0.0] for _ in range(len(positions))]
+    for i in range(0, len(indices) - 2, 3):
+        i0, i1, i2 = indices[i], indices[i + 1], indices[i + 2]
+        if i0 >= len(positions) or i1 >= len(positions) or i2 >= len(positions):
+            continue
+        p0, p1, p2 = positions[i0], positions[i1], positions[i2]
+        e1x, e1y, e1z = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+        e2x, e2y, e2z = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
+        nx = e1y * e2z - e1z * e2y
+        ny = e1z * e2x - e1x * e2z
+        nz = e1x * e2y - e1y * e2x
+        for idx in (i0, i1, i2):
+            nrms[idx][0] += nx
+            nrms[idx][1] += ny
+            nrms[idx][2] += nz
+
+    out = []
+    for nx, ny, nz in nrms:
+        ln = math.sqrt(nx * nx + ny * ny + nz * nz)
+        out.append((nx / ln, ny / ln, nz / ln) if ln > 1e-6 else (0.0, 1.0, 0.0))
+    return out
+
+
+def save_rgb565_bmp(img_bytes, out_path, tex_size, alpha_cutout=False):
     if not HAS_PIL:
-        print(f"[WARN] Pillow не встановлено, текстуру {out_path} пропущено (sudo apt install python3-pil)")
+        print(f"[WARN] Pillow не встановлено, текстуру {out_path} пропущено (pip install pillow)")
         return False
 
-    img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    src = Image.open(io.BytesIO(img_bytes))
+    has_alpha = alpha_cutout or (src.mode in ("RGBA", "LA") or ("transparency" in src.info))
+    img = src.convert("RGBA" if has_alpha else "RGB")
     if tex_size > 0:
         img = img.resize((tex_size, tex_size), Image.Resampling.NEAREST)
 
     w, h = img.size
     pixels = img.load()
 
-    # BMP 16-bit RGB565 (BI_BITFIELDS, top-down або bottom-up: пишемо стандартний bottom-up)
+    # BMP 16-bit RGB565 (BI_BITFIELDS, стандартний bottom-up)
     row_bytes = w * 2
     pad = (4 - (row_bytes % 4)) % 4
     pixel_data_size = (row_bytes + pad) * h
@@ -182,8 +228,17 @@ def save_rgb565_bmp(img_bytes, out_path, tex_size):
 
         for y in range(h - 1, -1, -1):
             for x in range(w):
-                r, g, b = pixels[x, y]
-                c565 = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+                if has_alpha:
+                    r, g, b, a = pixels[x, y]
+                    if a < 128:
+                        c565 = 0xF81F  # COLOR_TRANSPARENT
+                    else:
+                        c565 = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+                        if c565 == 0xF81F:
+                            c565 = 0xF81E
+                else:
+                    r, g, b = pixels[x, y]
+                    c565 = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
                 f.write(struct.pack("<H", c565))
             if pad:
                 f.write(b"\x00" * pad)
@@ -275,6 +330,66 @@ def mat4_transform_dir(m, d):
     )
 
 
+def mat4_inverse(m):
+    """Обернена матриця 4x4 (column-major) методом Гауса-Жордана."""
+    a = [[m[col * 4 + row] for col in range(4)] + [1.0 if row == c else 0.0 for c in range(4)] for row in range(4)]
+    for col in range(4):
+        pivot = max(range(col, 4), key=lambda r: abs(a[r][col]))
+        if abs(a[pivot][col]) < 1e-12:
+            return mat4_identity()
+        if pivot != col:
+            a[col], a[pivot] = a[pivot], a[col]
+        inv_p = 1.0 / a[col][col]
+        for j in range(8):
+            a[col][j] *= inv_p
+        for r in range(4):
+            if r != col:
+                f = a[r][col]
+                if f != 0.0:
+                    for j in range(8):
+                        a[r][j] -= f * a[col][j]
+    return [a[row][4 + col] for col in range(4) for row in range(4)]
+
+
+def mat4_normal_matrix(m):
+    """Матриця нормалей (inverse-transpose верхнього блоку 3x3) у column-major."""
+    a00, a10, a20 = m[0], m[1], m[2]
+    a01, a11, a21 = m[4], m[5], m[6]
+    a02, a12, a22 = m[8], m[9], m[10]
+
+    c00 = a11 * a22 - a12 * a21
+    c01 = -(a10 * a22 - a12 * a20)
+    c02 = a10 * a21 - a11 * a20
+
+    c10 = -(a01 * a22 - a02 * a21)
+    c11 = a00 * a22 - a02 * a20
+    c12 = -(a00 * a21 - a01 * a20)
+
+    c20 = a01 * a12 - a02 * a11
+    c21 = -(a00 * a12 - a02 * a10)
+    c22 = a00 * a11 - a01 * a10
+
+    det = a00 * c00 + a01 * c01 + a02 * c02
+    if abs(det) < 1e-12:
+        return (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    inv_d = 1.0 / det
+    # Cofactor matrix / det вже є inverse-transpose (у column-major: col0=(c00,c10,c20), ...)
+    return (
+        c00 * inv_d, c10 * inv_d, c20 * inv_d,
+        c01 * inv_d, c11 * inv_d, c21 * inv_d,
+        c02 * inv_d, c12 * inv_d, c22 * inv_d,
+    )
+
+
+def mat3_transform_vec(m3, v):
+    vx, vy, vz = v
+    return (
+        m3[0] * vx + m3[3] * vy + m3[6] * vz,
+        m3[1] * vx + m3[4] * vy + m3[7] * vz,
+        m3[2] * vx + m3[5] * vy + m3[8] * vz,
+    )
+
+
 def quat_slerp(q0, q1, t):
     x0, y0, z0, w0 = q0
     x1, y1, z1, w1 = q1
@@ -300,22 +415,52 @@ def quat_slerp(q0, q1, t):
     return (rx / norm, ry / norm, rz / norm, rw / norm) if norm > 1e-8 else (0.0, 0.0, 0.0, 1.0)
 
 
-def sample_anim_channel(times, values, t, is_quat):
+def sample_anim_channel(times, values, t, is_quat, interp="LINEAR"):
+    is_cubic = (interp == "CUBICSPLINE")
+    stride = 3 if is_cubic else 1
+    val_off = 1 if is_cubic else 0
+
     if not times:
-        return values[0]
+        return values[val_off]
     if t <= times[0]:
-        return values[0]
+        return values[val_off]
     if t >= times[-1]:
-        return values[-1]
+        return values[(len(times) - 1) * stride + val_off]
+
     for i in range(len(times) - 1):
         t0, t1 = times[i], times[i + 1]
         if t0 <= t <= t1:
-            alpha = (t - t0) / (t1 - t0) if (t1 - t0) > 1e-6 else 0.0
+            if interp == "STEP":
+                return values[i * stride + val_off]
+
+            dt = t1 - t0
+            alpha = (t - t0) / dt if dt > 1e-6 else 0.0
+
+            if is_cubic:
+                v0 = values[i * 3 + 1]
+                out_t = values[i * 3 + 2]
+                in_t = values[(i + 1) * 3 + 0]
+                v1 = values[(i + 1) * 3 + 1]
+                s2 = alpha * alpha
+                s3 = s2 * alpha
+                h00 = 2.0 * s3 - 3.0 * s2 + 1.0
+                h10 = s3 - 2.0 * s2 + alpha
+                h01 = -2.0 * s3 + 3.0 * s2
+                h11 = s3 - s2
+                res = tuple(
+                    h00 * v0[k] + h10 * dt * out_t[k] + h01 * v1[k] + h11 * dt * in_t[k]
+                    for k in range(len(v0))
+                )
+                if is_quat:
+                    norm = math.sqrt(sum(c * c for c in res))
+                    return tuple(c / norm for c in res) if norm > 1e-8 else (0.0, 0.0, 0.0, 1.0)
+                return res
+
             if is_quat:
                 return quat_slerp(values[i], values[i + 1], alpha)
             v0, v1 = values[i], values[i + 1]
             return tuple(v0[k] + (v1[k] - v0[k]) * alpha for k in range(len(v0)))
-    return values[-1]
+    return values[(len(times) - 1) * stride + val_off]
 
 
 def write_p3a(path, uvs, indices, clips, frames):
@@ -363,9 +508,10 @@ def export_animations_p3a(gltf, bin_data, out_dir, base_name, anim_fps):
             samp = samplers[ch["sampler"]]
             times = read_accessor(gltf, bin_data, samp["input"])
             vals = read_accessor(gltf, bin_data, samp["output"])
+            interp = samp.get("interpolation", "LINEAR")
             if times:
                 duration = max(duration, float(times[-1]))
-            channels.append((tgt["node"], tgt["path"], times, vals))
+            channels.append((tgt["node"], tgt["path"], times, vals, interp))
         parsed_anims.append((name, max(duration, 1.0 / anim_fps), channels))
 
     exported = 0
@@ -383,26 +529,31 @@ def export_animations_p3a(gltf, bin_data, out_dir, base_name, anim_fps):
         inv_binds = read_accessor(gltf, bin_data, skin["inverseBindMatrices"]) if (skin and "inverseBindMatrices" in skin) else [mat4_identity()] * len(joints)
 
         for p_idx, prim in enumerate(mesh.get("primitives", [])):
+            if prim.get("mode", 4) != 4:
+                continue
             attrs = prim["attributes"]
             if "POSITION" not in attrs:
                 continue
 
             positions = read_accessor(gltf, bin_data, attrs["POSITION"])
-            normals = read_accessor(gltf, bin_data, attrs["NORMAL"]) if "NORMAL" in attrs else [(0.0, 1.0, 0.0)] * len(positions)
-            uvs = read_accessor(gltf, bin_data, attrs["TEXCOORD_0"]) if "TEXCOORD_0" in attrs else [(0.0, 0.0)] * len(positions)
             indices = read_accessor(gltf, bin_data, prim["indices"]) if "indices" in prim else list(range(len(positions)))
+            if len(positions) > 65535 or len(indices) > 65535:
+                print(f"[WARN] Пропущено анімацію примітива {n_idx}:{p_idx} — перевищено ліміт 65535 вершин/індексів")
+                continue
+            normals = read_accessor(gltf, bin_data, attrs["NORMAL"]) if "NORMAL" in attrs else compute_vertex_normals(positions, indices)
+            uvs = read_accessor(gltf, bin_data, attrs["TEXCOORD_0"]) if "TEXCOORD_0" in attrs else [(0.0, 0.0)] * len(positions)
             v_joints = read_accessor(gltf, bin_data, attrs["JOINTS_0"]) if (skin and "JOINTS_0" in attrs) else None
             v_weights = read_accessor(gltf, bin_data, attrs["WEIGHTS_0"]) if (skin and "WEIGHTS_0" in attrs) else None
 
             clips = []
             all_frames = []
             for anim_name, duration, channels in parsed_anims:
-                f_cnt = max(2, int(round(duration * anim_fps)) + 1)
+                f_cnt = max(2, int(round(duration * anim_fps)))
                 start_f = len(all_frames)
                 clips.append((anim_name, start_f, f_cnt, float(anim_fps)))
 
                 for f_i in range(f_cnt):
-                    t_sec = (f_i / float(f_cnt - 1)) * duration if f_cnt > 1 else 0.0
+                    t_sec = (f_i / float(f_cnt)) * duration
                     local_trs = []
                     for i, nd in enumerate(nodes):
                         tr = tuple(nd.get("translation", [0.0, 0.0, 0.0]))
@@ -410,8 +561,8 @@ def export_animations_p3a(gltf, bin_data, out_dir, base_name, anim_fps):
                         sc = tuple(nd.get("scale", [1.0, 1.0, 1.0]))
                         local_trs.append([tr, rt, sc])
 
-                    for ch_node, ch_path, ch_times, ch_vals in channels:
-                        val = sample_anim_channel(ch_times, ch_vals, t_sec, ch_path == "rotation")
+                    for ch_node, ch_path, ch_times, ch_vals, ch_interp in channels:
+                        val = sample_anim_channel(ch_times, ch_vals, t_sec, ch_path == "rotation", ch_interp)
                         if ch_path == "translation":
                             local_trs[ch_node][0] = val
                         elif ch_path == "rotation":
@@ -436,18 +587,22 @@ def export_animations_p3a(gltf, bin_data, out_dir, base_name, anim_fps):
 
                     frame_verts = []
                     if skin and v_joints and v_weights:
-                        joint_mats = [mat4_mul(get_world(j), inv_binds[k]) for k, j in enumerate(joints)]
+                        inv_mesh_world = mat4_inverse(get_world(n_idx))
+                        joint_mats = [mat4_mul(inv_mesh_world, mat4_mul(get_world(j), inv_binds[k])) for k, j in enumerate(joints)]
+                        joint_nrm_mats = [mat4_normal_matrix(jm) for jm in joint_mats]
                         for vi in range(len(positions)):
                             js = v_joints[vi]
                             ws = v_weights[vi]
+                            w_sum = ws[0] + ws[1] + ws[2] + ws[3]
+                            inv_w_sum = (1.0 / w_sum) if w_sum > 1e-6 else 1.0
                             px = py = pz = nx = ny = nz = 0.0
                             for k in range(4):
-                                w = ws[k]
+                                w = ws[k] * inv_w_sum
                                 if w <= 1e-5:
                                     continue
-                                jm = joint_mats[js[k]]
-                                tp = mat4_transform_point(jm, positions[vi])
-                                tn = mat4_transform_dir(jm, normals[vi])
+                                ji = js[k]
+                                tp = mat4_transform_point(joint_mats[ji], positions[vi])
+                                tn = mat3_transform_vec(joint_nrm_mats[ji], normals[vi])
                                 px += tp[0] * w
                                 py += tp[1] * w
                                 pz += tp[2] * w
@@ -459,14 +614,19 @@ def export_animations_p3a(gltf, bin_data, out_dir, base_name, anim_fps):
                             frame_verts.append(((px, py, pz), nrm))
                     else:
                         wm = get_world(n_idx)
+                        nm = mat4_normal_matrix(wm)
                         for vi in range(len(positions)):
                             tp = mat4_transform_point(wm, positions[vi])
-                            tn = mat4_transform_dir(wm, normals[vi])
+                            tn = mat3_transform_vec(nm, normals[vi])
                             n_len = math.sqrt(tn[0] * tn[0] + tn[1] * tn[1] + tn[2] * tn[2])
                             nrm = (tn[0] / n_len, tn[1] / n_len, tn[2] / n_len) if n_len > 1e-6 else (0.0, 1.0, 0.0)
                             frame_verts.append((tp, nrm))
 
                     all_frames.append(frame_verts)
+
+            if len(all_frames) > 65535 or len(clips) > 65535:
+                print(f"[WARN] Пропущено анімацію примітива {n_idx}:{p_idx} — перевищено ліміт 65535 кадрів/кліпів")
+                continue
 
             p3a_name = f"{base_name}_anim_{exported}.p3a"
             p3a_path = os.path.join(out_dir, p3a_name)
@@ -503,18 +663,25 @@ def convert_glb(glb_path, out_dir, tex_size, emit_header, anim_fps):
     for m_idx, mesh in enumerate(meshes):
         sub_indices = []
         for p_idx, prim in enumerate(mesh.get("primitives", [])):
+            if prim.get("mode", 4) != 4:
+                print(f"[WARN] Пропущено нетрикутний примітив {m_idx}:{p_idx} (mode={prim.get('mode')})")
+                continue
             attrs = prim["attributes"]
             if "POSITION" not in attrs:
                 continue
 
             positions = read_accessor(gltf, bin_data, attrs["POSITION"])
-            normals = read_accessor(gltf, bin_data, attrs["NORMAL"]) if "NORMAL" in attrs else [(0.0, 1.0, 0.0)] * len(positions)
-            uvs = read_accessor(gltf, bin_data, attrs["TEXCOORD_0"]) if "TEXCOORD_0" in attrs else [(0.0, 0.0)] * len(positions)
-
             if "indices" in prim:
                 indices = read_accessor(gltf, bin_data, prim["indices"])
             else:
                 indices = list(range(len(positions)))
+
+            if len(positions) > 65535 or len(indices) > 65535:
+                print(f"[WARN] Пропущено примітив {m_idx}:{p_idx} — перевищено ліміт 65535 вершин/індексів")
+                continue
+
+            normals = read_accessor(gltf, bin_data, attrs["NORMAL"]) if "NORMAL" in attrs else compute_vertex_normals(positions, indices)
+            uvs = read_accessor(gltf, bin_data, attrs["TEXCOORD_0"]) if "TEXCOORD_0" in attrs else [(0.0, 0.0)] * len(positions)
 
             verts = list(zip(positions, normals, uvs))
             sub_idx = len(mesh_files)
@@ -533,16 +700,20 @@ def convert_glb(glb_path, out_dir, tex_size, emit_header, anim_fps):
             tex_idx = 0xFFFF
             double_sided = False
             is_translucent = False
+            mat_has_transp = False
             if "material" in prim:
                 mat = gltf["materials"][prim["material"]]
                 double_sided = mat.get("doubleSided", False)
-                if mat.get("alphaMode") == "BLEND":
+                alpha_mode = mat.get("alphaMode", "OPAQUE")
+                if alpha_mode == "BLEND":
                     is_translucent = True
+                elif alpha_mode == "MASK":
+                    mat_has_transp = True
                 pbr = mat.get("pbrMetallicRoughness", {})
                 if "baseColorFactor" in pbr:
                     c = pbr["baseColorFactor"]
                     color_565 = rgb_float_to_565(c[0], c[1], c[2])
-                    if len(c) >= 4 and c[3] < 0.99:
+                    if len(c) >= 4 and c[3] < 0.99 and alpha_mode != "MASK":
                         is_translucent = True
                 if "baseColorTexture" in pbr:
                     t_ref = gltf["textures"][pbr["baseColorTexture"]["index"]]
@@ -550,7 +721,7 @@ def convert_glb(glb_path, out_dir, tex_size, emit_header, anim_fps):
                     if src_idx in img_to_tex_idx:
                         tex_idx = img_to_tex_idx[src_idx]
 
-            mesh_materials.append((color_565, tex_idx, double_sided, is_translucent))
+            mesh_materials.append((color_565, tex_idx, double_sided, is_translucent, mat_has_transp))
         gltf_mesh_to_submeshes.append(sub_indices)
 
     # 3. Збір об'єктів, камери та світла (KHR_lights_punctual) зі сцени
@@ -657,15 +828,16 @@ def convert_glb(glb_path, out_dir, tex_size, emit_header, anim_fps):
         gltf_m_idx = node.get("mesh", 0xFFFF)
         if gltf_m_idx != 0xFFFF and gltf_m_idx < len(gltf_mesh_to_submeshes):
             for sub_idx in gltf_mesh_to_submeshes[gltf_m_idx]:
-                color_565, tex_idx, double_sided, is_translucent = mesh_materials[sub_idx]
+                color_565, tex_idx, double_sided, is_translucent, mat_has_transp = mesh_materials[sub_idx]
                 default_mode = 4 if tex_idx != 0xFFFF else (5 if bool(extras.get("gouraud", False)) else 2)
                 render_mode = int(extras.get("render_mode", default_mode))
                 if "double_sided" in extras:
                     double_sided = bool(extras["double_sided"])
                 if "is_translucent" in extras:
                     is_translucent = bool(extras["is_translucent"])
+                eff_transp = has_transp or mat_has_transp
 
-                flags = (1 if is_rigid else 0) | (2 if double_sided else 0) | (4 if has_transp else 0) | (8 if is_translucent else 0)
+                flags = (1 if is_rigid else 0) | (2 if double_sided else 0) | (4 if eff_transp else 0) | (8 if is_translucent else 0)
                 objects.append((type_id, sub_idx, tex_idx, color_565, trigger_id, render_mode, flags, pos, rot, scl, collider_radius))
         elif n_idx not in skin_joints and (type_id != 0 or trigger_id != 0):
             render_mode = int(extras.get("render_mode", 5 if bool(extras.get("gouraud", False)) else 2))

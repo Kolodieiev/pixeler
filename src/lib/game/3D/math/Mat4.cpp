@@ -120,8 +120,18 @@ namespace pixeler
 
   Mat4 Mat4::lookAt(const Vec3& eye, const Vec3& target, const Vec3& up)
   {
-    const Vec3 f = (target - eye).normalized();
-    const Vec3 r = f.cross(up).normalized();
+    Vec3 f = (target - eye).normalized();
+    if (f.lengthSq() <= 1e-12f)
+      f = Vec3::forward();
+
+    Vec3 r = f.cross(up);
+    if (r.lengthSq() <= 1e-12f)
+    {
+      const Vec3 fallback_up = (fabsf(f.y) < 0.9f) ? Vec3::up() : Vec3{0.0f, 0.0f, -1.0f};
+      r = f.cross(fallback_up);
+    }
+
+    r = r.normalized();
     const Vec3 u = r.cross(f);
 
     Mat4 res{};

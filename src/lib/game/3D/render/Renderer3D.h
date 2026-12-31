@@ -302,12 +302,7 @@ namespace pixeler
       uint16_t tex_h;
       uint8_t shade_u8;
       RenderMode mode;
-      bool has_transparency;
-      bool is_translucent;
-      bool use_fog;
-      bool is_textured;
-      bool is_gouraud;
-      bool pow2_tex;
+      uint8_t flags;
     };
 
     struct LocalPointLight
@@ -318,6 +313,7 @@ namespace pixeler
       float inv_radius;
       float intensity;
       float spot_cos_outer;
+      float spot_cos_outer_sq;
       float spot_inv_range;
       float r;
       float g;
