@@ -61,7 +61,7 @@ namespace pixeler
 
     if (_status == Status::IDLE)
     {
-      if (_frame_pending && !_vm.isPainting() && millis() - _last_present > UI_UPDATE_DELAY)
+      if (_frame_pending && !_vm.isPainting() && millis() - _last_present > UPDATE_DELAY)
         presentFrame();
       delay(1);
       _yield_time = millis();
@@ -137,7 +137,7 @@ namespace pixeler
   void JmeContext::update()
   {
     using Status = jme::Machine::Status;
-    if (_frame_pending && !_vm.isPainting() && millis() - _last_present > UI_UPDATE_DELAY)
+    if (_frame_pending && !_vm.isPainting() && millis() - _last_present > UPDATE_DELAY)
       presentFrame();
 
     if (_status == Status::IDLE)

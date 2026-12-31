@@ -9,9 +9,9 @@
 #define GRAPHICS_ENABLED  // Увімкнути підтримку графічного драйвера. Закоментуй, якщо в проєкті не використовується дисплей.
 #define DIRECT_DRAWING    // Увімкнути пряме малювання на дисплей замість буферу. Закоментуй, для формування зображення через буфер.
 
-#ifdef GRAPHICS_ENABLED
+#define UPDATE_DELAY 25  // Затримка (мс) між фреймами
 
-#define UI_UPDATE_DELAY 25  // Затримка (мс) між фреймами
+#ifdef GRAPHICS_ENABLED
 
 #ifndef DIRECT_DRAWING
 #define DOUBLE_BUFFERRING  // Подвійна буферизація. Працює тільки за наявності PSRAM. Інакше буде викликано рестарт МК

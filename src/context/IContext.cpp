@@ -14,7 +14,7 @@ namespace pixeler
 
     if (loop())
     {
-      if ((millis() - _upd_time) > UI_UPDATE_DELAY)
+      if ((millis() - _upd_time) > UPDATE_DELAY)
       {
         _upd_time = millis();
 
