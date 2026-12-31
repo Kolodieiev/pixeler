@@ -5,11 +5,12 @@
 #include "batt_charger/BattChargerContext.h"
 #include "batt_test/BattTestContext.h"
 #include "context/menu/MenuContext.h"
+#include "context/receiver/ReceiverContext.h"
 #include "widget/layout/EmptyLayout.h"
 #include "widget/menu/item/MenuItem.h"
 
 static constexpr const char* APP_NAMES[] = {
-    "Тест акумуляторів", "Зарядник акумуляторів", "Сканер I2C", "UART-монітор"};
+    "Тест акумуляторів", "Зарядник акумуляторів", "Сканер I2C", "UART-монітор", "Радіоприймач"};
 static constexpr uint16_t HEADER_H = DISPLAY_CUTOUT > 24 ? DISPLAY_CUTOUT : 26;
 static constexpr uint16_t BOTTOM_MARGIN = DISPLAY_CUTOUT > 0 ? DISPLAY_CUTOUT : DISPLAY_PADDING;
 static constexpr uint16_t SAFE_X = DISPLAY_CUTOUT > 0 ? DISPLAY_CUTOUT : DISPLAY_PADDING;
@@ -112,6 +113,10 @@ void AppsContext::ok()
 
     case ID_ITEM_UART:
       context = new PortContext(PortContext::UART_MONITOR);
+      break;
+
+    case ID_ITEM_RECEIVER:
+      context = new ReceiverContext();
       break;
 
     default:

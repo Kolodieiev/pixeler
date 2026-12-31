@@ -27,6 +27,7 @@ private:
     ID_ITEM_BATT_CHARGER,
     ID_ITEM_I2C,
     ID_ITEM_UART,
+    ID_ITEM_RECEIVER,
   };
 
   pixeler::FixedMenu* _menu;
