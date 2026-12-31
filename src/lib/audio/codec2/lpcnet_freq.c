@@ -45,7 +45,7 @@
 /* FFT bin index of centre of each band, assuming an 80 sample time
    domain window (5ms at 16 kHz), which results in 40 samples in the
    positive freq side of the FFT. */
-static float eband5ms[] = {0,  1,  2,  3,  4,  5,  6,  7,  8,
+static const float eband5ms[] = {0,  1,  2,  3,  4,  5,  6,  7,  8,
                            10, 12, 14, 16, 20, 24, 28, 34, 40};
 
 /* bandE[i] is the sum of energy in a triangular window centred on

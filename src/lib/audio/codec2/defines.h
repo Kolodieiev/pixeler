@@ -93,6 +93,10 @@ typedef struct {
 
 /* describes each codebook  */
 
+#if defined(ESP_PLATFORM) && !defined(__EMBEDDED__)
+#define __EMBEDDED__
+#endif
+
 struct lsp_codebook {
   int k;            /* dimension of vector	*/
   int log2m;        /* number of bits in m	*/

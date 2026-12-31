@@ -17,7 +17,7 @@ extern char *__heap_end;
 register char *sp asm("sp");
 #endif
 
-#if defined(__EMBEDDED__)
+#if defined(__EMBEDDED__) && !defined(ESP_PLATFORM)
 extern void *codec2_malloc(size_t size);
 extern void *codec2_calloc(size_t nmemb, size_t size);
 extern void codec2_free(void *ptr);
@@ -25,7 +25,7 @@ extern void codec2_free(void *ptr);
 #define codec2_malloc(size) (malloc(size))
 #define codec2_calloc(nmemb, size) (calloc(nmemb, size))
 #define codec2_free(ptr) (free(ptr))
-#endif  // defined(__EMBEDDED__)
+#endif  // defined(__EMBEDDED__) && !defined(ESP_PLATFORM)
 
 static inline void *DEBUG_MALLOC(const char *func, size_t size) {
   void *ptr = codec2_malloc(size);
