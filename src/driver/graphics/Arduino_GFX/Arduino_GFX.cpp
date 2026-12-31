@@ -801,7 +801,8 @@ void Arduino_GFX::drawArc(int16_t x, int16_t y, int16_t r1, int16_t r2, float st
     end = 360.0f;
   }
   writeFillArcHelper(x, y, r1, r1, start, end, color);
-  writeFillArcHelper(x, y, r2, r2, start, end, color);
+  if (r2 != r1)
+    writeFillArcHelper(x, y, r2, r2, start, end, color);
   endWrite();
 }
 
@@ -1927,22 +1928,35 @@ uint32_t Arduino_GFX::drawCircularText(const char* str, uint16_t radius, int16_t
     const int32_t right = min(int32_t(_max_text_x), int32_t(floorf(gx + dx)));
     const int32_t top = max(int32_t(_min_text_y), int32_t(ceilf(gy - dy)));
     const int32_t bottom = min(int32_t(_max_text_y), int32_t(floorf(gy + dy)));
+    const float inv_sx = 1.0f / textsize_x;
+    const float inv_sy = 1.0f / textsize_y;
+    const float c_u = c * inv_sx;
+    const float s_u = s * inv_sx;
+    const float c_v = c * inv_sy;
+    const float s_v = s * inv_sy;
+    const float half_cw = _u8g2_char_width * 0.5f;
+    const float half_ch = _u8g2_char_height * 0.5f;
     for (int32_t y = top; y <= bottom; ++y)
     {
-      float u = (left - gx) * c + (y - gy) * s + w * 0.5f;
-      float v = (y - gy) * c - (left - gx) * s + h * 0.5f;
+      float u = (left - gx) * c_u + (y - gy) * s_u + half_cw;
+      float v = (y - gy) * c_v - (left - gx) * s_v + half_ch;
 #ifdef DIRECT_DRAWING
       int32_t run_length = 0;
       // One extra column closes a run that reaches the right edge.
-      for (int32_t x = left; x <= right + 1; ++x, u += c, v -= s)
+      for (int32_t x = left; x <= right + 1; ++x, u += c_u, v -= s_v)
       {
-        if (x <= right && u >= 0 && u < w && v >= 0 && v < h)
+        if (x <= right && u >= 0 && v >= 0)
         {
-          const int32_t bit = (int32_t(v) / textsize_y) * _u8g2_char_width + int32_t(u) / textsize_x;
-          if (mask[bit >> 3] & (1 << (bit & 7)))
+          const int32_t ui = int32_t(u);
+          const int32_t vi = int32_t(v);
+          if (ui < _u8g2_char_width && vi < _u8g2_char_height)
           {
-            ++run_length;
-            continue;
+            const int32_t bit = vi * _u8g2_char_width + ui;
+            if (mask[bit >> 3] & (1 << (bit & 7)))
+            {
+              ++run_length;
+              continue;
+            }
           }
         }
 
@@ -1954,12 +1968,17 @@ uint32_t Arduino_GFX::drawCircularText(const char* str, uint16_t radius, int16_t
         run_length = 0;
       }
 #else
-      for (int32_t x = left; x <= right; ++x, u += c, v -= s)
+      for (int32_t x = left; x <= right; ++x, u += c_u, v -= s_v)
       {
-        if (u < 0 || u >= w || v < 0 || v >= h)
+        if (u < 0 || v < 0)
           continue;
 
-        const int32_t bit = (int32_t(v) / textsize_y) * _u8g2_char_width + int32_t(u) / textsize_x;
+        const int32_t ui = int32_t(u);
+        const int32_t vi = int32_t(v);
+        if (ui >= _u8g2_char_width || vi >= _u8g2_char_height)
+          continue;
+
+        const int32_t bit = vi * _u8g2_char_width + ui;
         if (mask[bit >> 3] & (1 << (bit & 7)))
           writePixel(x, y, textcolor);
       }
