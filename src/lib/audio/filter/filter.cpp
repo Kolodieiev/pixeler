@@ -33,6 +33,21 @@ void upsampleX2(const int16_t* in_buff, int16_t* out_buff, size_t in_size)
   }
 }
 
+void upsampleX2Linear(const int16_t* in_buff, int16_t* out_buff, size_t in_size, int16_t& prev_sample)
+{
+  int32_t prev = prev_sample;
+
+  for (size_t i = 0; i < in_size; ++i)
+  {
+    const int32_t curr = in_buff[i];
+    *out_buff++ = static_cast<int16_t>((prev + curr) >> 1);
+    *out_buff++ = static_cast<int16_t>(curr);
+    prev = curr;
+  }
+
+  prev_sample = static_cast<int16_t>(prev);
+}
+
 void volume(int16_t* in_buff, size_t in_size, int16_t gain_db)
 {
   if (gain_db == 0 || in_size == 0u)
@@ -84,6 +99,73 @@ void HighPassFilter::init(float cutoff_freq, uint32_t sample_rate)
 }
 
 void HighPassFilter::filter(int16_t* buffer, size_t buffer_size)
+{
+  float lx1 = x1;
+  float lx2 = x2;
+  float ly1 = y1;
+  float ly2 = y2;
+
+  const float la0 = a0;
+  const float la1 = a1;
+  const float la2 = a2;
+  const float lb1 = b1;
+  const float lb2 = b2;
+
+  for (size_t i = 0; i < buffer_size; ++i)
+  {
+    const float x0 = static_cast<float>(buffer[i]);
+    const float y0 = la0 * x0 + la1 * lx1 + la2 * lx2 - lb1 * ly1 - lb2 * ly2;
+
+    if (y0 > SAMPLE_MAX_F)
+      buffer[i] = INT16_MAX;
+    else if (y0 < SAMPLE_MIN_F)
+      buffer[i] = INT16_MIN;
+    else
+      buffer[i] = static_cast<int16_t>(y0);
+
+    lx2 = lx1;
+    lx1 = x0;
+    ly2 = ly1;
+    ly1 = y0;
+  }
+
+  x1 = lx1;
+  x2 = lx2;
+  y1 = ly1;
+  y2 = ly2;
+}
+
+LowPassFilter::LowPassFilter()
+{
+  init();
+}
+
+void LowPassFilter::init(float cutoff_freq, uint32_t sample_rate)
+{
+  if (sample_rate == 0u || cutoff_freq <= 0.0f || cutoff_freq >= static_cast<float>(sample_rate) * 0.5f)
+  {
+    log_e("Некоректні параметри LowPassFilter: cutoff=%.2f, sample_rate=%lu", cutoff_freq, static_cast<unsigned long>(sample_rate));
+    return;
+  }
+
+  const float omega = TWO_PI_F * cutoff_freq / static_cast<float>(sample_rate);
+  const float cos_omega = cosf(omega);
+  const float sin_omega = sinf(omega);
+  const float alpha = sin_omega / (2.0f * BUTTERWORTH_Q);
+
+  const float inv_a0 = 1.0f / (1.0f + alpha);
+  const float b0 = (1.0f - cos_omega) * 0.5f;
+
+  a0 = b0 * inv_a0;
+  a1 = (1.0f - cos_omega) * inv_a0;
+  a2 = a0;
+  b1 = (-2.0f * cos_omega) * inv_a0;
+  b2 = (1.0f - alpha) * inv_a0;
+
+  x1 = x2 = y1 = y2 = 0.0f;
+}
+
+void LowPassFilter::filter(int16_t* buffer, size_t buffer_size)
 {
   float lx1 = x1;
   float lx2 = x2;
