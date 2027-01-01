@@ -126,7 +126,7 @@ private:
   //
   void showResultToast(bool result);
   //
-  void createNotificationObj();
+  Notification* createNotificationObj(const String& msg);
   //
   void runServerInBg();
   void executeScript();
@@ -146,7 +146,6 @@ private:
   std::vector<String> _breadcrumbs;
 
   LuaContext* _lua_context{nullptr};
-  Notification* _notification{nullptr};
   Image* _lua_img{nullptr};
   Label* _msg_lbl{nullptr};
   Image* _qr_img{nullptr};

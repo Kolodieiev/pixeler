@@ -56,8 +56,7 @@ bool FilesContext::loop()
       if (!msg.equals(""))
       {
         _mode = MODE_NOTIFICATION;
-        _notification->setMsgText(msg);
-        showNotification(_notification);
+        showNotification(createNotificationObj(msg));
       }
       else
       {
@@ -104,8 +103,6 @@ FilesContext::FilesContext()
     return;
   }
 
-  createNotificationObj();
-
   _fs.onTaskDone(taskDone, this);
 
   _explorer.setShowHidden(SettingsManager::get("show_hidden", "files") == "1");
@@ -126,7 +123,6 @@ FilesContext::~FilesContext()
   delete _ico_img;
   delete _lua_context;
   delete _editor_context;
-  delete _notification;
   delete _preview_resource;
 }
 
@@ -1210,24 +1206,20 @@ void FilesContext::showResultToast(bool result)
     showToast(STR_FAIL, TOAST_LENGTH_SHORT);
 }
 
-void FilesContext::createNotificationObj()
+Notification* FilesContext::createNotificationObj(const String& msg)
 {
   const uint8_t H_MARGIN{20};
   const uint8_t V_MARGIN{35};
 
-  _notification = new Notification(1);
-  _notification->setWidth(UI_WIDTH - V_MARGIN);
-  _notification->setHeight(UI_HEIGHT - H_MARGIN);
-  _notification->setPos((UI_WIDTH - _notification->getWidth()) / 2, (UI_HEIGHT - _notification->getHeight()) / 2);
-  _notification->setBackColor(COLOR_DARKCYAN);
-
-  _notification->getLeftLbl()->setBackColor(COLOR_DARKCYAN);
-  _notification->getRightLbl()->setBackColor(COLOR_DARKCYAN);
-  _notification->getTitleLbl()->setBackColor(COLOR_DARKCYAN);
-  _notification->getMsgLbl()->setBackColor(COLOR_DARKCYAN);
-
-  _notification->setTitleText(STR_NOTIFICATION);
-  _notification->setRightText(STR_OK);
+  Notification* notification = new Notification(1);
+  notification->setWidth(UI_WIDTH - V_MARGIN);
+  notification->setHeight(UI_HEIGHT - H_MARGIN);
+  notification->center();
+  notification->setBackColor(COLOR_DARKCYAN);
+  notification->setTitleText(STR_NOTIFICATION);
+  notification->setRightText(STR_OK);
+  notification->setMsgText(msg);
+  return notification;
 }
 
 void FilesContext::runServerInBg()
@@ -1282,9 +1274,8 @@ void FilesContext::executeScript()
   if (!_lua_context->execScript(text_buf))
   {
     String msg = _lua_context->getMsg();
-    _notification->setMsgText(msg);
     _mode = MODE_NOTIFICATION;
-    showNotification(_notification);
+    showNotification(createNotificationObj(msg));
     delete _lua_context;
     _lua_context = nullptr;
   }

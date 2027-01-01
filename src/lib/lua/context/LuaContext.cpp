@@ -146,8 +146,6 @@ namespace pixeler
     layout->setWidth(UI_WIDTH);
     layout->setHeight(UI_HEIGHT);
     setLayout(layout);
-
-    _notification = new Notification(1);
 #endif
     setCpuFrequency(FREQ_MAX);
     _self = this;
@@ -168,8 +166,6 @@ namespace pixeler
     }
 
     drainAllocPool();
-
-    delete _notification;
 
     for (size_t i = 0; i < _loaded_img_id.size(); ++i)
       _res.deleteResByID(_loaded_img_id[i]);
@@ -847,10 +843,12 @@ namespace pixeler
     if (arg_num == 1)
     {
       const char* notification_msg = luaL_checkstring(L, 1);
-      _self->_notification->setTitleText(STR_NOTIFICATION);
-      _self->_notification->setMsgText(notification_msg);
-      _self->_notification->setLeftText(emptyString);
-      _self->_notification->setRightText(STR_OK);
+      Notification* notification = new Notification(1);
+      notification->setTitleText(STR_NOTIFICATION);
+      notification->setMsgText(notification_msg);
+      notification->setLeftText(emptyString);
+      notification->setRightText(STR_OK);
+      _self->showNotification(notification);
     }
     else if (arg_num == 4)
     {
@@ -859,17 +857,13 @@ namespace pixeler
       const char* n_left = luaL_checkstring(L, 3);
       const char* n_rigt = luaL_checkstring(L, 4);
 
-      _self->_notification->setTitleText(n_title);
-      _self->_notification->setMsgText(n_msg);
-      _self->_notification->setLeftText(n_left);
-      _self->_notification->setRightText(n_rigt);
+      Notification* notification = new Notification(1);
+      notification->setTitleText(n_title);
+      notification->setMsgText(n_msg);
+      notification->setLeftText(n_left);
+      notification->setRightText(n_rigt);
+      _self->showNotification(notification);
     }
-    else
-    {
-      return 0;
-    }
-
-    _self->showNotification(_self->_notification);
 
 #else
     int stack_msg_pos{0};

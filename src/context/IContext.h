@@ -174,16 +174,16 @@ namespace pixeler
     uint16_t getCenterY(const IWidget* widget) const;
 
     /**
-     * @brief Відображає віджет Notification для поточного макету.
+     * @brief Відображає віджет Notification поверх поточного макету.
+     * Контекст бере віджет у власність. Попередній віджет (якщо був) видаляється.
+     * Передання nullptr еквівалентне виклику hideNotification().
      *
-     * @param notification Вказівник на віджет
+     * @param notification Вказівник на віджет, створений оператором new, або nullptr.
      */
     void showNotification(Notification* notification);
 
     /**
-     * @brief Прибирає віджет Notification з відображення у макеті.
-     * Пам'ять, яку займає об'єкт віджета не буде звільнено автоматично.
-     *
+     * @brief Приховує та видаляє поточний віджет Notification.
      */
     void hideNotification();
 

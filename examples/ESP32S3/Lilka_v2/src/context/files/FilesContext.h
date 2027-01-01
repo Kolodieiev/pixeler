@@ -366,7 +366,6 @@ private:
 
   LuaContext* _lua_context{nullptr};
   EditorContext* _editor_context{nullptr};
-  Notification* _script_notice{nullptr};
   Image* _ico_audio{nullptr};
   Image* _ico_txt{nullptr};
   Image* _ico_img{nullptr};

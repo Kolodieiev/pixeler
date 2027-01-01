@@ -105,6 +105,7 @@ namespace pixeler
 
     vQueueDelete(_task_queue);
 
+    delete _notification;
     delete _layout;
     delete _toast_label;
   }
@@ -217,12 +218,28 @@ namespace pixeler
 
   void IContext::showNotification(Notification* notification)
   {
+    if (!notification)
+    {
+      hideNotification();
+      return;
+    }
+
+    if (_notification == notification)
+      return;
+
+    const bool had_notification = (_notification != nullptr);
+    delete _notification;
     _notification = notification;
+
+    if (had_notification && _layout)
+      _layout->drawForced();
   }
 
   void IContext::hideNotification()
   {
+    delete _notification;
     _notification = nullptr;
+
     if (_layout)
       _layout->drawForced();
   }

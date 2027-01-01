@@ -288,7 +288,6 @@ FilesContext::~FilesContext()
   delete _ico_jar;
   delete _lua_context;
   delete _editor_context;
-  delete _script_notice;
   free(_qr_img_buff);
   delete _preview_resource;
 }
@@ -1118,8 +1117,6 @@ void FilesContext::handleNotificationInput()
     return;
 
   hideNotification();
-  delete _script_notice;
-  _script_notice = nullptr;
   _state_handler = &FilesContext::handleNavigationInput;
 }
 
@@ -1485,24 +1482,17 @@ void FilesContext::showResultToast(bool result)
 
 void FilesContext::showScriptMessage(const String& message)
 {
-  _script_notice = new Notification(CHILD_ID);
-  _script_notice->setWidth(UI_WIDTH - NOTICE_WIDTH_REDUCTION);
-  _script_notice->setHeight(UI_HEIGHT - NOTICE_HEIGHT_REDUCTION);
-  _script_notice->setPos(NOTICE_WIDTH_REDUCTION / 2, NOTICE_HEIGHT_REDUCTION / 2);
-  _script_notice->setBackColor(THEME_NOTICE_BACK);
-  _script_notice->setBorderColor(THEME_CONTEXT_BORDER);
-
-  for (Label* label : {_script_notice->getLeftLbl(), _script_notice->getRightLbl(),
-                       _script_notice->getTitleLbl(), _script_notice->getMsgLbl()})
-  {
-    label->setBackColor(THEME_NOTICE_BACK);
-    label->setTextColor(THEME_TEXT);
-  }
-
-  _script_notice->setTitleText(STR_NOTIFICATION);
-  _script_notice->setRightText(STR_OK);
-  _script_notice->setMsgText(message);
-  showNotification(_script_notice);
+  Notification* script_notice = new Notification(CHILD_ID);
+  script_notice->setWidth(UI_WIDTH - NOTICE_WIDTH_REDUCTION);
+  script_notice->setHeight(UI_HEIGHT - NOTICE_HEIGHT_REDUCTION);
+  script_notice->center();
+  script_notice->setBackColor(THEME_NOTICE_BACK);
+  script_notice->setBorderColor(THEME_CONTEXT_BORDER);
+  script_notice->setTextColor(THEME_TEXT);
+  script_notice->setTitleText(STR_NOTIFICATION);
+  script_notice->setRightText(STR_OK);
+  script_notice->setMsgText(message);
+  showNotification(script_notice);
   _state_handler = &FilesContext::handleNotificationInput;
 }
 

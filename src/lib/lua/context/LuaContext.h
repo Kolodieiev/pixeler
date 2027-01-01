@@ -151,7 +151,6 @@ namespace pixeler
     int _update_ref{LUA_NOREF};
 
     lua_State* _lua{nullptr};
-    Notification* _notification{nullptr};
 
     uint16_t _alloc_check_cnt{0};
     uint16_t _hook_counter{0};

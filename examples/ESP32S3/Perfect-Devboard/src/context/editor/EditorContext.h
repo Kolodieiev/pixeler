@@ -197,7 +197,6 @@ private:
   TextArea* _editor{nullptr};
   Keyboard* _keyboard{nullptr};
   FixedMenu* _menu{nullptr};
-  Notification* _shortcuts{nullptr};
   InputKeyboard _input_keyboard;
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
   static constexpr uint8_t USB_KEY_QUEUE_SIZE{16};

@@ -1,8 +1,9 @@
 /**
  * @file Notification.h
- * @brief Віджет для відображення багаторядкового повідомлення
- * @details Підтримує налаштування кольорів та тексту кнопок вибору, якщо потрібно.
- * Підтримує автоматичне перенесення тексту на новий рядок.
+ * @brief Віджет для відображення модального багаторядкового повідомлення поверх макета.
+ * @details Має готові розміри та центрування за замовчуванням, прозорий фон внутрішніх
+ * підписів, адаптивну верстку для 0, 1 або 2 кнопок, підтримку скруглення кутів,
+ * рамки, розділювачів та налаштування кольорів і шрифту.
  */
 
 #pragma once
@@ -24,8 +25,7 @@ namespace pixeler
 
     /**
      * @brief Викликає процедуру малювання віджета на дисплей.
-     * Якщо віджет не було змінено, він автоматично пропустить перемальовування.
-     *
+     * Перемальовується на кожному кадрі, щоб завжди залишатися поверх макета й інших віджетів.
      */
     virtual void onDraw() override;
 
@@ -69,9 +69,49 @@ namespace pixeler
     /**
      * @brief Встановлює текст правої кнопки повідомлення.
      *
-     * @param str
+     * @param str Текст правої кнопки.
      */
     void setRightText(const String& str);
+
+    /**
+     * @brief Встановлює колір тексту для всіх внутрішніх підписів повідомлення.
+     *
+     * @param color Колір тексту у форматі RGB565.
+     */
+    void setTextColor(uint16_t color);
+
+    /**
+     * @brief Встановлює шрифт для всіх внутрішніх підписів повідомлення.
+     *
+     * @param font Вказівник на шрифт.
+     */
+    void setFont(const uint8_t* font);
+
+    /**
+     * @brief Встановлює горизонтальний внутрішній відступ основного тексту повідомлення.
+     *
+     * @param padding Відступ у пікселях.
+     */
+    void setPadding(uint8_t padding);
+
+    /**
+     * @brief Встановлює колір горизонтальних розділювачів під заголовком і над кнопками.
+     *
+     * @param color Колір лінії у форматі RGB565.
+     */
+    void setDividerColor(uint16_t color);
+
+    /**
+     * @brief Вмикає або вимикає відображення горизонтальних розділювачів.
+     *
+     * @param state true - малювати розділювачі, false - приховати.
+     */
+    void setShowDividers(bool state);
+
+    /**
+     * @brief Центрує віджет на дисплеї відповідно до його поточних ширини та висоти.
+     */
+    void center();
 
     /**
      * @brief Повертає вказівник на віджет заголовка повідомлення.
@@ -81,7 +121,7 @@ namespace pixeler
     Label* getTitleLbl();
 
     /**
-     * @brief Повертає вказівник на віджет освного тексту повідомлення.
+     * @brief Повертає вказівник на віджет основного тексту повідомлення.
      *
      * @return Label*
      */
@@ -104,8 +144,6 @@ namespace pixeler
   private:
     using IWidget::getFocusBackColor;
     using IWidget::removeFocus;
-    using IWidget::setBorder;
-    using IWidget::setCornerRadius;
     using IWidget::setFocus;
     using IWidget::setFocusBackColor;
     using IWidget::setVisibility;
@@ -114,5 +152,8 @@ namespace pixeler
     Label* _msg_lbl{nullptr};
     Label* _left_lbl{nullptr};
     Label* _right_lbl{nullptr};
+    uint16_t _divider_color{COLOR_ORANGE};
+    uint8_t _padding{0};
+    bool _show_dividers{false};
   };
 }  // namespace pixeler
