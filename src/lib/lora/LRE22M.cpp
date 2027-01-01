@@ -401,6 +401,7 @@ namespace pixeler
     _dio1_triggered.store(false, std::memory_order_relaxed);
 
     setRfSwitch(true, false);
+    delay(2);
 
     const uint32_t tx_timeout_ms = calcTxTimeoutMs(len);
     uint32_t hw_steps = tx_timeout_ms * HW_TIMEOUT_STEPS_PER_MS;
@@ -679,11 +680,20 @@ namespace pixeler
 
   void LRE22M::setRfSwitch(bool tx_en, bool rx_en) const
   {
-    if (_pins.pin_txen >= 0)
-      digitalWrite(_pins.pin_txen, tx_en ? HIGH : LOW);
+    if (!tx_en && _pins.pin_txen >= 0)
+      digitalWrite(_pins.pin_txen, LOW);
 
-    if (_pins.pin_rxen >= 0)
-      digitalWrite(_pins.pin_rxen, rx_en ? HIGH : LOW);
+    if (!rx_en && _pins.pin_rxen >= 0)
+      digitalWrite(_pins.pin_rxen, LOW);
+
+    if (tx_en && rx_en)
+      return;
+
+    if (tx_en && _pins.pin_txen >= 0)
+      digitalWrite(_pins.pin_txen, HIGH);
+
+    if (rx_en && _pins.pin_rxen >= 0)
+      digitalWrite(_pins.pin_rxen, HIGH);
   }
 
   bool LRE22M::enterRx()
