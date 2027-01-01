@@ -11,10 +11,6 @@
 
 // #define EXT_INPUT  // Увімкнути підтримку допоміжного МК для зчитування стану вводу по I2C.
 
-#ifdef EXT_INPUT
-#define EXT_INPUT_B_NUM 1  // Кількість байт(які будуть прочитані по I2C) що містять інформацію про стан кнопок. 1 байт == 8 кнопок.
-#endif
-
 // ---------------------------------------------------------------------------------------------------------------------------
 
 // #define TOUCHSCREEN_SUPPORT  // Увімкнути підтримку сенсорного екрану
@@ -56,25 +52,29 @@ namespace pixeler
   enum BtnID : uint8_t
   {
     BTN_OK = 5,
-    BTN_BACK = 6,
+    BTN_BACK = 9,
     BTN_LEFT = 39,
     BTN_RIGHT = 40,
     BTN_UP = 38,
-    BTN_DOWN = 41
+    BTN_DOWN = 41,
+    BTN_R_UP = 10,
+    BTN_R_DOWN = 6
   };
 }  // namespace pixeler
 
 // Макрос з ініціалізацією пінів. Між фігурними дужками потрібно додати ініціалізацію пінів, як показано нижче
 // Де Button(uint8_t btn_id, bool is_touch)
 
-#define BUTTONS_TMPL                         \
-  {                                          \
-      {BTN_OK, Button(BTN_OK, false)},       \
-      {BTN_BACK, Button(BTN_BACK, false)},   \
-      {BTN_LEFT, Button(BTN_LEFT, false)},   \
-      {BTN_RIGHT, Button(BTN_RIGHT, false)}, \
-      {BTN_UP, Button(BTN_UP, false)},       \
-      {BTN_DOWN, Button(BTN_DOWN, false)},   \
+#define BUTTONS_TMPL                           \
+  {                                            \
+      {BTN_OK, Button(BTN_OK, false)},         \
+      {BTN_BACK, Button(BTN_BACK, false)},     \
+      {BTN_LEFT, Button(BTN_LEFT, false)},     \
+      {BTN_RIGHT, Button(BTN_RIGHT, false)},   \
+      {BTN_UP, Button(BTN_UP, false)},         \
+      {BTN_DOWN, Button(BTN_DOWN, false)},     \
+      {BTN_R_UP, Button(BTN_R_UP, false)},     \
+      {BTN_R_DOWN, Button(BTN_R_DOWN, false)}, \
   }
 
 // ---------------------------------------------------------------------------------------------------------------------------

@@ -32,7 +32,19 @@ namespace pixeler
   void Input::__init()
   {
 #ifdef EXT_INPUT
-    _ext_input.init();
+    uint8_t ext_input_size = 0;
+
+    if (!_buttons.empty())
+    {
+      uint8_t max_btn_pos = 0;
+      for (const auto& btn : _buttons)
+        if (btn.first > max_btn_pos)
+          max_btn_pos = btn.first;
+
+      ext_input_size = (max_btn_pos / 8u) + 1u;
+    }
+
+    _ext_input.init(ext_input_size);
 #endif  // EXT_INPUT
 
 #ifdef TOUCHSCREEN_SUPPORT

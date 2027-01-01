@@ -9,10 +9,6 @@
 
 // #define EXT_INPUT  // Якщо стан кнопок зчитується з іншого МК по шині I2C.
 
-#ifdef EXT_INPUT
-#define EXT_INPUT_B_NUM 1  // Кількість байт(які будуть прочитані по I2C) що містять інформацію про стан кнопок. 1 байт == 8 кнопок.
-#endif
-
 // #define TOUCHSCREEN_SUPPORT  // Увімкнути підтримку сенсорного екрану
 
 #ifdef TOUCHSCREEN_SUPPORT
