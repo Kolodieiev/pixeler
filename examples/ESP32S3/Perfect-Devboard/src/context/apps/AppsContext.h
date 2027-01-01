@@ -28,6 +28,7 @@ private:
     ID_ITEM_I2C,
     ID_ITEM_UART,
     ID_ITEM_RECEIVER,
+    ID_ITEM_LORA_WT,
   };
 
   pixeler::FixedMenu* _menu;
