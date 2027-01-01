@@ -3,7 +3,7 @@
 Modular C++20 graphics, UI, and firmware framework for **ESP32**, **ESP32-S3**, **ESP32-S31**, and **ESP32-P4** microcontrollers (Arduino / pioarduino on FreeRTOS).
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.1.0-informational.svg)](library.json)
+[![Version](https://img.shields.io/badge/version-1.1.1-informational.svg)](library.json)
 [![Targets](https://img.shields.io/badge/targets-ESP32%20%7C%20S3%20%7C%20S31%20%7C%20P4-4c566a.svg)](examples/)
 
 [English](#english) | [Українська](#українська) | [Documentation](docs/) | [Examples](examples/) | [PC Simulator (pixeler4pc)](https://github.com/Kolodieiev/pixeler4pc)
