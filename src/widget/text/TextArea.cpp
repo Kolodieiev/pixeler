@@ -1055,18 +1055,63 @@ namespace pixeler
     uint32_t added_chars{0u};
     uint32_t added_nl{0u};
 
-    for (size_t i{0u}; i < byte_len; ++i)
+    size_t i{0u};
+    while (i < byte_len)
     {
-      const char c = text[i];
-      if (c == '\r' || c == '\0')
+      const uint8_t b0 = static_cast<uint8_t>(text[i]);
+      if (b0 <= 0x7Fu)
+      {
+        if (b0 != '\r' && b0 != '\0')
+        {
+          ++clean_len;
+          ++added_chars;
+          if (b0 == '\n')
+            ++added_nl;
+        }
+        ++i;
         continue;
+      }
 
-      ++clean_len;
-      if (c == '\n')
-        ++added_nl;
+      uint8_t seq_len{0u};
+      if (b0 >= 0xC2u && b0 <= 0xDFu)
+      {
+        if (i + 1u < byte_len && (static_cast<uint8_t>(text[i + 1u]) & 0xC0u) == 0x80u)
+          seq_len = 2u;
+      }
+      else if (b0 >= 0xE0u && b0 <= 0xEFu)
+      {
+        if (i + 2u < byte_len)
+        {
+          const uint8_t b1 = static_cast<uint8_t>(text[i + 1u]);
+          const uint8_t b2 = static_cast<uint8_t>(text[i + 2u]);
+          if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u &&
+              !(b0 == 0xE0u && b1 < 0xA0u) && !(b0 == 0xEDu && b1 > 0x9Fu))
+            seq_len = 3u;
+        }
+      }
+      else if (b0 >= 0xF0u && b0 <= 0xF4u)
+      {
+        if (i + 3u < byte_len)
+        {
+          const uint8_t b1 = static_cast<uint8_t>(text[i + 1u]);
+          const uint8_t b2 = static_cast<uint8_t>(text[i + 2u]);
+          const uint8_t b3 = static_cast<uint8_t>(text[i + 3u]);
+          if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u && (b3 & 0xC0u) == 0x80u &&
+              !(b0 == 0xF0u && b1 < 0x90u) && !(b0 == 0xF4u && b1 > 0x8Fu))
+            seq_len = 4u;
+        }
+      }
 
-      if ((static_cast<uint8_t>(c) & 0xC0u) != 0x80u)
-        ++added_chars;
+      if (seq_len == 0u)
+      {
+        log_e("TextArea: некоректна послідовність UTF-8");
+        clearText();
+        return false;
+      }
+
+      clean_len += seq_len;
+      ++added_chars;
+      i += seq_len;
     }
 
     if (clean_len == 0u)
