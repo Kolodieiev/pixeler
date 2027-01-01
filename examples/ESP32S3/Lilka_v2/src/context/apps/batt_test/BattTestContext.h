@@ -3,7 +3,7 @@
 #include "bus/I2C_Bus.h"
 #include "context/IContext.h"
 #include "lib/ina/219/INA219.h"
-#include "context/InputKeyboard.h"
+#include "context/KeyboardAdapter.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/spinbox/SpinBox.h"
 #include "widget/text/Label.h"
@@ -222,7 +222,7 @@ private:
   pixeler::Label* _prof_hint_lbl{nullptr};
 
   pixeler::TextBox* _profile_name_tb{nullptr};
-  InputKeyboard _input_keyboard;
+  KeyboardAdapter _input_keyboard;
   pixeler::Keyboard* _keyboard{nullptr};
 
   pixeler::SpinBox* _spinbox{nullptr};

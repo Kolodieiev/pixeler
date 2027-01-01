@@ -2,7 +2,7 @@
 
 #include <stdio.h>
 
-#include "../InputKeyboard.h"
+#include "../KeyboardAdapter.h"
 #include "context/IContext.h"
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
 #include "driver/usb/UsbTypes.h"
@@ -202,7 +202,7 @@ private:
   TextArea* _editor{nullptr};
   Keyboard* _keyboard{nullptr};
   FixedMenu* _menu{nullptr};
-  InputKeyboard _input_keyboard;
+  KeyboardAdapter _input_keyboard;
 #if defined(KEYBOARD_SUPPORT) && !defined(CONFIG_IDF_TARGET_ESP32)
   static constexpr uint8_t USB_KEY_QUEUE_SIZE{16};
   portMUX_TYPE _kb_lock = portMUX_INITIALIZER_UNLOCKED;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../InputKeyboard.h"
+#include "../../KeyboardAdapter.h"
 #include "context/IContext.h"
 #include "widget/text/TextBox.h"
 
@@ -43,7 +43,7 @@ private:
   Keyboard* _keyboard{nullptr};
   TextBox* _dialog_txt{nullptr};
 
-  InputKeyboard _input_keyboard;
+  KeyboardAdapter _input_keyboard;
   bool _is_ssid_edit = true;
 
   Mode _mode = MODE_MAIN;

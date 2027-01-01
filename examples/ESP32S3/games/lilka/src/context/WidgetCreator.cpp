@@ -1,6 +1,6 @@
 #include "WidgetCreator.h"
 
-#include "InputKeyboard.h"
+#include "KeyboardAdapter.h"
 
 static constexpr uint16_t DEFAULT_WIDGET_ID = 1;
 static constexpr uint8_t ITEM_TEXT_PADDING = 3;
@@ -62,17 +62,17 @@ Label* WidgetCreator::getStatusMsgLable(uint16_t id, const String& text, uint8_t
 
 Keyboard* WidgetCreator::getEditorKeyboard(uint16_t id, bool ukrainian, bool uppercase, bool symbols)
 {
-  return InputKeyboard().createEditor(id, ukrainian, uppercase, symbols);
+  return KeyboardAdapter().createEditor(id, ukrainian, uppercase, symbols);
 }
 
 Keyboard* WidgetCreator::getStandardEnKeyboard(uint16_t id)
 {
-  return InputKeyboard().createDialog(id);
+  return KeyboardAdapter().createDialog(id);
 }
 
 Keyboard* WidgetCreator::getCapsdEnKeyboard(uint16_t id)
 {
-  return InputKeyboard().createDialog(id, true);
+  return KeyboardAdapter().createDialog(id, true);
 }
 
 Label* WidgetCreator::getWindowHeader(uint16_t id, const String& text)

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../InputKeyboard.h"
+#include "../KeyboardAdapter.h"
 #include "context/IContext.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/scrollbar/ScrollBar.h"
@@ -112,7 +112,7 @@ private:
    */
   bool saveBuffer(const char* path) const;
 
-  InputKeyboard _input_keyboard;
+  KeyboardAdapter _input_keyboard;
   pixeler::Keyboard* _keyboard{nullptr};
   pixeler::TextBox* _filename{nullptr};
   pixeler::FixedMenu* _menu{nullptr};

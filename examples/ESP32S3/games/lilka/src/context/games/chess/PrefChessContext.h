@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../InputKeyboard.h"
+#include "../../KeyboardAdapter.h"
 #include "context/IContext.h"
 #include "widget/menu/FixedMenu.h"
 
@@ -46,6 +46,6 @@ namespace chess
     pixeler::Keyboard* _keyboard{nullptr};
     pixeler::TextBox* _field{nullptr};
     const char* _setting_key{nullptr};
-    InputKeyboard _input_keyboard;
+    KeyboardAdapter _input_keyboard;
   };
 }  // namespace chess

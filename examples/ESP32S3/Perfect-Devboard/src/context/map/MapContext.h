@@ -6,7 +6,7 @@
 
 #include <vector>
 
-#include "../InputKeyboard.h"
+#include "../KeyboardAdapter.h"
 #include "context/IContext.h"
 #include "lib/gps/GpsService.h"
 #include "lib/gps/Neo6m.h"
@@ -290,7 +290,7 @@ private:
   uint32_t _info_map_revision{0};
   uint32_t _new_point_x{0};
   uint32_t _new_point_y{0};
-  InputKeyboard _input_keyboard;
+  KeyboardAdapter _input_keyboard;
   uint16_t _selected_point{0};
   uint8_t _satellites_used{0};
   uint8_t _brightness{0};

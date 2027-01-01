@@ -1342,8 +1342,8 @@ void LoraWtContext::showTextInputScreen(TextInputPurpose purpose, const char* ti
 
 void LoraWtContext::handleTextInputState()
 {
-  const InputKeyboard::Action act = _input_keyboard.handleDialog(*_keyboard, *_textbox);
-  if (act == InputKeyboard::Action::CANCEL)
+  const KeyboardAdapter::Action act = _input_keyboard.handleDialog(*_keyboard, *_textbox);
+  if (act == KeyboardAdapter::Action::CANCEL)
   {
     if (_input_purpose == INPUT_PROFILE_NAME)
       showProfileEditScreen(_edit_mode);
@@ -1352,7 +1352,7 @@ void LoraWtContext::handleTextInputState()
     return;
   }
 
-  if (act != InputKeyboard::Action::SUBMIT)
+  if (act != KeyboardAdapter::Action::SUBMIT)
     return;
 
   String val = _textbox->getText();

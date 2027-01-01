@@ -120,13 +120,13 @@ namespace chess
   void PrefChessContext::handleDialogInput()
   {
     const auto action = _input_keyboard.handleDialog(*_keyboard, *_field);
-    if (action == InputKeyboard::Action::SUBMIT)
+    if (action == KeyboardAdapter::Action::SUBMIT)
     {
       const bool saved = SettingsManager::set(_setting_key, _field->getText(), STR_CHESS_GAME_DIR);
       showMainMenu();
       showToast(saved ? STR_SUCCESS : STR_FAIL);
     }
-    else if (action == InputKeyboard::Action::CANCEL)
+    else if (action == KeyboardAdapter::Action::CANCEL)
     {
       showMainMenu();
     }

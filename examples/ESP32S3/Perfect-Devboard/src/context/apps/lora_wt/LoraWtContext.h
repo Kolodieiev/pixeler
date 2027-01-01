@@ -16,7 +16,7 @@
 #include "WtProfile.h"
 #include "WtProfileTransfer.h"
 #include "context/IContext.h"
-#include "context/InputKeyboard.h"
+#include "context/KeyboardAdapter.h"
 #include "widget/menu/FixedMenu.h"
 #include "widget/scrollbar/ScrollBar.h"
 #include "widget/text/Label.h"
@@ -187,7 +187,7 @@ private:
   WtModuleLink _link;
   WtAudioPlayer _audio;
   WtProfileTransfer _transfer;
-  InputKeyboard _input_keyboard;
+  KeyboardAdapter _input_keyboard;
 
   WtProfile _active_profile;
   WtProfile _edit_profile;

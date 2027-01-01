@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../InputKeyboard.h"
+#include "../KeyboardAdapter.h"
 #include "context/IContext.h"
 #include "manager/WiFiManager.h"
 #include "widget/menu/FixedMenu.h"
@@ -129,5 +129,5 @@ private:
   StateHandler _state_handler{&WiFiContext::handleMain};
   bool _scan_list_pending{false};
 
-  InputKeyboard _input_keyboard;
+  KeyboardAdapter _input_keyboard;
 };

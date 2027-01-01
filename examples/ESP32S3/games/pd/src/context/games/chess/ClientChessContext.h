@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../InputKeyboard.h"
+#include "../../KeyboardAdapter.h"
 #include "IChessGameContext.h"
 #include "lib/game/online/GameClient.h"
 #include "manager/WiFiManager.h"
@@ -147,6 +147,6 @@ namespace chess
     pixeler::Label* _network_title{nullptr};
     pixeler::TextBox* _password{nullptr};
     pixeler::Keyboard* _keyboard{nullptr};
-    InputKeyboard _input_keyboard;
+    KeyboardAdapter _input_keyboard;
   };
 }  // namespace chess

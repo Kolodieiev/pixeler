@@ -184,7 +184,7 @@ namespace chess
   void ClientChessContext::handlePasswordInput()
   {
     const auto action = _input_keyboard.handleDialog(*_keyboard, *_password);
-    if (action == InputKeyboard::Action::SUBMIT)
+    if (action == KeyboardAdapter::Action::SUBMIT)
     {
       const String& ssid = _network_title->getText();
       if (_wifi.saveSSID(ssid, _password->getText()))
@@ -192,7 +192,7 @@ namespace chess
       else
         showToast(STR_FAIL);
     }
-    else if (action == InputKeyboard::Action::CANCEL)
+    else if (action == KeyboardAdapter::Action::CANCEL)
     {
       startScan();
     }

@@ -34,9 +34,9 @@ static constexpr char SHORTCUTS_MESSAGE[]{
     "OK + v / ^: Enter / Tab\n"
     "BACK + < / >: Undo / Del\n"
     "BACK + ^ / v: початок / кінець\n"
-    "R_UP: клавіатура\n"
-    "R_UP + ^ / <: регістр / мова\n"
-    "R_UP + > / v: символи / дубль\n"
+    "R_UP: регістр (Aa)\n"
+    "R_UP + < / >: мова / символи\n"
+    "R_UP + v: дублювати\n"
     "R_DN: меню редактора\n"
     "R_DN + ^ / >: виділ. / копіюв.\n"
     "R_DN + < / v: виріз. / встав."};
@@ -258,7 +258,7 @@ void EditorContext::handleEditingInput()
     return;
 #endif
 
-  using Action = InputKeyboard::Action;
+  using Action = KeyboardAdapter::Action;
   const Action action = _input_keyboard.readAction(_keyboard);
   switch (action)
   {
@@ -348,12 +348,6 @@ void EditorContext::handleEditingInput()
         else
           showToast(STR_FAIL);
       }
-      break;
-    case Action::TOGGLE_KEYBOARD:
-      if (_keyboard)
-        hideKeyboard();
-      else
-        showKeyboard();
       break;
     case Action::MENU:
       if (_keyboard)

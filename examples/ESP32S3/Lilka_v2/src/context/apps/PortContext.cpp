@@ -603,10 +603,10 @@ void PortContext::handleFilename()
 {
   const auto action = _input_keyboard.handleDialog(*_keyboard, *_filename, [](const String&, const String& key)
                                                    { return !strchr(STR_INVALID_FILENAME_CHARS, key[0]); });
-  if (action == InputKeyboard::Action::NONE)
+  if (action == KeyboardAdapter::Action::NONE)
     return;
 
-  if (action == InputKeyboard::Action::SUBMIT)
+  if (action == KeyboardAdapter::Action::SUBMIT)
   {
     const String& name = _filename->getText();
     if (name.isEmpty() || name.length() > 255 || name.endsWith(".") || name.endsWith(" ") ||

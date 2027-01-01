@@ -137,9 +137,9 @@ void WiFiContext::handleMenu()
 void WiFiContext::handlePassword()
 {
   const auto action = _input_keyboard.handleDialog(*_keyboard, *_pwd_txt);
-  if (action == InputKeyboard::Action::SUBMIT)
+  if (action == KeyboardAdapter::Action::SUBMIT)
     savePressed();
-  else if (action == InputKeyboard::Action::CANCEL)
+  else if (action == KeyboardAdapter::Action::CANCEL)
     showMainTmpl();
 }
 

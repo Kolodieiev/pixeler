@@ -954,9 +954,9 @@ void MapContext::handlePointInput()
 {
   const auto action = _input_keyboard.handleDialog(*_keyboard, *_input_box, [](const String& text, const String& key)
                                                    { return text.length() < MAX_POINT_NAME_LENGTH && key.length() == 1 && strchr(POINT_NAME_CHARS, key[0]); });
-  if (action == InputKeyboard::Action::CANCEL)
+  if (action == KeyboardAdapter::Action::CANCEL)
     showMenu();
-  else if (action == InputKeyboard::Action::SUBMIT)
+  else if (action == KeyboardAdapter::Action::SUBMIT)
     savePoint();
 }
 
@@ -1134,9 +1134,9 @@ void MapContext::handleCoordinateInput()
 {
   const auto action = _input_keyboard.handleDialog(*_keyboard, *_input_box, [](const String& text, const String& key)
                                                    { return text.length() < MAX_COORD_LENGTH && key.length() == 1 && strchr(COORDINATE_CHARS, key[0]); });
-  if (action == InputKeyboard::Action::CANCEL)
+  if (action == KeyboardAdapter::Action::CANCEL)
     showMenu();
-  else if (action == InputKeyboard::Action::SUBMIT)
+  else if (action == KeyboardAdapter::Action::SUBMIT)
     applyCoordinate();
 }
 

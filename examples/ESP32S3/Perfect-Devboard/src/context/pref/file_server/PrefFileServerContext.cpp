@@ -157,7 +157,7 @@ void PrefFileServerContext::update()
 {
   if (_mode == MODE_DIALOG)
   {
-    if (_input_keyboard.handleDialog(*_keyboard, *_dialog_txt) != InputKeyboard::Action::NONE)
+    if (_input_keyboard.handleDialog(*_keyboard, *_dialog_txt) != KeyboardAdapter::Action::NONE)
       hideDialog();
 
     return;

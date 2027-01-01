@@ -639,11 +639,11 @@ void FilesContext::handleDialogInput()
 {
   const auto action = _input_keyboard.handleDialog(*_keyboard, *_dialog_txt, [](const String&, const String& key)
                                                    { return !strchr(STR_INVALID_FILENAME_CHARS, key[0]); });
-  if (action == InputKeyboard::Action::NONE)
+  if (action == KeyboardAdapter::Action::NONE)
     return;
 
   bool saved = false;
-  if (action == InputKeyboard::Action::SUBMIT)
+  if (action == KeyboardAdapter::Action::SUBMIT)
   {
     const String& name = _dialog_txt->getText();
     if (_dialog_command == ID_ITEM_RENAME)
