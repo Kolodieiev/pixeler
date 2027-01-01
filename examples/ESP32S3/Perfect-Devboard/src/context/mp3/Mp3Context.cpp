@@ -1608,10 +1608,8 @@ void Mp3Context::update()
 
 bool Mp3Context::handleSeekInput()
 {
-  _input.setHoldLockTime(0);
-  const bool right_held = _input.isHolded(BtnID::BTN_RIGHT);
-  const bool left_held = _input.isHolded(BtnID::BTN_LEFT);
-  _input.setHoldLockTime(HOLD_LOCK_TIME_MS);
+  const bool right_held = _input.isHoldedRaw(BtnID::BTN_RIGHT);
+  const bool left_held = _input.isHoldedRaw(BtnID::BTN_LEFT);
 
   const int8_t direction = right_held ? 1 : left_held ? -1 :
                                                         0;

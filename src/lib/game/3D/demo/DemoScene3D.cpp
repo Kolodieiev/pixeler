@@ -374,15 +374,15 @@ namespace pixeler
 
         const float dt = _scene.getDeltaTime();
 
-        if (_input.isHolded(BtnID::BTN_LEFT))
+        if (_input.isHoldedRaw(BtnID::BTN_LEFT))
           _yaw += CAR_TURN_DEG_PER_SEC * dt;
-        else if (_input.isHolded(BtnID::BTN_RIGHT))
+        else if (_input.isHoldedRaw(BtnID::BTN_RIGHT))
           _yaw -= CAR_TURN_DEG_PER_SEC * dt;
 
         float move_dir = 0.0f;
-        if (_input.isHolded(BtnID::BTN_UP))
+        if (_input.isHoldedRaw(BtnID::BTN_UP))
           move_dir = 1.0f;
-        else if (_input.isHolded(BtnID::BTN_DOWN))
+        else if (_input.isHoldedRaw(BtnID::BTN_DOWN))
           move_dir = -1.0f;
 
         _transform.setRotation(0.0f, _yaw, 0.0f);
@@ -761,8 +761,6 @@ namespace pixeler
           _draw_dist{DEFAULT_DRAW_DIST},
           _fog_level{DEFAULT_FOG_LEVEL}
     {
-      _input.setHoldLockTime(0);
-
       _light.direction = SUN_DIR.normalized();
       _light.ambient = LIGHT_AMBIENT;
       _light.diffuse = LIGHT_DIFFUSE;
@@ -795,7 +793,6 @@ namespace pixeler
 
     DemoScene3D::~DemoScene3D()
     {
-      _input.setHoldLockTime(HOLD_LOCK_TIME_MS);
       _audio3d.clear();
       _sfx_player.clear();
       free(_water_pcm);
@@ -1417,29 +1414,29 @@ namespace pixeler
 
     void DemoScene3D::handleTuningInput()
     {
-      if (_input.isHolded(BtnID::BTN_OK))
+      if (_input.isHoldedRaw(BtnID::BTN_OK))
       {
         _ok_was_down = true;
         const float dt = getDeltaTime();
         bool changed = false;
 
-        if (_input.isHolded(BtnID::BTN_UP))
+        if (_input.isHoldedRaw(BtnID::BTN_UP))
         {
           _draw_dist = fminf(MAX_DRAW_DIST, _draw_dist + DRAW_DIST_STEP_PER_SEC * dt);
           changed = true;
         }
-        else if (_input.isHolded(BtnID::BTN_DOWN))
+        else if (_input.isHoldedRaw(BtnID::BTN_DOWN))
         {
           _draw_dist = fmaxf(MIN_DRAW_DIST, _draw_dist - DRAW_DIST_STEP_PER_SEC * dt);
           changed = true;
         }
 
-        if (_input.isHolded(BtnID::BTN_RIGHT))
+        if (_input.isHoldedRaw(BtnID::BTN_RIGHT))
         {
           _fog_level = fminf(1.0f, _fog_level + FOG_STEP_PER_SEC * dt);
           changed = true;
         }
-        else if (_input.isHolded(BtnID::BTN_LEFT))
+        else if (_input.isHoldedRaw(BtnID::BTN_LEFT))
         {
           _fog_level = fmaxf(0.0f, _fog_level - FOG_STEP_PER_SEC * dt);
           changed = true;
@@ -1470,7 +1467,7 @@ namespace pixeler
 
     void DemoScene3D::update()
     {
-      if (_input.isHolded(BtnID::BTN_BACK))
+      if (_input.isHoldedRaw(BtnID::BTN_BACK))
       {
         if (!_back_was_down)
         {
@@ -1479,7 +1476,7 @@ namespace pixeler
           _back_used_as_modifier = false;
         }
 
-        if (_input.isHolded(BtnID::BTN_UP))
+        if (_input.isHoldedRaw(BtnID::BTN_UP))
         {
           if (!_back_up_was_down)
           {
@@ -1501,13 +1498,13 @@ namespace pixeler
         }
 
         const float dt = getDeltaTime();
-        if (_input.isHolded(BtnID::BTN_RIGHT))
+        if (_input.isHoldedRaw(BtnID::BTN_RIGHT))
         {
           _master_vol = fminf(100.0f, _master_vol + VOL_STEP_PER_SEC * dt);
           _audio3d.setMasterVolume(static_cast<uint8_t>(_master_vol + 0.5f));
           _back_used_as_modifier = true;
         }
-        else if (_input.isHolded(BtnID::BTN_LEFT))
+        else if (_input.isHoldedRaw(BtnID::BTN_LEFT))
         {
           _master_vol = fmaxf(0.0f, _master_vol - VOL_STEP_PER_SEC * dt);
           _audio3d.setMasterVolume(static_cast<uint8_t>(_master_vol + 0.5f));
