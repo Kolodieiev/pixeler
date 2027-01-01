@@ -435,7 +435,7 @@ bool ReaderContext::isBookLoading()
 
 ReaderContext::Action ReaderContext::readAction()
 {
-  if (_input.isPressed(BtnID::BTN_OK))
+  if (_input.isReleased(BtnID::BTN_R_DOWN))
     return Action::OPEN_MENU;
   if (_input.isPressed(BtnID::BTN_BACK))
     return Action::EXIT;

@@ -46,8 +46,8 @@ WiFiContext::Action WiFiContext::readAction()
     return Action::DOWN;
   if (_input.isReleased(BtnID::BTN_OK))
     return Action::SELECT;
-  if (_input.isPressed(BtnID::BTN_OK))
-    return Action::CONFIRM;
+  if (_input.isReleased(BtnID::BTN_R_DOWN))
+    return Action::OPEN_MENU;
   if (_input.isReleased(BtnID::BTN_BACK))
     return Action::BACK;
   if (_input.isPressed(BtnID::BTN_BACK))
@@ -96,7 +96,7 @@ void WiFiContext::handleMain()
     case Action::SELECT:
       selectNetwork();
       break;
-    case Action::CONFIRM:
+    case Action::OPEN_MENU:
       showContextMenuTmpl();
       break;
     case Action::BACK:
@@ -124,8 +124,6 @@ void WiFiContext::handleMenu()
       handleContextSelection();
       break;
     case Action::BACK:
-      hideContextMenu();
-      break;
     case Action::EXIT:
       hideContextMenu();
       break;

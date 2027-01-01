@@ -56,10 +56,12 @@ namespace pixeler::jme
   // Кожну фізичну кнопку вказуйте один раз; JME_KEY_NONE вимикає відповідну дію.
   static constexpr JmeButtonBinding JME_BUTTON_BINDINGS[] = {
       {BTN_OK, JME_KEY_5, JME_KEY_0},
-      {BTN_LEFT, JME_KEY_4, JME_KEY_SOFT_LEFT},
-      {BTN_RIGHT, JME_KEY_6, JME_KEY_SOFT_RIGHT},
-      {BTN_UP, JME_KEY_2, JME_KEY_STAR},
-      {BTN_DOWN, JME_KEY_8, JME_KEY_HASH},
+      {BTN_LEFT, JME_KEY_4, JME_KEY_NONE},
+      {BTN_RIGHT, JME_KEY_6, JME_KEY_NONE},
+      {BTN_UP, JME_KEY_2, JME_KEY_NONE},
+      {BTN_DOWN, JME_KEY_8, JME_KEY_NONE},
+      {BTN_R_UP, JME_KEY_SOFT_LEFT, JME_KEY_STAR},
+      {BTN_R_DOWN, JME_KEY_SOFT_RIGHT, JME_KEY_HASH},
   };
 
   // Пари фізичних кнопок із модифікатором і без нього; порядок визначає пріоритет.
@@ -69,14 +71,13 @@ namespace pixeler::jme
       {BTN_UP, BTN_RIGHT, JME_KEY_3},
       {BTN_DOWN, BTN_LEFT, JME_KEY_7},
       {BTN_DOWN, BTN_RIGHT, JME_KEY_9},
+      {BTN_R_UP, BTN_R_DOWN, JME_KEY_0},
   };
 
   // Три кнопки без модифікатора; мають пріоритет над парами.
   // Для вимкнення залиште {JME_MODIFIER_BUTTON, JME_MODIFIER_BUTTON, JME_MODIFIER_BUTTON, JME_KEY_NONE}.
   static constexpr JmeTripleChordBinding JME_TRIPLE_CHORD_BINDINGS[] = {
-      {BTN_LEFT, BTN_RIGHT, BTN_DOWN, JME_KEY_0},
-      {BTN_LEFT, BTN_UP, BTN_DOWN, JME_KEY_STAR},
-      {BTN_RIGHT, BTN_UP, BTN_DOWN, JME_KEY_HASH},
+      {JME_MODIFIER_BUTTON, JME_MODIFIER_BUTTON, JME_MODIFIER_BUTTON, JME_KEY_NONE},
   };
 }  // namespace pixeler::jme
 

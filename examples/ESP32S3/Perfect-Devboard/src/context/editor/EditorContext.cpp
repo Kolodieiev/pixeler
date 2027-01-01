@@ -14,7 +14,7 @@ static constexpr uint16_t ID_MENU{3};
 static constexpr uint16_t ID_EDITOR_CONTAINER{4};
 static constexpr uint16_t ID_SHORTCUTS_NOTICE{1};
 static constexpr uint16_t DIALOG_MARGIN{10};
-static constexpr uint16_t SHORTCUTS_HEIGHT{150};
+static constexpr uint16_t SHORTCUTS_HEIGHT{210};
 static constexpr uint8_t MENU_VISIBLE_ITEMS{5};
 static constexpr uint8_t MENU_VERTICAL_PADDING{4};
 static constexpr uint8_t COLOR_DIGITS{4};
@@ -29,7 +29,17 @@ static constexpr uint16_t ID_COLORS{6};
 static constexpr uint16_t ID_COLOR_BACK{100};
 static constexpr char EDITOR_SETTINGS_DIR[]{"editor"};
 static constexpr char SHORTCUTS_TITLE[]{"Комбінації клавіш"};
-static constexpr char SHORTCUTS_MESSAGE[]{"Утримуйте OK та відпустіть:\nBACK - скасувати дію\nLEFT - видалити зліва\nDOWN - новий рядок\nUP - регістр\nRIGHT - пробіл"};
+static constexpr char SHORTCUTS_MESSAGE[]{
+    "OK + < / >: стерти / пробіл\n"
+    "OK + v / ^: Enter / Tab\n"
+    "BACK + < / >: Undo / Del\n"
+    "BACK + ^ / v: початок / кінець\n"
+    "R_UP: клавіатура\n"
+    "R_UP + ^ / <: регістр / мова\n"
+    "R_UP + > / v: символи / дубль\n"
+    "R_DN: меню редактора\n"
+    "R_DN + ^ / >: виділ. / копіюв.\n"
+    "R_DN + < / v: виріз. / встав."};
 static constexpr char BACK_BUTTON[]{"BACK"};
 static constexpr char SAVE_KEEP_LABEL[]{"Зберегти без виходу"};
 static constexpr char SAVE_EXIT_LABEL[]{"Зберегти і вийти"};
@@ -282,24 +292,79 @@ void EditorContext::handleEditingInput()
     case Action::ERASE:
       _dirty |= _editor->rmChar();
       break;
+    case Action::DEL:
+      _dirty |= _editor->delChar();
+      break;
     case Action::ENTER:
     case Action::SPACE:
-      if (_editor->addChar(action == Action::ENTER ? '\n' : ' '))
+    case Action::TAB:
+    {
+      const char ch = action == Action::ENTER ? '\n' : (action == Action::SPACE ? ' ' : '\t');
+      if (_editor->addChar(ch))
         _dirty = true;
       else
         showToast(STR_FAIL);
       break;
-    case Action::BACK:
-      if (!_keyboard)
+    }
+    case Action::HOME:
+      _editor->setCursorToStart();
+      break;
+    case Action::END:
+      _editor->setCursorToEnd();
+      break;
+    case Action::DUPLICATE:
+    {
+      const bool ok = _editor->hasSelection() ? _editor->duplicateSelected() : _editor->duplicateLine();
+      if (ok)
+        _dirty = true;
+      else
+        showToast(STR_FAIL);
+      break;
+    }
+    case Action::SELECT_MODE:
+      if (_editor->isSelectionMode())
+        _editor->clearSelection();
+      else
+        _editor->setSelectionMode(true);
+      break;
+    case Action::COPY:
+      if (_editor->hasSelection() && !_editor->copySelected())
+        showToast(STR_FAIL);
+      break;
+    case Action::CUT:
+    {
+      const bool ok = _editor->hasSelection() ? _editor->cutSelected() : _editor->cutLine();
+      if (ok)
+        _dirty = true;
+      else if (!_editor->isEmpty())
+        showToast(STR_FAIL);
+      break;
+    }
+    case Action::PASTE:
+      if (_editor->hasClipboard())
       {
-        showMenu();
-        break;
+        if (_editor->paste())
+          _dirty = true;
+        else
+          showToast(STR_FAIL);
       }
-
-      getLayout()->delWidgetByID(ID_KEYBOARD);
-      _keyboard = nullptr;
-      _editor->setHeight(UI_HEIGHT);
-      getLayout()->drawForced();
+      break;
+    case Action::TOGGLE_KEYBOARD:
+      if (_keyboard)
+        hideKeyboard();
+      else
+        showKeyboard();
+      break;
+    case Action::MENU:
+      if (_keyboard)
+        hideKeyboard();
+      showMenu();
+      break;
+    case Action::BACK:
+      if (_keyboard)
+        hideKeyboard();
+      else if (_editor->isSelectionMode())
+        _editor->clearSelection();
       break;
     default:
       break;
@@ -459,10 +524,7 @@ void EditorContext::processUsbKeyboard()
       case HID_KEY_ESCAPE:
         if (_keyboard)
         {
-          getLayout()->delWidgetByID(ID_KEYBOARD);
-          _keyboard = nullptr;
-          _editor->setHeight(UI_HEIGHT);
-          getLayout()->drawForced();
+          hideKeyboard();
         }
         else
         {
@@ -502,6 +564,14 @@ void EditorContext::showKeyboard()
   _keyboard = _input_keyboard.createEditor(ID_KEYBOARD);
   getLayout()->addWidget(_keyboard);
   _editor->setHeight(_keyboard->getYPosLoc());
+  getLayout()->drawForced();
+}
+
+void EditorContext::hideKeyboard()
+{
+  getLayout()->delWidgetByID(ID_KEYBOARD);
+  _keyboard = nullptr;
+  _editor->setHeight(UI_HEIGHT);
   getLayout()->drawForced();
 }
 

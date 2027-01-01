@@ -36,7 +36,7 @@ private:
     UP,
     DOWN,
     SELECT,
-    CONFIRM,
+    OPEN_MENU,
     BACK,
     EXIT
   };

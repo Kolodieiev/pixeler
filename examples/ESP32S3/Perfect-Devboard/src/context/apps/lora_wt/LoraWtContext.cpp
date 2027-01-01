@@ -28,7 +28,7 @@ static constexpr char STR_HELP_TITLE[] = "Інструкція";
 static constexpr char STR_SHARE_TITLE[] = "Поділитися профілем";
 static constexpr char STR_RECEIVE_TITLE[] = "Отримання профілю";
 
-static constexpr char STR_HINT_MAIN[] = "OK: меню  ^: пінг  BACK: вихід";
+static constexpr char STR_HINT_MAIN[] = "R_DN: меню  R_UP: пінг  BACK: вихід";
 static constexpr char STR_HINT_LIST[] = "OK: вибір   BACK: назад";
 static constexpr char STR_HINT_EDIT[] = "OK: ред./дія   BACK: назад";
 static constexpr char STR_HINT_SAVE_BACK[] = "OK: ред.   BACK: застосувати";
@@ -652,14 +652,14 @@ void LoraWtContext::handleMainState()
     return;
   }
 
-  if (_input.isReleased(BTN_UP))
+  if (_input.isReleased(BTN_R_UP))
   {
     requestForceSync();
     showToast("Опитування модуля...");
     return;
   }
 
-  if (_input.isReleased(BTN_OK))
+  if (_input.isReleased(BTN_R_DOWN))
     showMainMenu();
 }
 
@@ -811,6 +811,19 @@ void LoraWtContext::handleProfilesState()
   {
     _menu->focusDown();
     _scrollbar->scrollDown();
+  }
+  else if (_input.isReleased(BTN_R_DOWN))
+  {
+    const uint16_t id = _menu->getCurrItemID();
+    if (id >= ID_PROF_FIRST_ITEM)
+    {
+      const size_t idx = static_cast<size_t>(id - ID_PROF_FIRST_ITEM);
+      if (idx < _profile_names.size())
+      {
+        _selected_profile_name = _profile_names[idx];
+        showProfileContextMenu();
+      }
+    }
   }
   else if (_input.isReleased(BTN_OK))
   {

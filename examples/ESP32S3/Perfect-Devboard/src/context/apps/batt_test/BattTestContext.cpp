@@ -70,7 +70,7 @@ static const char STR_ERR_MODULE_BROKEN[] = "Модуль пошкоджено, 
 static const char STR_ERR_VOLT_DIFF[] = "Помилка читання напруги АКБ";
 static const char STR_ERR_PWM[] = "Помилка керування ШІМ";
 
-static const char STR_MAIN_HINT[] = "OK: меню   Hold BACK: вихід";
+static const char STR_MAIN_HINT[] = "R_DN: меню   Hold BACK: вихід";
 static const char STR_MANUAL_TEST_HINT[] = "< >: струм  ^ v: кулер  BACK: стоп";
 static const char STR_PROFILE_EDIT_HINT[] = "Hold OK: збер.  BACK: вихід";
 static const char STR_PROFILE_EDIT_SPIN_HINT[] = "^ v: зміна  OK: ок  BACK: вихід";
@@ -487,7 +487,7 @@ void BattTestContext::handleMainState()
     return;
   }
 
-  if (_input.isReleased(BTN_OK))
+  if (_input.isReleased(BTN_R_DOWN))
     showContextMenu();
 }
 
@@ -652,7 +652,7 @@ void BattTestContext::handleProfileSelectState()
     return;
   }
 
-  if (_input.isReleased(BtnID::BTN_OK))
+  if (_input.isReleased(BtnID::BTN_R_DOWN) || _input.isReleased(BtnID::BTN_OK))
   {
     showProfileContextMenu();
   }

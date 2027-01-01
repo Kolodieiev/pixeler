@@ -497,7 +497,7 @@ void BattChargerContext::handleMainState()
     return;
   }
 
-  if (_input.isReleased(BtnID::BTN_OK))
+  if (_input.isReleased(BtnID::BTN_R_DOWN) || _input.isReleased(BtnID::BTN_OK))
   {
     showProfileContextMenu();
   }

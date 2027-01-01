@@ -1045,6 +1045,8 @@ Mp3Context::Action Mp3Context::readAction()
     return Action::SELECT;
   if (_input.isPressed(BtnID::BTN_OK))
     return Action::CONFIRM;
+  if (_input.isReleased(BtnID::BTN_R_DOWN))
+    return Action::OPEN_MENU;
   if (_input.isReleased(BtnID::BTN_BACK))
     return Action::BACK;
   if (_input.isPressed(BtnID::BTN_BACK))
@@ -1301,7 +1303,7 @@ void Mp3Context::handleTracks()
     case Action::SELECT:
       selectTrack();
       break;
-    case Action::CONFIRM:
+    case Action::OPEN_MENU:
       showPlMenu();
       break;
     case Action::BACK:
@@ -1331,7 +1333,7 @@ void Mp3Context::handlePlaying()
     case Action::CONFIRM:
       changeBackLight();
       break;
-    case Action::BACK:
+    case Action::OPEN_MENU:
       _settings_from_playing = true;
       showSettingsTmpl();
       break;
@@ -1568,6 +1570,8 @@ void Mp3Context::sleepAfterTimer()
     _input.enableBtn(BtnID::BTN_BACK);
     _input.enableBtn(BtnID::BTN_LEFT);
     _input.enableBtn(BtnID::BTN_RIGHT);
+    _input.enableBtn(BtnID::BTN_R_UP);
+    _input.enableBtn(BtnID::BTN_R_DOWN);
     _is_locked = false;
   }
 
@@ -2044,6 +2048,8 @@ void Mp3Context::changeBackLight()
     _input.enableBtn(BtnID::BTN_BACK);
     _input.enableBtn(BtnID::BTN_LEFT);
     _input.enableBtn(BtnID::BTN_RIGHT);
+    _input.enableBtn(BtnID::BTN_R_UP);
+    _input.enableBtn(BtnID::BTN_R_DOWN);
 
     showPlaying(true);
   }
@@ -2055,6 +2061,8 @@ void Mp3Context::changeBackLight()
     _input.disableBtn(BtnID::BTN_BACK);
     _input.disableBtn(BtnID::BTN_LEFT);
     _input.disableBtn(BtnID::BTN_RIGHT);
+    _input.disableBtn(BtnID::BTN_R_UP);
+    _input.disableBtn(BtnID::BTN_R_DOWN);
   }
 
   _is_locked = !_is_locked;

@@ -94,7 +94,7 @@ static constexpr char STR_ERR_NO_CHIP[] = "SI4732 не відповідає";
 static constexpr char STR_ERR_POWER_UP[] = "Помилка запуску SI4732";
 static constexpr char STR_ERR_HINT[] = "OK: налаштування   BACK: вихід";
 
-static constexpr char STR_MAIN_HINT[] = "< > част.  ^ v гучн.  OK: меню";
+static constexpr char STR_MAIN_HINT[] = "<> част. ^v гучн. R_UP:звук R_DN:меню";
 static constexpr char STR_SEEK_HINT[] = "Пошук...  BACK/OK: зупинити";
 static constexpr char STR_SETTINGS_HINT[] = "OK: ред.   BACK: назад";
 static constexpr char STR_HW_HINT[] = "OK: ред.   BACK: застосувати";
@@ -1621,13 +1621,13 @@ void ReceiverContext::handleMainState()
     return;
   }
 
-  if (_input.isPressed(BTN_OK))
+  if (_input.isReleased(BTN_R_UP))
   {
     toggleMute();
     return;
   }
 
-  if (_input.isReleased(BTN_OK))
+  if (_input.isReleased(BTN_R_DOWN))
   {
     showContextMenu();
     return;

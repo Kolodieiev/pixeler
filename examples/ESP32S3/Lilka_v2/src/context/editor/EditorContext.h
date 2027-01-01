@@ -108,6 +108,11 @@ private:
   void showKeyboard();
 
   /**
+   * @brief Закриває екранну клавіатуру та розгортає текстове поле.
+   */
+  void hideKeyboard();
+
+  /**
    * @brief Обробляє вибрану клавішу екранної клавіатури.
    */
   void keyboardClick();

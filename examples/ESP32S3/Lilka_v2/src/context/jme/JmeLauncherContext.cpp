@@ -45,7 +45,7 @@ static constexpr uint8_t MAX_HEAP_MIB = 4;
 static constexpr uint8_t MAX_FRAME_DELAY_MS = 200;
 static constexpr uint8_t FRAME_DELAY_STEP_MS = 10;
 static constexpr uint32_t MIB = 1024u * 1024;
-static constexpr char LIST_HINT[] = "Довге OK: параметри";
+static constexpr char LIST_HINT[] = "R_DN: параметри";
 static constexpr char OPEN_ERROR[] = "Не вдалося відкрити каталог";
 
 static bool fitsScreen(uint8_t index)
@@ -403,7 +403,7 @@ void JmeLauncherContext::update()
     if (_list->focusDown())
       _scroll->scrollDown();
   }
-  else if (_input.isPressed(BTN_OK))
+  else if (_input.isReleased(BTN_R_DOWN))
   {
     showSettings();
   }

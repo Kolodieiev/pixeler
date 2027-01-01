@@ -808,8 +808,8 @@ void FilesContext::handleSdErrorInput()
 
 FilesContext::Action FilesContext::readAction() const
 {
-  if (_input.isPressed(BtnID::BTN_OK))
-    return Action::HOLD_OK;
+  if (_input.isReleased(BtnID::BTN_R_DOWN))
+    return Action::OPEN_MENU;
 
   if (_input.isPressed(BtnID::BTN_BACK))
     return Action::HOLD_BACK;
@@ -885,7 +885,7 @@ void FilesContext::handleNavigationInput()
   const Action action = readAction();
   switch (action)
   {
-    case Action::HOLD_OK:
+    case Action::OPEN_MENU:
       showContextMenu();
       break;
     case Action::HOLD_BACK:

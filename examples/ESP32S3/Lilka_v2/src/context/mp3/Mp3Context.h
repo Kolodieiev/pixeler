@@ -41,6 +41,7 @@ private:
     DOWN,
     SELECT,
     CONFIRM,
+    OPEN_MENU,
     BACK,
     EXIT
   };

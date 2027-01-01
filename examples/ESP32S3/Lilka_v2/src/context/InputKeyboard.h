@@ -23,8 +23,19 @@ public:
     RIGHT,
     UNDO,
     ERASE,
+    DEL,
     SPACE,
     ENTER,
+    TAB,
+    HOME,
+    END,
+    DUPLICATE,
+    SELECT_MODE,
+    COPY,
+    CUT,
+    PASTE,
+    TOGGLE_KEYBOARD,
+    MENU,
     SUBMIT,
     CANCEL
   };
@@ -58,7 +69,7 @@ public:
   pixeler::Keyboard* createEditor(uint16_t id);
 
   /**
-   * @brief Обробляє навігацію, перемикання регістру та комбінації з OK.
+   * @brief Обробляє навігацію, перемикання розкладки та комбінації з функціональними кнопками.
    *
    * @param[in,out] keyboard Клавіатура або nullptr для керування курсором редактора.
    * @return Дія для поля або NONE, якщо ввід уже оброблено.
@@ -84,10 +95,19 @@ public:
   String readKey(pixeler::Keyboard& keyboard);
 
 private:
-  uint32_t _ok_start{0};
-  uint8_t _chord_buttons{0};
-  bool _ok_active{false};
-  Action _on_ok_release{Action::NONE};
+  enum Modifier : uint8_t
+  {
+    MOD_NONE = 0,
+    MOD_OK,
+    MOD_BACK,
+    MOD_R_UP,
+    MOD_R_DOWN
+  };
+
+  uint32_t _mod_start{0};
+  uint8_t _chord_dirs{0};
+  Modifier _active_mod{MOD_NONE};
+  Action _on_mod_release{Action::NONE};
   // shortcut: одне скасування в TextBox; для кількох кроків потрібна історія змін.
   bool _undo_insert{false};
   char _deleted_char[5]{};
@@ -102,6 +122,20 @@ private:
    * @param[in,out] keyboard Поточний віджет або nullptr, якщо клавіатура прихована.
    */
   void toggleCase(pixeler::Keyboard* keyboard);
+
+  /**
+   * @brief Перемикає мову розкладки (EN/UA), зберігаючи позицію фокусу.
+   *
+   * @param[in,out] keyboard Поточний віджет або nullptr, якщо клавіатура прихована.
+   */
+  void toggleLanguage(pixeler::Keyboard* keyboard);
+
+  /**
+   * @brief Перемикає розкладку символів, зберігаючи позицію фокусу.
+   *
+   * @param[in,out] keyboard Поточний віджет або nullptr, якщо клавіатура прихована.
+   */
+  void toggleSymbols(pixeler::Keyboard* keyboard);
 
   /**
    * @brief Створює віджет з активною розкладкою.

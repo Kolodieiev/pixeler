@@ -90,7 +90,7 @@ private:
   enum class Action : uint8_t
   {
     NONE,
-    HOLD_OK,
+    OPEN_MENU,
     HOLD_BACK,
     UP,
     DOWN,

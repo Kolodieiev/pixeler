@@ -405,7 +405,7 @@ void MapContext::handleMap()
   {
     _controller.pan(-PAN_STEP, 0);
   }
-  else if (_input.isReleased(BtnID::BTN_OK))
+  else if (_input.isReleased(BtnID::BTN_R_DOWN))
   {
     showMenu();
     return;
