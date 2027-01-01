@@ -17,14 +17,18 @@
 #include "../lua_lib/require/lua_web.h"
 #include "../lua_lib/require/lua_wifi.h"
 //---------------------------------------------------------------------------------- Реєстрація користувацьких типів
+#include "../lua_lib/type/widget/lua_arc_bar.h"
 #include "../lua_lib/type/widget/lua_combo_item.h"
 #include "../lua_lib/type/widget/lua_empty_layout.h"
+#include "../lua_lib/type/widget/lua_grid_item.h"
+#include "../lua_lib/type/widget/lua_grid_menu.h"
 #include "../lua_lib/type/widget/lua_image.h"
 #include "../lua_lib/type/widget/lua_iwidget.h"
 #include "../lua_lib/type/widget/lua_iwidget_cont.h"
 #include "../lua_lib/type/widget/lua_keyboard.h"
 #include "../lua_lib/type/widget/lua_keyboard_row.h"
 #include "../lua_lib/type/widget/lua_label.h"
+#include "../lua_lib/type/widget/lua_linear_layout.h"
 #include "../lua_lib/type/widget/lua_menu.h"
 #include "../lua_lib/type/widget/lua_menu_item.h"
 #include "../lua_lib/type/widget/lua_notification.h"
@@ -32,6 +36,7 @@
 #include "../lua_lib/type/widget/lua_scrollbar.h"
 #include "../lua_lib/type/widget/lua_spin_item.h"
 #include "../lua_lib/type/widget/lua_spinbox.h"
+#include "../lua_lib/type/widget/lua_table.h"
 #include "../lua_lib/type/widget/lua_textbox.h"
 #include "../lua_lib/type/widget/lua_toggle_item.h"
 #include "../lua_lib/type/widget/lua_toggle_switch.h"
@@ -110,6 +115,11 @@ namespace pixeler
       {STR_TYPE_NAME_SPINBOX, {STR_TYPE_NAME_LABEL}, lua_init_spinbox},
       {STR_TYPE_NAME_SPIN_ITEM, {STR_TYPE_NAME_MENU_ITEM, STR_TYPE_NAME_SPINBOX}, lua_init_spin_item},
       {STR_TYPE_NAME_TEXTBOX, {STR_TYPE_NAME_LABEL}, lua_init_textbox},
+      {STR_TYPE_NAME_LINEAR_LAYOUT, {STR_TYPE_NAME_IWIDGET, STR_TYPE_NAME_IWIDGET_CONT}, lua_init_linear_layout},
+      {STR_TYPE_NAME_ARC_BAR, {STR_TYPE_NAME_IWIDGET}, lua_init_arc_bar},
+      {STR_TYPE_NAME_TABLE, {STR_TYPE_NAME_IWIDGET}, lua_init_table},
+      {STR_TYPE_NAME_GRID_MENU, {STR_TYPE_NAME_IWIDGET_CONT}, lua_init_grid_menu},
+      {STR_TYPE_NAME_GRID_ITEM, {STR_TYPE_NAME_MENU_ITEM}, lua_init_grid_item},
       {nullptr, {}, nullptr},
   };
 

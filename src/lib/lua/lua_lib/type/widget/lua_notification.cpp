@@ -2,6 +2,7 @@
 
 #include "lua_iwidget.h"
 #include "lua_label.h"
+#include "lib/lua/lua_lib/helper/lua_helper.h"
 #include "lib/lua/res/lua_strs.h"
 #include "widget/notification/Notification.h"
 
@@ -42,6 +43,48 @@ int lua_notification_set_right_text(lua_State* L)
 {
   Notification* widget = *static_cast<Notification**>(luaL_checkudata(L, 1, STR_TYPE_NAME_NOTIFICATION));
   widget->setRightText(luaL_checkstring(L, 2));
+  return 0;
+}
+
+int lua_notification_set_text_color(lua_State* L)
+{
+  Notification* widget = *static_cast<Notification**>(luaL_checkudata(L, 1, STR_TYPE_NAME_NOTIFICATION));
+  widget->setTextColor(luaL_checkinteger(L, 2));
+  return 0;
+}
+
+int lua_notification_set_font(lua_State* L)
+{
+  Notification* widget = *static_cast<Notification**>(luaL_checkudata(L, 1, STR_TYPE_NAME_NOTIFICATION));
+  widget->setFont(fontNameToFont(luaL_checkstring(L, 2)));
+  return 0;
+}
+
+int lua_notification_set_padding(lua_State* L)
+{
+  Notification* widget = *static_cast<Notification**>(luaL_checkudata(L, 1, STR_TYPE_NAME_NOTIFICATION));
+  widget->setPadding(luaL_checkinteger(L, 2));
+  return 0;
+}
+
+int lua_notification_set_divider_color(lua_State* L)
+{
+  Notification* widget = *static_cast<Notification**>(luaL_checkudata(L, 1, STR_TYPE_NAME_NOTIFICATION));
+  widget->setDividerColor(luaL_checkinteger(L, 2));
+  return 0;
+}
+
+int lua_notification_set_show_dividers(lua_State* L)
+{
+  Notification* widget = *static_cast<Notification**>(luaL_checkudata(L, 1, STR_TYPE_NAME_NOTIFICATION));
+  widget->setShowDividers(lua_toboolean(L, 2));
+  return 0;
+}
+
+int lua_notification_center(lua_State* L)
+{
+  Notification* widget = *static_cast<Notification**>(luaL_checkudata(L, 1, STR_TYPE_NAME_NOTIFICATION));
+  widget->center();
   return 0;
 }
 
@@ -97,6 +140,12 @@ const struct luaL_Reg TYPE_METH_NOTIFICATION[] = {
     {"setMsgText", lua_notification_set_msg_text},
     {"setLeftText", lua_notification_set_left_text},
     {"setRightText", lua_notification_set_right_text},
+    {"setTextColor", lua_notification_set_text_color},
+    {"setFont", lua_notification_set_font},
+    {"setPadding", lua_notification_set_padding},
+    {"setDividerColor", lua_notification_set_divider_color},
+    {"setShowDividers", lua_notification_set_show_dividers},
+    {"center", lua_notification_center},
     {"getTitleLbl", lua_notification_get_title_lbl},
     {"getMsgLbl", lua_notification_get_msg_lbl},
     {"getLeftLbl", lua_notification_get_left_lbl},

@@ -2,12 +2,16 @@
 
 #include "./lua_iwidget.h"
 #include "./lua_widget_helper.h"
+#include "./lua_arc_bar.h"
 #include "./lua_combo_item.h"
 #include "./lua_empty_layout.h"
+#include "./lua_grid_item.h"
+#include "./lua_grid_menu.h"
 #include "./lua_image.h"
 #include "./lua_keyboard.h"
 #include "./lua_keyboard_row.h"
 #include "./lua_label.h"
+#include "./lua_linear_layout.h"
 #include "./lua_menu.h"
 #include "./lua_menu_item.h"
 #include "./lua_notification.h"
@@ -15,6 +19,7 @@
 #include "./lua_scrollbar.h"
 #include "./lua_spin_item.h"
 #include "./lua_spinbox.h"
+#include "./lua_table.h"
 #include "./lua_textbox.h"
 #include "./lua_toggle_item.h"
 #include "./lua_toggle_switch.h"
@@ -53,6 +58,11 @@ void lua_push_widget_or_nil(lua_State* L, IWidget* widget)
       case IWidget::TYPE_LABEL: type_name = STR_TYPE_NAME_LABEL; break;
       case IWidget::TYPE_TEXTBOX: type_name = STR_TYPE_NAME_TEXTBOX; break;
       case IWidget::TYPE_TOGGLE_SWITCH: type_name = STR_TYPE_NAME_TOGGLE_SWITCH; break;
+      case IWidget::TYPE_LINEAR_LAYOUT: type_name = STR_TYPE_NAME_LINEAR_LAYOUT; break;
+      case IWidget::TYPE_ARC_BAR: type_name = STR_TYPE_NAME_ARC_BAR; break;
+      case IWidget::TYPE_TABLE: type_name = STR_TYPE_NAME_TABLE; break;
+      case IWidget::TYPE_GRID_MENU: type_name = STR_TYPE_NAME_GRID_MENU; break;
+      case IWidget::TYPE_GRID_ITEM: type_name = STR_TYPE_NAME_GRID_ITEM; break;
       default: break;
     }
     luaL_getmetatable(L, type_name);
@@ -73,11 +83,12 @@ int lua_cont_add_widget(lua_State* L)
     return luaL_argerror(L, 2, "для клавіатури потрібен KeyboardRow");
   if (container->getTypeID() == IWidget::TYPE_KB_ROW && widget->getTypeID() != IWidget::TYPE_LABEL)
     return luaL_argerror(L, 2, "для рядка клавіатури потрібен Label");
-  if (container->getTypeID() == IWidget::TYPE_FIX_MENU &&
+  if ((container->getTypeID() == IWidget::TYPE_FIX_MENU || container->getTypeID() == IWidget::TYPE_GRID_MENU) &&
       widget->getTypeID() != IWidget::TYPE_MENU_ITEM &&
       widget->getTypeID() != IWidget::TYPE_TOGGLE_ITEM &&
       widget->getTypeID() != IWidget::TYPE_SPIN_ITEM &&
-      widget->getTypeID() != IWidget::TYPE_COMBO_ITEM)
+      widget->getTypeID() != IWidget::TYPE_COMBO_ITEM &&
+      widget->getTypeID() != IWidget::TYPE_GRID_ITEM)
     return luaL_argerror(L, 2, "для меню потрібен MenuItem");
   container->addWidget(widget);
   return 0;

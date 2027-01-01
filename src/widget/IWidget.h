@@ -36,6 +36,11 @@ namespace pixeler
       TYPE_TOGGLE_SWITCH,
       TYPE_CHART,
       TYPE_MAP,
+      TYPE_LINEAR_LAYOUT,
+      TYPE_ARC_BAR,
+      TYPE_TABLE,
+      TYPE_GRID_MENU,
+      TYPE_GRID_ITEM,
     };
 
     enum Alignment : uint8_t
