@@ -608,7 +608,7 @@ namespace pixeler
       return (tab_w > MAX_CACHED_WIDTH) ? MAX_CACHED_WIDTH : static_cast<uint8_t>(tab_w);
     }
 
-    if (cp < 0x20u)
+    if (cp < 0x20u || cp == 0x7Fu)
       return 0u;
 
     if (cp <= 0x7Eu)
@@ -2456,12 +2456,11 @@ namespace pixeler
     }
   }
 
-  uint16_t TextArea::syntaxColorAt(const size_t pos) const
+  uint16_t TextArea::syntaxColorAt(const size_t pos, LuaToken& token) const
   {
     if (!_lua_syntax_highlighting || pos >= getByteLen())
       return _text_color;
 
-    LuaToken token{};
     while (token.end <= pos)
       nextLuaToken(token);
 
@@ -2585,8 +2584,6 @@ namespace pixeler
     const uint16_t draw_w = (avail_w < static_cast<int16_t>(CURSOR_WIDTH)) ? static_cast<uint16_t>(avail_w) : CURSOR_WIDTH;
     const uint16_t draw_h = (avail_h < static_cast<int16_t>(_char_hgt)) ? static_cast<uint16_t>(avail_h) : _char_hgt;
 
-    // --- замінити все від цього місця (включно зі старими sel_start/sel_end та fillRect) до кінця методу ---
-
     const int16_t baseline_y = _drawn_cursor_y - _y_char_offset;
 
     if (isEmpty())
@@ -2646,27 +2643,29 @@ namespace pixeler
     _display.setTextWrap(false);
     _display.setTextBound(rect.x, rect.y, rect.w, rect.h);
 
-    // Відновлюємо символ під курсором та сусідній символ зліва на випадок перекриття гліфів
-    if (_drawn_cursor_pos < vis_end)
-    {
-      const uint8_t clen = utf8LenAt(_drawn_cursor_pos);
-      if (clen > 0u)
-      {
-        _display.setTextColor(pos_in_sel ? _sel_text_color : syntaxColorAt(_drawn_cursor_pos));
-        _display.setCursor(logical_x, baseline_y);
-        drawTextSlice(_drawn_cursor_pos, _drawn_cursor_pos + clen);
-      }
-    }
+    LuaToken token{};
 
+    // Відновлюємо сусідній символ зліва та символ під курсором на випадок перекриття гліфів
     if (_drawn_cursor_pos > line.start)
     {
       uint8_t prev_len{0u};
       const uint8_t prev_w = getCharWidthAt(prev_pos, prev_len);
       if (prev_len > 0u && logical_x >= static_cast<int16_t>(rect.x + prev_w))
       {
-        _display.setTextColor(prev_in_sel ? _sel_text_color : syntaxColorAt(prev_pos));
+        _display.setTextColor(prev_in_sel ? _sel_text_color : syntaxColorAt(prev_pos, token));
         _display.setCursor(logical_x - prev_w, baseline_y);
         drawTextSlice(prev_pos, _drawn_cursor_pos);
+      }
+    }
+
+    if (_drawn_cursor_pos < vis_end)
+    {
+      const uint8_t clen = utf8LenAt(_drawn_cursor_pos);
+      if (clen > 0u)
+      {
+        _display.setTextColor(pos_in_sel ? _sel_text_color : syntaxColorAt(_drawn_cursor_pos, token));
+        _display.setCursor(logical_x, baseline_y);
+        drawTextSlice(_drawn_cursor_pos, _drawn_cursor_pos + clen);
       }
     }
 

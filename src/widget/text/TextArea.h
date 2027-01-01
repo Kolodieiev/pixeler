@@ -751,7 +751,7 @@ namespace pixeler
     void nextLuaToken(LuaToken& token) const;
     uint16_t luaTokenColor(LuaTokenType type) const;
     void drawSyntaxSlice(size_t from, size_t to, LuaToken& token) const;
-    uint16_t syntaxColorAt(size_t pos) const;
+    uint16_t syntaxColorAt(size_t pos, LuaToken& token) const;
     void drawVisualLine(const VisualLine& line, const ContentRect& rect, uint16_t line_top_y, size_t sel_start, size_t sel_end, LuaToken& token) const;
     void drawCursorAt(int16_t x, int16_t y, size_t pos);
     void eraseDrawnCursor();
