@@ -16,10 +16,12 @@ namespace pixeler
   public:
     struct Config
     {
+      jme::JmeInput::PollKeysFn poll_keys{nullptr};
+      uint32_t heap_bytes{0};
       uint16_t width{UI_WIDTH};
       uint16_t height{UI_HEIGHT};
-      uint32_t heap_bytes{0};
       uint16_t frame_delay_ms{0};
+      uint16_t exit_hold_ms{1000};
       uint8_t volume{50};
       bool windows_1251{false};
     };
@@ -59,6 +61,7 @@ namespace pixeler
 
     Jme _vm;
     jme::JmeInput _keys;
+    jme::JmeInput::PollKeysFn _poll_keys{nullptr};
     String _msg;
     unsigned long _stop_time{0};
     unsigned long _yield_time{0};
@@ -66,6 +69,7 @@ namespace pixeler
 #if JME_DIAGNOSTICS_ENABLED
     jme::Diagnostics::Presentation _diagnostics;
 #endif
+    uint16_t _exit_hold_ms{1000};
     jme::Machine::Status _status{jme::Machine::Status::IDLE};
     bool _frame_pending{false};
     bool _stopping{false};

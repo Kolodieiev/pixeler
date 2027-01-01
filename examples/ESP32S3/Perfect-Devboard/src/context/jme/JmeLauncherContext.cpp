@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <iterator>
 
+#include "JmeInputAdapter.h"
 #include "context/WidgetCreator.h"
 #include "context/menu/MenuContext.h"
 #include "manager/SettingsManager.h"
@@ -220,7 +221,15 @@ void JmeLauncherContext::selectEntry()
 void JmeLauncherContext::startGame()
 {
   const auto screen = SCREENS[_prefs.screen];
-  const JmeContext::Config config{screen.width, screen.height, _prefs.heap_mib * MIB, _prefs.frame_delay_ms, _prefs.volume, _prefs.encoding == 1};
+  const JmeContext::Config config{
+      .poll_keys = JmeInputAdapter::pollKeys,
+      .heap_bytes = _prefs.heap_mib * MIB,
+      .width = screen.width,
+      .height = screen.height,
+      .frame_delay_ms = _prefs.frame_delay_ms,
+      .exit_hold_ms = PRESS_DURATION_TIME_MS,
+      .volume = _prefs.volume,
+      .windows_1251 = _prefs.encoding == 1};
   _game = std::make_unique<JmeContext>();
   if (!_game->execJar(_jar_path.c_str(), config))
   {
@@ -383,9 +392,7 @@ void JmeLauncherContext::update()
 {
   if (_wait_back_release)
   {
-    _input.setHoldLockTime(0);
-    _wait_back_release = _input.isHolded(BTN_BACK);
-    _input.setHoldLockTime(HOLD_LOCK_TIME_MS);
+    _wait_back_release = _input.isHoldedRaw(BTN_BACK);
     if (_wait_back_release || _input.isReleased(BTN_BACK))
       return;
   }

@@ -16,6 +16,8 @@ namespace pixeler
     setCpuFrequency(FREQ_MAX);
     _msg.clear();
     _keys = {};
+    _poll_keys = config.poll_keys;
+    _exit_hold_ms = config.exit_hold_ms;
     _stopping = false;
     _frame_pending = false;
     _gui_enabled = false;
@@ -148,7 +150,8 @@ namespace pixeler
 
     uint16_t keys;
     uint16_t repeat;
-    if (!_keys.sample(keys, repeat))
+    const uint8_t held_mask = _poll_keys ? _poll_keys() : jme::JmeInput::KEY_NONE;
+    if (!_keys.sample(held_mask, _exit_hold_ms, keys, repeat))
     {
       _stopping = true;
       _stop_time = millis();
@@ -159,10 +162,7 @@ namespace pixeler
 
     _vm.setKeys(keys, repeat);
 #ifdef TOUCHSCREEN_SUPPORT
-    _input.setHoldLockTime(0);
-    const bool down = _input.isHolded();
-    _input.setHoldLockTime(HOLD_LOCK_TIME_MS);
-    _vm.setPointer(down, _input.getTouchX(), _input.getTouchY());
+    _vm.setPointer(_input.isHoldedRaw(), _input.getTouchX(), _input.getTouchY());
 #endif
   }
 }  // namespace pixeler
